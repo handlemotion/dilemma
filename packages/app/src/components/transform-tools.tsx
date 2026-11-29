@@ -40,19 +40,13 @@ const pose = {
 
 export const transformTools = [...viewportTransforms, pose]
 
-export function MainToolbar({ run }: { run(action: MenuAction): void }) {
+export function ProjectTools({ run }: { run(action: MenuAction): void }) {
   const { canUndo, canRedo, doc, playhead } = useEditorState()
   const loading = useUi((s) => s.loading)
-  const posing = useUi((s) => s.transformMode === 'ik' && !s.rigSetup)
 
   return (
-    <div
-      data-animation-tools
-      role="toolbar"
-      aria-label="Main tools"
-      className="col-span-full row-start-2 flex h-10 min-w-0 items-center gap-1.5 border-b border-line bg-shell p-1"
-    >
-      <div role="group" aria-label="History" data-action-group="history" className="flex gap-1">
+    <>
+      <div role="group" aria-label="History" data-action-group="history">
         <ToolbarAction
           icon={<Icon name="undo" size={20} />}
           label="Undo"
@@ -66,13 +60,7 @@ export function MainToolbar({ run }: { run(action: MenuAction): void }) {
           run={() => run('redo')}
         />
       </div>
-      <span aria-hidden="true" className="h-4 border-l border-line" />
-      <div
-        role="group"
-        aria-label="Character and clip"
-        data-action-group="setup"
-        className="flex gap-1"
-      >
+      <div role="group" aria-label="Character and clip" data-action-group="setup">
         <ToolbarAction
           icon={<ActionIcon name="importCharacter" />}
           label="Import Character"
@@ -85,45 +73,52 @@ export function MainToolbar({ run }: { run(action: MenuAction): void }) {
           disabled={!doc.characters.length}
           run={() => run('newClip')}
         />
+        <RigReviewTool />
       </div>
-      <span aria-hidden="true" className="h-4 border-l border-line" />
-      <RigReviewTool />
-      <Menu.Root>
-        <Menu.Trigger
-          className="shell-icon shell-rail-icon"
-          data-action-group="export"
-          aria-label="Export Animation"
-          title="Export Animation"
-          disabled={!bridge || !playhead.clipId || Boolean(loading)}
-        >
-          <ActionIcon name="exportAnimation" />
-        </Menu.Trigger>
-        <Menu.Portal>
-          <Menu.Positioner sideOffset={4} align="start" className="z-40">
-            <Menu.Popup className="min-w-36 rounded-md border border-line bg-raised p-1 text-xs outline-none">
-              <Menu.Item className={exportItem} onClick={() => run('exportGlb')}>
-                GLB…
-              </Menu.Item>
-              <Menu.Item className={exportItem} onClick={() => run('exportFbx')}>
-                FBX…
-              </Menu.Item>
-            </Menu.Popup>
-          </Menu.Positioner>
-        </Menu.Portal>
-      </Menu.Root>
-      {posing && <PoseOptions />}
-    </div>
+      <div role="group" aria-label="Export">
+        <Menu.Root>
+          <Menu.Trigger
+            className="shell-icon shell-rail-icon"
+            data-action-group="export"
+            aria-label="Export Animation"
+            title="Export Animation"
+            disabled={!bridge || !playhead.clipId || Boolean(loading)}
+          >
+            <ActionIcon name="exportAnimation" />
+          </Menu.Trigger>
+          <Menu.Portal>
+            <Menu.Positioner side="top" sideOffset={4} align="start" className="z-40">
+              <Menu.Popup className="min-w-36 rounded-md border border-line bg-raised p-1 text-xs outline-none">
+                <Menu.Item className={exportItem} onClick={() => run('exportGlb')}>
+                  GLB…
+                </Menu.Item>
+                <Menu.Item className={exportItem} onClick={() => run('exportFbx')}>
+                  FBX…
+                </Menu.Item>
+              </Menu.Popup>
+            </Menu.Positioner>
+          </Menu.Portal>
+        </Menu.Root>
+      </div>
+    </>
   )
 }
 
 const exportItem =
   'cursor-default rounded-sm px-2 py-1.5 text-ink outline-none data-highlighted:bg-control'
 
-export function ViewportPoseTools() {
+export function ViewportTransformTools() {
   return (
     <>
-      <TransformToolButton tool={pose} />
-      <PinEffectorTool />
+      <div role="group" aria-label="Transform modes">
+        {viewportTransforms.map((tool) => (
+          <TransformToolButton key={tool.mode} tool={tool} />
+        ))}
+      </div>
+      <div role="group" aria-label="Pose mode">
+        <TransformToolButton tool={pose} />
+        <PinEffectorTool />
+      </div>
     </>
   )
 }
@@ -172,10 +167,6 @@ function ToolbarAction({
   )
 }
 
-export function ViewportTransformTools() {
-  return viewportTransforms.map((tool) => <TransformToolButton key={tool.mode} tool={tool} />)
-}
-
 function TransformToolButton({ tool }: { tool: TransformTool }) {
   const { mode, shortcut, icon, label } = tool
   const active = useUi((s) => s.transformMode === mode)
@@ -196,7 +187,8 @@ function TransformToolButton({ tool }: { tool: TransformTool }) {
   )
 }
 
-function PoseOptions() {
+export function PoseOptions() {
+  const posing = useUi((s) => s.transformMode === 'ik' && !s.rigSetup)
   const autoKey = useUi((s) => s.autoKey)
   const { doc, playhead, selection } = useEditorState()
   const lead = selection.joints.length === 1 ? selection.joints[0] : undefined
@@ -204,7 +196,7 @@ function PoseOptions() {
   const character =
     doc.characters.find(({ id }) => id === (lead?.characterId ?? clip?.characterId)) ??
     doc.characters[0]
-  if (!character) return null
+  if (!posing || !character) return null
 
   const ids = CONTROL_IDS.filter(
     (id) => controlJoint(character.skeleton, character.rig, id) !== undefined,
@@ -228,11 +220,14 @@ function PoseOptions() {
             : 'Drag a handle, then press S to key.'
 
   return (
-    <div className="flex min-w-0 items-center gap-2 rounded-md border border-line bg-raised p-1 text-xs text-muted">
+    <div
+      data-animation-tools
+      className="pointer-events-none absolute top-1.5 right-1.5 flex max-w-[calc(100%-12px)] items-center gap-1 rounded-md bg-panel/90 px-1.5 py-0.5 text-xs text-muted"
+    >
       {ids.length > 0 && (
         <select
           aria-label="Pose control"
-          className="shell-field bg-control px-2"
+          className="shell-field pointer-events-auto max-w-full bg-control px-2"
           value={selected ?? ''}
           onChange={(event) => {
             const control = event.currentTarget.value as ControlId
@@ -250,7 +245,9 @@ function PoseOptions() {
           ))}
         </select>
       )}
-      <span className="px-1">{hint}</span>
+      <span className="truncate px-1" title={hint}>
+        {hint}
+      </span>
     </div>
   )
 }

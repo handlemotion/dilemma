@@ -14,6 +14,9 @@ import { Icon } from '../icons/central.tsx'
 import { useUi } from '../ui-store.ts'
 
 const panelDragType = 'application/x-dilemma-panel'
+export const PANEL_ROW_HEIGHT = 28
+const dockSeam =
+  'before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:z-10 before:h-px before:bg-line'
 const moveShortcuts = 'Alt+ArrowLeft Alt+ArrowRight Alt+Shift+ArrowLeft Alt+Shift+ArrowRight'
 const titleId = (panel: DockPanel, tab: DockPanel) => `dock-title-${panel}-${tab}`
 const panelBodyId = (panel: DockPanel) => `dock-body-${panel}`
@@ -176,11 +179,12 @@ export function PanelHeader({ panel, children }: { panel: DockPanel; children?: 
 export function SidePanel({ panel, children }: { panel: DockPanel; children: ReactNode }) {
   const layout = useUi((s) => s.dockLayout)
   const collapsed = useUi((s) => s.collapsedDockPanels)
+  const outlinerShare = useUi((s) => s.outlinerShare)
   const viewportPosition = useUi((s) => s.viewportPosition)
   const side = dockSide(layout, panel)
   const { panels } = layout[side]
   const index = panels.indexOf(panel)
-  const slot = dockPanelSlots(panels, collapsed)[index]
+  const slot = dockPanelSlots(panels, collapsed, outlinerShare)[index]
   const beforeViewport = dockBeforeViewport(side, viewportPosition)
   const tabWidth = panels.length > 1 ? 28 : 0
   return (
@@ -194,7 +198,7 @@ export function SidePanel({ panel, children }: { panel: DockPanel; children: Rea
         marginInlineStart: beforeViewport ? tabWidth : undefined,
         marginInlineEnd: beforeViewport ? undefined : tabWidth,
       }}
-      className={`relative row-start-3 flex min-h-0 min-w-0 flex-col self-start overflow-hidden border-line bg-panel ${index > 0 ? 'border-t' : ''}`}
+      className={`relative row-start-2 flex min-h-0 min-w-0 flex-col self-start overflow-hidden bg-panel ${slot?.seamAbove ? dockSeam : ''} ${slot?.endsAtFooter ? '[&>[data-panel-header]]:border-b-0' : ''}`}
     >
       {children}
     </aside>
@@ -210,7 +214,8 @@ export function SideDockTabs({
 }) {
   const { panels, active } = useUi((s) => s.dockLayout[side])
   const collapsed = useUi((s) => s.collapsedDockPanels)
-  const slots = dockPanelSlots(panels, collapsed)
+  const outlinerShare = useUi((s) => s.outlinerShare)
+  const slots = dockPanelSlots(panels, collapsed, outlinerShare)
   return (
     <div
       data-animation-tools
@@ -219,13 +224,15 @@ export function SideDockTabs({
       style={{ gridTemplateRows: slots.map(({ height }) => height).join(' ') }}
       className={`pointer-events-auto absolute inset-y-0 grid w-7 overflow-hidden border-line bg-workspace-header ${beforeViewport ? 'left-0 border-r' : 'right-0 border-l'}`}
     >
-      {panels.map((panel, index) => (
+      {slots.map(({ panel, seamAbove, endsAtFooter }) => (
         <div
           key={panel}
           role="presentation"
-          className={`min-h-0 overflow-y-auto [scrollbar-width:none] ${index > 0 ? 'border-t border-line' : ''}`}
+          className={`relative min-h-0 overflow-y-auto [scrollbar-width:none] ${seamAbove ? dockSeam : ''}`}
         >
-          <div className="grid h-8 place-items-center border-b border-line bg-workspace-header">
+          <div
+            className={`grid h-8 place-items-center bg-workspace-header ${endsAtFooter ? '' : 'border-b border-line'}`}
+          >
             <button
               id={`dock-collapse-${panel}`}
               type="button"
@@ -250,7 +257,7 @@ export function SideDockTabs({
             aria-current={panel === active || undefined}
             aria-controls={panelBodyId(panel)}
             aria-keyshortcuts={moveShortcuts}
-            className="grid w-full place-items-center border-b border-line pt-2.5 pb-2.5 text-muted hover:bg-control aria-[current=true]:bg-panel aria-[current=true]:text-ink aria-[current=true]:hover:bg-panel [writing-mode:vertical-rl]"
+            className="grid w-full place-items-center border-b border-line bg-panel pt-2.5 pb-2.5 text-ink hover:bg-control [writing-mode:vertical-rl]"
             onKeyDown={(event) => onDockKey(event, panel, side)}
             onClick={() => selectTab(panel)}
             onDragOver={(event) => {
@@ -328,7 +335,7 @@ export function PanelDropTarget({
 
 export function ViewportDropTargets() {
   return (
-    <div className="z-30 col-start-2 col-end-[-1] row-start-3 mt-8 grid grid-cols-3">
+    <div className="z-30 col-span-full row-start-2 grid grid-cols-3">
       {viewportPositions.map((position) => (
         <DropTarget
           key={position}

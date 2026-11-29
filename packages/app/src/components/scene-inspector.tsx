@@ -95,7 +95,7 @@ export function SceneInspector({ timing }: { timing: SceneTiming }) {
 
 function SettingsGroup({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section aria-label={title} className="border-t border-line p-1">
+    <section aria-label={title} className="border-t border-line px-2 py-1">
       <h3 className="mb-1.5 text-xs leading-5 font-medium text-muted">{title}</h3>
       <div className="grid gap-1">{children}</div>
     </section>

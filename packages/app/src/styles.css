@@ -56,6 +56,7 @@ body {
 }
 
 .drag-region button,
+.drag-region [role='button'],
 .drag-region [role='combobox'],
 .drag-region [role='menubar'],
 .drag-region [role='tablist'] {
@@ -65,6 +66,22 @@ body {
 @layer components {
   .workspace-header {
     @apply flex h-8 shrink-0 items-center gap-1 border-b border-line bg-workspace-header px-1;
+  }
+
+  .workspace-tools > [role='group'] {
+    @apply relative flex flex-auto shrink-0 items-center justify-center gap-1;
+  }
+
+  .workspace-tools > [role='group'] + [role='group'] {
+    @apply ps-1 before:absolute before:inset-s-0 before:h-4 before:border-s before:border-line;
+  }
+
+  .workspace-tools .shell-rail-icon {
+    @apply size-8;
+  }
+
+  .workspace-tools .shell-rail-icon > svg {
+    @apply size-[22px];
   }
 
   .shell-icon {
@@ -77,6 +94,15 @@ body {
 
   .shell-toggle:is([aria-pressed='true'], [data-icon-active]) {
     @apply bg-icon-selected enabled:hover:bg-icon-selected;
+  }
+
+  :is(.workspace-tools, .viewport-actions) .shell-icon {
+    @apply bg-transparent enabled:hover:bg-control;
+  }
+
+  :is(.workspace-tools, .viewport-actions)
+    .shell-toggle:is([aria-pressed='true'], [data-icon-active]) {
+    @apply bg-raised enabled:hover:bg-raised enabled:hover:shadow-sm;
   }
 
   .shell-icon:disabled svg {

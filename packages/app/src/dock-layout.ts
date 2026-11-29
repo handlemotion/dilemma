@@ -11,6 +11,9 @@ interface Dock {
 
 export type DockLayout = Record<DockSide, Dock>
 
+export const DOCK_HEADER_HEIGHT = 32
+export const MIN_DOCK_PANE_HEIGHT = 64
+
 export const panelTitles: Record<DockPanel, string> = {
   outliner: 'Outliner',
   inspector: 'Properties',
@@ -33,20 +36,38 @@ export function dockBeforeViewport(side: DockSide, position: ViewportPosition): 
 export function dockPanelSlots(
   panels: readonly DockPanel[],
   collapsed: Partial<Record<DockPanel, boolean>>,
+  outlinerShare = 0.5,
 ) {
-  if (panels.length < 2) return panels.map((panel) => ({ panel, top: '0px', height: '100%' }))
-  const compactCount = panels.filter((panel) => collapsed[panel]).length
-  const compact = `min(33px, ${100 / panels.length}%)`
-  const expanded = `calc((100% - ${compactCount} * ${compact}) / ${Math.max(1, panels.length - compactCount)})`
-  let compactAbove = 0
-  return panels.map((panel, index) => {
-    const top =
-      index === 0
-        ? '0px'
-        : `calc(${compactAbove} * ${compact} + ${index - compactAbove} * ${expanded})`
-    if (collapsed[panel]) compactAbove++
-    return { panel, top, height: collapsed[panel] ? compact : expanded }
-  })
+  const [first, second] = panels
+  if (!first) return []
+  const topSlot = {
+    panel: first,
+    top: '0px',
+    height: '100%',
+    seamAbove: false,
+    endsAtFooter: false,
+  }
+  if (!second) return [topSlot]
+  const compact = `min(${DOCK_HEADER_HEIGHT}px, 50%)`
+  const share = first === 'outliner' ? outlinerShare : 1 - outlinerShare
+  const min = `${MIN_DOCK_PANE_HEIGHT}px`
+  const split = `clamp(min(${min}, 50%), ${share * 100}%, max(50%, calc(100% - ${min})))`
+  const firstHeight = collapsed[first]
+    ? compact
+    : collapsed[second]
+      ? `calc(100% - ${compact})`
+      : split
+
+  return [
+    { ...topSlot, height: firstHeight },
+    {
+      panel: second,
+      top: firstHeight,
+      height: collapsed[second] ? compact : `calc(100% - ${firstHeight})`,
+      seamAbove: !collapsed[first],
+      endsAtFooter: Boolean(collapsed[second] && !collapsed[first]),
+    },
+  ]
 }
 
 export function movePanel(

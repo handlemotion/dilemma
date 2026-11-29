@@ -8,7 +8,7 @@ import characterIcon from '../icons/outliner-character.svg?raw'
 import jointIcon from '../icons/outliner-joint.svg?raw'
 import outlinerSprite from '../icons/outliner-sprite.svg?raw'
 import { useUi } from '../ui-store.ts'
-import { PanelContent, PanelHeader } from './panel-header.tsx'
+import { PANEL_ROW_HEIGHT, PanelContent, PanelHeader } from './panel-header.tsx'
 
 interface TreeNode {
   path: string
@@ -148,7 +148,7 @@ export function Outliner() {
     initialExpansion: 'closed',
     flattenEmptyDirectories: false,
     fileTreeSearchMode: 'hide-non-matches',
-    itemHeight: 28,
+    itemHeight: PANEL_ROW_HEIGHT,
     icons: {
       spriteSheet: outlinerSprite,
       remap: { 'file-tree-icon-chevron': { name: 'outliner-chevron', viewBox: '0 0 24 24' } },

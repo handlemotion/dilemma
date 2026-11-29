@@ -31,7 +31,7 @@ export function AppMenuBar({ run }: { run(action: MenuAction): void }) {
       data-animation-tools
       aria-label="Application menu"
       modal={false}
-      className="flex h-full items-center gap-0.5"
+      className="flex h-full items-center gap-2 @max-[340px]:gap-1"
     >
       <AppMenu title="File">
         <Command

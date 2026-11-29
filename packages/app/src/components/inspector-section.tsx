@@ -1,6 +1,7 @@
 import { useId, type ReactNode } from 'react'
 import { Icon } from '../icons/central.tsx'
 import { useUi } from '../ui-store.ts'
+import { PANEL_ROW_HEIGHT } from './panel-header.tsx'
 
 export function InspectorSection({
   id,
@@ -26,7 +27,8 @@ export function InspectorSection({
           type="button"
           aria-expanded={expanded}
           aria-controls={propertiesId}
-          className="group flex h-9 w-full items-center gap-2 rounded-md p-1 text-left hover:bg-control"
+          className="group flex w-full items-center gap-1.5 px-[7px] text-left hover:bg-control"
+          style={{ height: PANEL_ROW_HEIGHT }}
           onClick={() => useUi.getState().setInspectorExpanded(id, !expanded)}
         >
           <Icon

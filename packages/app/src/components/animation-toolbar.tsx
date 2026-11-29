@@ -28,7 +28,7 @@ const timingActions = [
   { label: 'Hold Pose', icon: 'holdPose' },
 ] as const
 
-export function AnimationToolbar() {
+export function AnimationTools() {
   const state = useEditorState()
   const mode = useUi((s) => s.transformMode)
   const busy = useUi((s) => Boolean(s.rigSetup || s.transformDraft))
@@ -44,13 +44,8 @@ export function AnimationToolbar() {
   const canAddContact = !busy && mode === 'ik' && Boolean(pinSelection(state))
 
   return (
-    <div
-      data-animation-tools
-      role="toolbar"
-      aria-label="Animation tools"
-      className="col-span-full row-start-4 flex h-10 min-w-0 items-center gap-1.5 overflow-x-auto border-t border-line bg-shell p-1"
-    >
-      <div role="group" aria-label="Reset" data-action-group="transform" className="flex gap-1">
+    <>
+      <div role="group" aria-label="Reset" data-action-group="transform">
         {resetActions.map(({ kind, label, icon }) => (
           <button
             key={kind}
@@ -69,53 +64,47 @@ export function AnimationToolbar() {
           </button>
         ))}
       </div>
-      <Divider />
-      <div role="group" aria-label="Pose editing" data-action-group="pose" className="flex gap-1">
+      <div role="group" aria-label="Pose editing" data-action-group="pose">
+        <button
+          type="button"
+          className="shell-icon shell-rail-icon"
+          data-action-group="pose"
+          aria-label="Add Contact"
+          title={canAddContact ? 'Add Contact' : 'Add Contact · Select a hand or foot in Pose mode'}
+          disabled={!canAddContact}
+          onClick={addEffectorContact}
+        >
+          <ActionIcon name="addContact" />
+        </button>
         {poseActions.map(({ label, icon }) => (
           <PlannedAction key={icon} label={label} icon={icon} />
         ))}
       </div>
-      <Divider />
-      <div role="group" aria-label="Timing" data-action-group="keying" className="flex gap-1">
+      <div role="group" aria-label="Timing" data-action-group="keying">
         {timingActions.map(({ label, icon }) => (
           <PlannedAction key={icon} label={label} icon={icon} />
         ))}
       </div>
-      <Divider />
-      <button
-        type="button"
-        className="shell-icon shell-rail-icon"
-        data-action-group="pose"
-        aria-label="Add Contact"
-        title={canAddContact ? 'Add Contact' : 'Add Contact · Select a hand or foot in Pose mode'}
-        disabled={!canAddContact}
-        onClick={addEffectorContact}
-      >
-        <ActionIcon name="addContact" />
-      </button>
-      <Divider />
-      <button
-        type="button"
-        className="shell-icon shell-rail-icon shell-toggle"
-        data-action-group="workspace"
-        aria-label="Motion Trails"
-        aria-pressed={showTrails && !rigSetup}
-        title={
-          canTrail || showTrails
-            ? 'Motion Trails · Show the selected joint’s path over the Preview range'
-            : 'Motion Trails · Select one joint or pose control in an active clip'
-        }
-        disabled={rigSetup || (!canTrail && !showTrails)}
-        onClick={() => useUi.getState().setShowMotionTrails(!showTrails)}
-      >
-        <ActionIcon name="motionTrails" />
-      </button>
-    </div>
+      <div role="group" aria-label="Motion display">
+        <button
+          type="button"
+          className="shell-icon shell-rail-icon shell-toggle"
+          data-action-group="workspace"
+          aria-label="Motion Trails"
+          aria-pressed={showTrails && !rigSetup}
+          title={
+            canTrail || showTrails
+              ? 'Motion Trails · Show the selected joint’s path over the Preview range'
+              : 'Motion Trails · Select one joint or pose control in an active clip'
+          }
+          disabled={rigSetup || (!canTrail && !showTrails)}
+          onClick={() => useUi.getState().setShowMotionTrails(!showTrails)}
+        >
+          <ActionIcon name="motionTrails" />
+        </button>
+      </div>
+    </>
   )
-}
-
-function Divider() {
-  return <span aria-hidden="true" className="h-4 shrink-0 border-l border-line" />
 }
 
 function PlannedAction({ label, icon }: { label: string; icon: ActionIconName }) {

@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
 import type { MenuAction } from '../electron/ipc.ts'
 import { exportAnimation, importCharacter, openProject, saveProject } from './actions.ts'
 import { deleteKeys, keySelection, newClip } from './animation.ts'
 import { bridge } from './bridge.ts'
-import { AnimationToolbar } from './components/animation-toolbar.tsx'
 import { AppMenuBar } from './components/app-menu-bar.tsx'
 import { Inspector } from './components/inspector.tsx'
 import { Outliner } from './components/outliner.tsx'
@@ -14,13 +13,14 @@ import {
   SideDockTabs,
   SidePanel,
   ViewportDropTargets,
+  ViewportGrip,
 } from './components/panel-header.tsx'
 import { StatusBar } from './components/status-bar.tsx'
 import { Timeline } from './components/timeline.tsx'
-import { MainToolbar, transformTools } from './components/transform-tools.tsx'
+import { PoseOptions, transformTools } from './components/transform-tools.tsx'
 import {
   DEFAULT_CURVE_TIMELINE_HEIGHT,
-  DEFAULT_TIMELINE_HEIGHT,
+  MIN_KEY_TIMELINE_HEIGHT,
   TIMELINE_HEADER_HEIGHT,
   MIN_CURVE_TIMELINE_HEIGHT,
   TRACK_HEIGHT,
@@ -28,9 +28,17 @@ import {
   timelineHeight,
 } from './components/timeline-tracks.ts'
 import { activeViewport, ViewportPanel } from './components/viewport-panel.tsx'
-import { ViewportMenuBar, WorkspaceToolRail } from './components/viewport-tools.tsx'
+import { ViewportActions } from './components/viewport-tools.tsx'
 import { ProjectTitleBar } from './components/window-controls.tsx'
-import { dockBeforeViewport, dockSide, panelTitles, type DockSide } from './dock-layout.ts'
+import { WorkspaceToolbar } from './components/workspace-toolbar.tsx'
+import {
+  MIN_DOCK_PANE_HEIGHT,
+  dockBeforeViewport,
+  dockPanelSlots,
+  dockSide,
+  panelTitles,
+  type DockSide,
+} from './dock-layout.ts'
 import { editor, useEditorState } from './editor.ts'
 import { usePlayback } from './playback.ts'
 import { updateRigSetup } from './rig-setup.ts'
@@ -40,6 +48,7 @@ const SIDE_PANEL_LIMIT = 0.34
 
 export function App() {
   const fileInput = useRef<HTMLInputElement>(null)
+  const timelineRef = useRef<HTMLDivElement>(null)
   const runMenuAction = useCallback((action: MenuAction) => {
     if (action === 'open') {
       if (bridge) void importCharacter()
@@ -70,7 +79,7 @@ export function App() {
   const draggedPanel = useUi((s) => s.draggedPanel)
   const viewportPosition = useUi((s) => s.viewportPosition)
   const panelDragging = draggedPanel !== null && draggedPanel !== 'viewport'
-  const leftWidth = sizes.left === undefined ? 'clamp(184px, 22vw, 272px)' : `${sizes.left}px`
+  const leftWidth = sizes.left === undefined ? 'clamp(248px, 25vw, 360px)' : `${sizes.left}px`
   const rightWidth = sizes.right === undefined ? 'clamp(272px, 32vw, 430px)' : `${sizes.right}px`
   const sideLimit = `${SIDE_PANEL_LIMIT * 100}vw`
   const leftOpen = layout.left.panels.length > 0
@@ -92,23 +101,22 @@ export function App() {
   const jointCount = timelineCharacter?.skeleton.joints.length ?? 0
   const showCurves = timelineMode === 'curves' && jointCount > 0
   const keyTimelineMin = timelineCharacter
-    ? DEFAULT_TIMELINE_HEIGHT + (timelineExpanded && jointCount ? TRACK_HEIGHT : 0)
+    ? MIN_KEY_TIMELINE_HEIGHT + (timelineExpanded && jointCount ? TRACK_HEIGHT : 0)
     : TIMELINE_HEADER_HEIGHT + 1
   const timelineMin = showCurves ? MIN_CURVE_TIMELINE_HEIGHT : keyTimelineMin
   const timelineSize = showCurves
     ? Math.max(timelineMin, sizes.curves ?? DEFAULT_CURVE_TIMELINE_HEIGHT)
-    : timelineCharacter
-      ? timelineHeight(jointCount, timelineExpanded, sizes.timeline)
-      : keyTimelineMin
+    : Math.max(timelineMin, timelineHeight(jointCount, timelineExpanded, sizes.timeline))
+  const timelinePanel = showCurves ? 'curves' : 'timeline'
   const loading = useUi((s) => s.loading)
   const [dragging, setDragging] = useState(false)
 
   return (
     <div
-      className="grid h-full"
+      className="relative grid h-full"
       style={{
-        gridTemplateColumns: `40px ${workspaceColumns[viewportPosition]}`,
-        gridTemplateRows: `32px 40px minmax(0, 1fr) 40px min(${timelineSize}px, max(${timelineMin}px, 55vh)) minmax(36px, auto)`,
+        gridTemplateColumns: workspaceColumns[viewportPosition],
+        gridTemplateRows: `32px minmax(0, 1fr) 40px min(${timelineSize}px, max(${timelineMin}px, 55vh)) minmax(36px, auto)`,
       }}
       onDragOver={(e) => {
         if (!e.dataTransfer.types.includes('Files')) return
@@ -135,21 +143,23 @@ export function App() {
           event.currentTarget.value = ''
         }}
       />
-      <ProjectTitleBar>
-        {bridge?.platform !== 'darwin' && <AppMenuBar run={runMenuAction} />}
-      </ProjectTitleBar>
-      <MainToolbar run={runMenuAction} />
-      <WorkspaceToolRail />
+      <ProjectTitleBar />
       <SidePanel panel="outliner">
         <Outliner />
       </SidePanel>
 
-      <main className="relative col-start-[viewport] row-start-3 flex min-h-0 min-w-0 flex-col overflow-hidden bg-viewport">
-        <ViewportMenuBar
-          onFrame={() => runMenuAction('frame')}
-          beginCameraDrag={(action) => activeViewport()?.beginCameraDrag(action) ?? null}
-        />
-        <div className="relative min-h-0 flex-1">
+      <main className="@container col-start-[viewport] row-start-2 flex min-h-0 min-w-0 flex-col overflow-hidden bg-workspace-header">
+        <div className="workspace-header justify-between border-b-0">
+          <div className="flex shrink-0 items-center gap-1">
+            <ViewportGrip />
+            <AppMenuBar run={runMenuAction} />
+          </div>
+          <ViewportActions
+            onFrame={() => runMenuAction('frame')}
+            beginCameraDrag={(action) => activeViewport()?.beginCameraDrag(action) ?? null}
+          />
+        </div>
+        <div className="relative mx-1 mb-1 min-h-0 flex-1 overflow-hidden bg-viewport">
           <ViewportPanel />
           {dragging && (
             <div
@@ -164,28 +174,29 @@ export function App() {
               </p>
             </div>
           )}
+          <PoseOptions />
+          {panelDragging && !leftOpen && (
+            <PanelDropTarget
+              side="left"
+              drop="stack"
+              label="Dock left"
+              className={`absolute inset-y-0 z-20 w-20 ${dockBeforeViewport('left', viewportPosition) ? 'left-0' : 'right-0'}`}
+            />
+          )}
+          {panelDragging && !rightOpen && (
+            <PanelDropTarget
+              side="right"
+              drop="stack"
+              label="Dock right"
+              className={`absolute inset-y-0 z-20 w-20 ${dockBeforeViewport('right', viewportPosition) ? 'left-0' : 'right-0'}`}
+            />
+          )}
         </div>
-        {panelDragging && !leftOpen && (
-          <PanelDropTarget
-            side="left"
-            drop="stack"
-            label="Dock left"
-            className={`absolute inset-y-0 z-20 w-20 ${dockBeforeViewport('left', viewportPosition) ? 'left-0' : 'right-0'}`}
-          />
-        )}
-        {panelDragging && !rightOpen && (
-          <PanelDropTarget
-            side="right"
-            drop="stack"
-            label="Dock right"
-            className={`absolute inset-y-0 z-20 w-20 ${dockBeforeViewport('right', viewportPosition) ? 'left-0' : 'right-0'}`}
-          />
-        )}
       </main>
 
       <SidePanel panel="inspector">
         <PanelHeader panel="inspector" />
-        <PanelContent panel="inspector" className="min-h-0 flex-1 overflow-auto p-1">
+        <PanelContent panel="inspector" className="min-h-0 flex-1 overflow-auto">
           <Inspector />
         </PanelContent>
       </SidePanel>
@@ -193,15 +204,17 @@ export function App() {
       <SideDockFrame side="right" />
       {draggedPanel === 'viewport' && <ViewportDropTargets />}
 
-      <AnimationToolbar />
-      <div className="relative col-span-full row-start-5 min-h-0 min-w-0">
-        {timelineCharacter && (
-          <PanelDivider
-            panel={showCurves ? 'curves' : 'timeline'}
-            label="Resize timeline"
-            min={timelineMin}
-          />
-        )}
+      <div className="relative col-span-full row-start-3 grid min-w-0">
+        <WorkspaceToolbar run={runMenuAction} />
+        <PanelDivider
+          panel={timelinePanel}
+          label="Resize timeline from toolbar"
+          min={timelineMin}
+          sizeRef={timelineRef}
+        />
+      </div>
+      <div ref={timelineRef} className="relative col-span-full row-start-4 min-h-0 min-w-0">
+        <PanelDivider panel={timelinePanel} label="Resize timeline" min={timelineMin} />
         <Timeline />
       </div>
       <StatusBar />
@@ -211,6 +224,8 @@ export function App() {
 
 function SideDockFrame({ side }: { side: DockSide }) {
   const layout = useUi((s) => s.dockLayout)
+  const collapsed = useUi((s) => s.collapsedDockPanels)
+  const outlinerShare = useUi((s) => s.outlinerShare)
   const dragged = useUi((s) => s.draggedPanel)
   const viewportPosition = useUi((s) => s.viewportPosition)
   const dock = layout[side]
@@ -219,13 +234,33 @@ function SideDockFrame({ side }: { side: DockSide }) {
   const beforeViewport = dockBeforeViewport(side, viewportPosition)
   const title = panelTitles[dock.active ?? panels[0]!]
   const receivingDrop = dragged && dragged !== 'viewport' && dockSide(layout, dragged) !== side
+  const [first, second] = panels
+  const split = dockPanelSlots(panels, collapsed, outlinerShare)[1]
   return (
     <div
-      className={`pointer-events-none relative z-10 row-start-3 min-h-0 min-w-0 border-line ${beforeViewport ? 'border-r' : 'border-l'}`}
+      className={`pointer-events-none relative z-10 row-start-2 min-h-0 min-w-0 border-line ${beforeViewport ? 'border-r' : 'border-l'}`}
       style={{ gridColumnStart: side === 'left' ? 'left-dock' : 'right-dock' }}
     >
       <PanelDivider panel={side} label={`Resize ${title}`} min={144} growsRight={beforeViewport} />
       {dock.panels.length > 1 && <SideDockTabs side={side} beforeViewport={beforeViewport} />}
+      {split && first && second && !collapsed[first] && !collapsed[second] && (
+        <ResizeHandle
+          label={`Resize ${panelTitles[first]} and ${panelTitles[second]}`}
+          growsPositive
+          className="-translate-y-1/2"
+          style={{ top: split.top }}
+          sizeOf={(target) => target.offsetTop}
+          setSize={(size, target) => {
+            const height = target.parentElement!.clientHeight
+            const min = Math.min(MIN_DOCK_PANE_HEIGHT, height / 2)
+            const topShare =
+              size === undefined || height === 0
+                ? 0.5
+                : Math.min(height - min, Math.max(min, size)) / height
+            useUi.getState().setOutlinerShare(first === 'outliner' ? topShare : 1 - topShare)
+          }}
+        />
+      )}
       {receivingDrop && (
         <div
           className={`pointer-events-auto absolute inset-x-0 top-8 bottom-0 z-20 flex ${beforeViewport ? '' : 'flex-row-reverse'}`}
@@ -248,26 +283,59 @@ function PanelDivider({
   label,
   min,
   growsRight = false,
+  sizeRef,
 }: {
   panel: DockSide | 'timeline' | 'curves'
   label: string
   min: number
   growsRight?: boolean
+  sizeRef?: RefObject<HTMLElement | null>
 }) {
   const vertical = panel === 'left' || panel === 'right'
+  return (
+    <ResizeHandle
+      label={label}
+      vertical={vertical}
+      growsPositive={growsRight}
+      sizeOf={(target) => {
+        const rect = (sizeRef?.current ?? target.parentElement!).getBoundingClientRect()
+        return vertical ? rect.width : rect.height
+      }}
+      setSize={(size) => {
+        const max = vertical ? window.innerWidth * SIDE_PANEL_LIMIT : window.innerHeight * 0.55
+        useUi
+          .getState()
+          .setPanelSize(
+            panel,
+            size === undefined
+              ? undefined
+              : Math.round(Math.min(Math.max(min, max), Math.max(min, size))),
+          )
+      }}
+    />
+  )
+}
+
+function ResizeHandle({
+  label,
+  vertical = false,
+  growsPositive = false,
+  sizeOf,
+  setSize,
+  className = '',
+  style,
+}: {
+  label: string
+  vertical?: boolean
+  growsPositive?: boolean
+  sizeOf(target: HTMLElement): number
+  setSize(size: number | undefined, target: HTMLElement): void
+  className?: string
+  style?: CSSProperties
+}) {
   const drag = useRef<{ pointer: number; origin: number; size: number; moved: boolean } | null>(
     null,
   )
-  const sizeOf = (target: HTMLElement) => {
-    const rect = target.parentElement!.getBoundingClientRect()
-    return vertical ? rect.width : rect.height
-  }
-  const resize = (size: number) => {
-    const max = vertical ? window.innerWidth * SIDE_PANEL_LIMIT : window.innerHeight * 0.55
-    useUi
-      .getState()
-      .setPanelSize(panel, Math.round(Math.min(Math.max(min, max), Math.max(min, size))))
-  }
   return (
     <div
       role="separator"
@@ -275,11 +343,12 @@ function PanelDivider({
       aria-label={label}
       aria-orientation={vertical ? 'vertical' : 'horizontal'}
       title="Drag to resize. Click to reset."
+      style={style}
       className={`pointer-events-auto absolute z-10 touch-none outline-none before:pointer-events-none before:absolute before:content-[''] hover:before:bg-accent data-resizing:before:bg-accent focus-visible:before:bg-accent ${
         vertical
-          ? `inset-y-0 w-2 cursor-col-resize before:inset-y-0 before:w-px ${growsRight ? '-right-1 before:right-[3px]' : '-left-1 before:left-[3px]'}`
+          ? `inset-y-0 w-2 cursor-col-resize before:inset-y-0 before:w-px ${growsPositive ? '-right-1 before:right-[3px]' : '-left-1 before:left-[3px]'}`
           : 'inset-x-0 -top-1 h-2 cursor-row-resize before:inset-x-0 before:h-px before:top-1'
-      }`}
+      } ${className}`}
       onPointerDown={(event) => {
         if (event.button !== 0 || !event.isPrimary) return
         event.preventDefault()
@@ -296,16 +365,16 @@ function PanelDivider({
       onPointerMove={(event) => {
         if (drag.current?.pointer !== event.pointerId) return
         const current = vertical ? event.clientX : event.clientY
-        const delta = growsRight ? current - drag.current.origin : drag.current.origin - current
+        const delta = growsPositive ? current - drag.current.origin : drag.current.origin - current
         if (!drag.current.moved && Math.abs(delta) < 3) return
         drag.current.moved = true
-        resize(drag.current.size + delta)
+        setSize(drag.current.size + delta, event.currentTarget)
       }}
       onPointerUp={(event) => {
         if (drag.current?.pointer !== event.pointerId) return
         const current = vertical ? event.clientX : event.clientY
         if (!drag.current.moved && Math.abs(drag.current.origin - current) < 3) {
-          useUi.getState().setPanelSize(panel, undefined)
+          setSize(undefined, event.currentTarget)
         }
       }}
       onLostPointerCapture={(event) => {
@@ -315,14 +384,15 @@ function PanelDivider({
       onKeyDown={(event) => {
         if (event.key === 'Enter') {
           event.preventDefault()
-          useUi.getState().setPanelSize(panel, undefined)
+          setSize(undefined, event.currentTarget)
           return
         }
-        const grow = vertical ? (growsRight ? 'ArrowRight' : 'ArrowLeft') : 'ArrowUp'
-        const shrink = vertical ? (growsRight ? 'ArrowLeft' : 'ArrowRight') : 'ArrowDown'
-        if (event.key !== grow && event.key !== shrink) return
+        const positive = vertical ? 'ArrowRight' : 'ArrowDown'
+        const negative = vertical ? 'ArrowLeft' : 'ArrowUp'
+        if (event.key !== positive && event.key !== negative) return
         event.preventDefault()
-        resize(sizeOf(event.currentTarget) + (event.key === grow ? 16 : -16))
+        const delta = (event.key === positive) === growsPositive ? 16 : -16
+        setSize(sizeOf(event.currentTarget) + delta, event.currentTarget)
       }}
     />
   )

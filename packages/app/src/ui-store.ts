@@ -116,6 +116,8 @@ interface UiState {
   setOutlinerFocus(focus: string | null): void
   dockLayout: DockLayout
   collapsedDockPanels: Partial<Record<DockPanel, boolean>>
+  outlinerShare: number
+  setOutlinerShare(share: number): void
   toggleDockPanel(panel: DockPanel): void
   draggedPanel: WorkspaceDrag | null
   setDraggedPanel(panel: WorkspaceDrag | null): void
@@ -194,6 +196,8 @@ export const useUi = create<UiState>((set) => ({
   setOutlinerFocus: (outlinerFocus) => set({ outlinerFocus }),
   dockLayout: defaultDockLayout,
   collapsedDockPanels: {},
+  outlinerShare: 0.5,
+  setOutlinerShare: (outlinerShare) => set({ outlinerShare }),
   toggleDockPanel: (panel) =>
     set(({ collapsedDockPanels }) => ({
       collapsedDockPanels: { ...collapsedDockPanels, [panel]: !collapsedDockPanels[panel] },

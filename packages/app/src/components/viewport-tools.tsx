@@ -1,10 +1,7 @@
 import { Menu } from '@base-ui/react/menu'
-import { Menubar } from '@base-ui/react/menubar'
 import type { CameraDrag } from '@dilemma/view'
 import { Fragment, useRef, type ReactNode } from 'react'
 import { COMPOSITION_GRIDS, SHADING_MODES, useUi, type ViewportSettings } from '../ui-store.ts'
-import { ViewportGrip } from './panel-header.tsx'
-import { ViewportPoseTools, ViewportTransformTools } from './transform-tools.tsx'
 
 const glyphs = {
   pan: 'M9 12V6a1.5 1.5 0 0 1 3 0v5m0-1V4.5a1.5 1.5 0 0 1 3 0V11m0-1V6a1.5 1.5 0 0 1 3 0v6m0-1a1.5 1.5 0 0 1 3 0v1a6 6 0 0 1-6 6h-1a6 6 0 0 1-4.5-2L4.3 14A1.6 1.6 0 0 1 6.6 12L9 14',
@@ -19,30 +16,15 @@ const glyphs = {
   check: 'm5 12 4 4L19 6',
 }
 
-const cameraActionClass = 'shell-icon shell-toggle size-6 rounded-sm disabled:opacity-50'
+const cameraActionClass =
+  'shell-icon shell-toggle size-6 rounded-sm disabled:opacity-50 @max-[340px]:size-5'
 
 const menuItemClass =
   'selection-tint relative isolate flex cursor-default items-center gap-1.5 rounded-sm px-2 py-1 text-ink outline-none data-highlighted:bg-control data-disabled:opacity-50'
 
-export function WorkspaceToolRail() {
-  return (
-    <div
-      data-animation-tools
-      role="toolbar"
-      aria-label="Workspace tools"
-      aria-orientation="vertical"
-      className="col-start-1 row-start-3 flex min-h-0 flex-col items-center gap-1 overflow-y-auto border-r border-line bg-shell p-1 [scrollbar-width:none]"
-    >
-      <ViewportTransformTools />
-      <span aria-hidden="true" className="my-1 w-4 shrink-0 border-t border-line" />
-      <ViewportPoseTools />
-    </div>
-  )
-}
-
 type CameraMove = (deltaX: number, deltaY: number) => void
 
-interface ViewportMenuProps {
+interface ViewportActionsProps {
   onFrame(): void
   beginCameraDrag(action: CameraDrag): CameraMove | null
 }
@@ -63,7 +45,7 @@ function CameraDragButton({
   action: CameraDrag
   label: string
   disabled: boolean
-  beginCameraDrag: ViewportMenuProps['beginCameraDrag']
+  beginCameraDrag: ViewportActionsProps['beginCameraDrag']
 }) {
   const drag = useRef<{ pointer: number; x: number; y: number; move: CameraMove } | null>(null)
   return (
@@ -110,11 +92,16 @@ function CameraDragButton({
   )
 }
 
-function ViewportActions({ onFrame, beginCameraDrag }: ViewportMenuProps) {
+export function ViewportActions({ onFrame, beginCameraDrag }: ViewportActionsProps) {
   const settings = useUi((s) => s.viewportSettings)
   const setSettings = useUi((s) => s.setViewportSettings)
   return (
-    <div role="toolbar" aria-label="Viewport shortcuts" className="ms-auto flex shrink-0 gap-1">
+    <div
+      role="group"
+      aria-label="Camera controls"
+      data-animation-tools
+      className="viewport-actions flex shrink-0 items-center gap-0.5 @max-[340px]:gap-0"
+    >
       <CameraDragButton
         action="pan"
         label="Pan camera"
@@ -168,46 +155,6 @@ function ViewportActions({ onFrame, beginCameraDrag }: ViewportMenuProps) {
       <ViewportMenu label="Shading mode" icon="shading" active={settings.shading !== 'materials'}>
         <ShadingItems />
       </ViewportMenu>
-    </div>
-  )
-}
-
-export function ViewportMenuBar({ onFrame, beginCameraDrag }: ViewportMenuProps) {
-  const { cameraLocked, cameraFrame } = useUi((s) => s.viewportSettings)
-  const setSettings = useUi((s) => s.setViewportSettings)
-  return (
-    <div data-animation-tools className="workspace-header">
-      <ViewportGrip />
-      <Menubar
-        aria-label="Viewport menu"
-        modal={false}
-        className="flex min-w-0 items-center gap-1 overflow-x-auto py-0.5 [scrollbar-width:none]"
-      >
-        <ViewportMenu label="View">
-          <Menu.Item className={menuItemClass} disabled={cameraLocked} onClick={onFrame}>
-            Frame Selection <kbd className="ms-auto ps-4 text-faint">F</kbd>
-          </Menu.Item>
-        </ViewportMenu>
-        <ViewportMenu label="Camera">
-          <ViewportToggle
-            label="Lock Camera"
-            value={cameraLocked}
-            onChange={(value) => setSettings({ cameraLocked: value })}
-          />
-          <ViewportToggle
-            label="Camera Focus"
-            value={cameraFrame}
-            onChange={(value) => setSettings({ cameraFrame: value })}
-          />
-        </ViewportMenu>
-        <ViewportMenu label="Display">
-          <GuideItems />
-        </ViewportMenu>
-        <ViewportMenu label="Shading">
-          <ShadingItems />
-        </ViewportMenu>
-      </Menubar>
-      <ViewportActions onFrame={onFrame} beginCameraDrag={beginCameraDrag} />
     </div>
   )
 }
@@ -351,31 +298,22 @@ function ViewportMenu({
   children,
 }: {
   label: string
-  icon?: 'guides' | 'shading'
+  icon: 'guides' | 'shading'
   active?: boolean
   children: ReactNode
 }) {
   return (
     <Menu.Root modal={false}>
       <Menu.Trigger
-        className={
-          icon
-            ? cameraActionClass
-            : 'h-5 shrink-0 rounded-sm px-1 text-ink hover:bg-control data-popup-open:bg-control'
-        }
+        className={cameraActionClass}
         aria-label={label}
         title={label}
         data-icon-active={active || undefined}
       >
-        {icon ? <Glyph name={icon} /> : label}
+        <Glyph name={icon} />
       </Menu.Trigger>
       <Menu.Portal>
-        <Menu.Positioner
-          side="bottom"
-          align={icon ? 'end' : 'start'}
-          sideOffset={4}
-          className="z-50"
-        >
+        <Menu.Positioner side="bottom" align="start" sideOffset={4} className="z-50">
           <Menu.Popup className="grid min-w-32 rounded-md border border-line bg-raised p-1 text-xs outline-none">
             {children}
           </Menu.Popup>

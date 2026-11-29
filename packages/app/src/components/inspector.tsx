@@ -202,7 +202,7 @@ function JointProperties({
         const keyed = keyFrames(channelData).includes(frame)
 
         return (
-          <section key={channel} aria-label={label} className="border-t border-line p-1">
+          <section key={channel} aria-label={label} className="border-t border-line px-2 py-1">
             <div className="mb-1.5 flex items-center justify-between">
               <h3 className="text-xs leading-5 font-medium text-muted">{label}</h3>
               <button

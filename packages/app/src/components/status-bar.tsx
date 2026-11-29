@@ -35,19 +35,19 @@ export function StatusBar() {
         {clip ? (
           <ClipTimingFields key={`timing-${clip.id}`} clip={clip} digits={frameDigits} />
         ) : (
-          <div className="shell-field">
-            <span className="shell-field-cell text-muted">Timeline</span>
-            <span className="shell-field-cell">{`${clipStart}–${clipEnd} · ${fps} fps`}</span>
+          <div className="flex items-center gap-2 px-2 tabular-nums">
+            <span className="text-muted">Timeline</span>
+            <span>{`${clipStart}–${clipEnd} · ${fps} fps`}</span>
           </div>
         )}
         <div
           key={`preview-${clipId}`}
           role="group"
           aria-label="Preview range"
-          className="flex items-center gap-1"
+          className="flex items-center gap-1.5"
         >
+          <span className="text-muted">Preview</span>
           <div className="shell-field">
-            <span className="shell-field-cell text-muted">Preview</span>
             <NumberField
               label="Preview start frame"
               value={start}
@@ -176,34 +176,40 @@ function ClipTimingFields({ clip, digits }: { clip: Clip; digits: number }) {
   }
 
   return (
-    <div role="group" aria-label="Clip timing" className="shell-field">
-      <span className="shell-field-cell text-muted" title={clip.name}>
+    <div
+      role="group"
+      aria-label="Clip timing"
+      className="flex items-center gap-1.5 px-2 tabular-nums"
+    >
+      <span className="text-muted" title={clip.name}>
         Clip
       </span>
-      <NumberField
-        label="Clip start frame"
-        value={start}
-        max={end}
-        digits={digits}
-        onCommit={(value) => commit('start', value)}
-      />
-      <NumberField
-        label="Clip end frame"
-        value={end}
-        min={start}
-        digits={digits}
-        onCommit={(value) => commit('end', value)}
-      />
-      <NumberField
-        label="Clip frame rate"
-        value={fps}
-        min={0}
-        step="any"
-        digits={String(fps).length}
-        unit="fps"
-        onCommit={(value) => commit('fps', value)}
-      />
-      <span className="shell-field-cell text-muted">{`${length} ${length === 1 ? 'frame' : 'frames'}`}</span>
+      <div className="shell-field">
+        <NumberField
+          label="Clip start frame"
+          value={start}
+          max={end}
+          digits={digits}
+          onCommit={(value) => commit('start', value)}
+        />
+        <NumberField
+          label="Clip end frame"
+          value={end}
+          min={start}
+          digits={digits}
+          onCommit={(value) => commit('end', value)}
+        />
+        <NumberField
+          label="Clip frame rate"
+          value={fps}
+          min={0}
+          step="any"
+          digits={String(fps).length}
+          unit="fps"
+          onCommit={(value) => commit('fps', value)}
+        />
+      </div>
+      <span className="text-muted">{`${length} ${length === 1 ? 'frame' : 'frames'}`}</span>
     </div>
   )
 }
@@ -224,7 +230,7 @@ function FooterToggle({
   return (
     <button
       type="button"
-      className="shell-action shell-toggle gap-1.5 aria-pressed:text-ink"
+      className="shell-action gap-1.5 aria-pressed:bg-raised aria-pressed:text-ink aria-pressed:enabled:hover:bg-raised aria-pressed:enabled:hover:shadow-sm"
       aria-pressed={pressed}
       title={title}
       onClick={onToggle}
@@ -239,45 +245,47 @@ function PlaybackSpeed() {
   const speed = useUi((s) => s.playbackSpeed)
 
   return (
-    <Select.Root
-      items={speedItems}
-      value={speed}
-      onValueChange={(value) => {
-        if (value !== null) useUi.getState().setPlaybackSpeed(value)
-      }}
-    >
-      <Select.Trigger aria-label="Playback speed" className="shell-field hover:bg-control">
-        <span className="shell-field-cell text-muted" aria-hidden="true">
-          Speed
-        </span>
-        <span className="shell-field-cell min-w-14 justify-between">
-          <Select.Value />
-          <Select.Icon className="text-faint" aria-hidden="true">
-            <Icon name="chevronDown" size={12} />
-          </Select.Icon>
-        </span>
-      </Select.Trigger>
-      <Select.Portal>
-        <Select.Positioner
-          align="end"
-          side="top"
-          sideOffset={4}
-          alignItemWithTrigger={false}
-          className="z-50"
-        >
-          <Select.Popup className="min-w-16 rounded border border-line bg-raised py-1 text-[12px] text-ink shadow-xl">
-            {speedItems.map(({ value, label }) => (
-              <Select.Item
-                key={value}
-                value={value}
-                className="selection-tint relative isolate cursor-default px-2 py-1 tabular-nums outline-none data-highlighted:bg-line data-selected:font-semibold"
-              >
-                <Select.ItemText>{label}</Select.ItemText>
-              </Select.Item>
-            ))}
-          </Select.Popup>
-        </Select.Positioner>
-      </Select.Portal>
-    </Select.Root>
+    <div className="ms-1 flex items-center gap-1.5">
+      <span className="text-muted" aria-hidden="true">
+        Speed
+      </span>
+      <Select.Root
+        items={speedItems}
+        value={speed}
+        onValueChange={(value) => {
+          if (value !== null) useUi.getState().setPlaybackSpeed(value)
+        }}
+      >
+        <Select.Trigger aria-label="Playback speed" className="shell-field hover:bg-control">
+          <span className="shell-field-cell min-w-14 justify-between">
+            <Select.Value />
+            <Select.Icon className="text-faint" aria-hidden="true">
+              <Icon name="chevronDown" size={12} />
+            </Select.Icon>
+          </span>
+        </Select.Trigger>
+        <Select.Portal>
+          <Select.Positioner
+            align="end"
+            side="top"
+            sideOffset={4}
+            alignItemWithTrigger={false}
+            className="z-50"
+          >
+            <Select.Popup className="min-w-16 rounded border border-line bg-raised py-1 text-[12px] text-ink shadow-xl">
+              {speedItems.map(({ value, label }) => (
+                <Select.Item
+                  key={value}
+                  value={value}
+                  className="selection-tint relative isolate cursor-default px-2 py-1 tabular-nums outline-none data-highlighted:bg-line data-selected:font-semibold"
+                >
+                  <Select.ItemText>{label}</Select.ItemText>
+                </Select.Item>
+              ))}
+            </Select.Popup>
+          </Select.Positioner>
+        </Select.Portal>
+      </Select.Root>
+    </div>
   )
 }

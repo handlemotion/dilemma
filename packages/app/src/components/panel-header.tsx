@@ -198,7 +198,7 @@ export function SidePanel({ panel, children }: { panel: DockPanel; children: Rea
         marginInlineStart: beforeViewport ? tabWidth : undefined,
         marginInlineEnd: beforeViewport ? undefined : tabWidth,
       }}
-      className={`relative row-start-2 flex min-h-0 min-w-0 flex-col self-start overflow-hidden bg-panel ${slot?.seamAbove ? dockSeam : ''} ${slot?.endsAtFooter ? '[&>[data-panel-header]]:border-b-0' : ''}`}
+      className={`relative row-start-3 flex min-h-0 min-w-0 flex-col self-start overflow-hidden bg-panel ${slot?.seamAbove ? dockSeam : ''} ${slot?.endsAtFooter ? '[&>[data-panel-header]]:border-b-0' : ''}`}
     >
       {children}
     </aside>
@@ -335,7 +335,7 @@ export function PanelDropTarget({
 
 export function ViewportDropTargets() {
   return (
-    <div className="z-30 col-span-full row-start-2 grid grid-cols-3">
+    <div className="z-30 col-span-full row-start-3 grid grid-cols-3">
       {viewportPositions.map((position) => (
         <DropTarget
           key={position}

@@ -7,7 +7,7 @@ export function ProjectTitleBar() {
   const title = path?.split(/[/\\]/).at(-1) || 'Untitled'
 
   return (
-    <header className="drag-region relative col-span-full row-start-1 flex min-w-0 items-center justify-center border-b border-line bg-workspace-header text-xs text-muted">
+    <header className="drag-region relative col-span-full row-start-1 flex min-w-0 items-center justify-center bg-panel text-xs text-muted">
       <div
         className="flex min-w-0 max-w-[min(60vw,32rem)] items-center gap-1.5 px-2"
         title={path ?? title}

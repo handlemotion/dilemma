@@ -21,16 +21,18 @@ it('renders the dock tabs, the viewport header, and a single workspace toolbar',
     expect(markup.match(/role="toolbar"/g)).toHaveLength(1)
     expect(markup).toContain('id="side-tab-right-outliner"')
     expect(markup).toContain('id="side-tab-right-inspector"')
-    expect(markup).toMatch(/<header[^>]*drag-region[^>]*col-span-full[^>]*border-b/)
-    expect(markup).toMatch(/<main[^>]*row-start-2/)
+    expect(markup).toMatch(/<header[^>]*drag-region[^>]*col-span-full[^>]*bg-panel/)
+    expect(markup).toMatch(/<main[^>]*row-start-3/)
     expect(markup).toContain('aria-label="Collapse Outliner"')
     expect(markup).toContain('aria-label="Collapse Properties"')
     expect(markup).toContain('aria-label="Resize Outliner and Properties"')
-    expect(markup).toContain('aria-label="Resize timeline from toolbar"')
     expect(markup).toContain('aria-label="Resize timeline"')
+    expect(markup).not.toContain('aria-label="Move timeline"')
     const toolbarStart = markup.indexOf('role="toolbar"')
-    const toolbarEnd = markup.indexOf('row-start-4', toolbarStart)
+    const toolbarEnd = markup.indexOf('<aside', toolbarStart)
     const toolbar = markup.slice(toolbarStart, toolbarEnd)
+    expect(toolbar).toContain('row-start-2')
+    expect(toolbar).toContain('bg-panel')
     for (const label of [
       'Undo',
       'Redo',

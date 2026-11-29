@@ -6,7 +6,7 @@
   --color-panel: var(--color-shell);
   --color-workspace-header: #eef0f4;
   --color-timeline: #eef0f3;
-  --color-viewport: #e6e9ee;
+  --color-viewport: var(--color-panel);
   --color-raised: #ffffff;
   --color-icon-selected: #e4f2fc;
   --color-control: #e7eaf0;
@@ -74,6 +74,14 @@ body {
 
   .workspace-tools > [role='group'] + [role='group'] {
     @apply ps-1 before:absolute before:inset-s-0 before:h-4 before:border-s before:border-line;
+  }
+
+  .workspace-tools > [role='group']:first-child {
+    @apply grow-[0.5] justify-start;
+  }
+
+  .workspace-tools > [role='group']:last-child {
+    @apply grow-[0.5] justify-end;
   }
 
   .workspace-tools .shell-rail-icon {

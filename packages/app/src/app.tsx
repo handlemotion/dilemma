@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import type { MenuAction } from '../electron/ipc.ts'
 import { exportAnimation, importCharacter, openProject, saveProject } from './actions.ts'
 import { deleteKeys, keySelection, newClip } from './animation.ts'
@@ -48,7 +48,6 @@ const SIDE_PANEL_LIMIT = 0.34
 
 export function App() {
   const fileInput = useRef<HTMLInputElement>(null)
-  const timelineRef = useRef<HTMLDivElement>(null)
   const runMenuAction = useCallback((action: MenuAction) => {
     if (action === 'open') {
       if (bridge) void importCharacter()
@@ -116,7 +115,7 @@ export function App() {
       className="relative grid h-full"
       style={{
         gridTemplateColumns: workspaceColumns[viewportPosition],
-        gridTemplateRows: `32px minmax(0, 1fr) 40px min(${timelineSize}px, max(${timelineMin}px, 55vh)) minmax(36px, auto)`,
+        gridTemplateRows: `32px 40px minmax(0, 1fr) min(${timelineSize}px, max(${timelineMin}px, 55vh)) minmax(36px, auto)`,
       }}
       onDragOver={(e) => {
         if (!e.dataTransfer.types.includes('Files')) return
@@ -144,11 +143,12 @@ export function App() {
         }}
       />
       <ProjectTitleBar />
+      <WorkspaceToolbar run={runMenuAction} />
       <SidePanel panel="outliner">
         <Outliner />
       </SidePanel>
 
-      <main className="@container col-start-[viewport] row-start-2 flex min-h-0 min-w-0 flex-col overflow-hidden bg-workspace-header">
+      <main className="@container col-start-[viewport] row-start-3 flex min-h-0 min-w-0 flex-col overflow-hidden bg-workspace-header">
         <div className="workspace-header justify-between border-b-0">
           <div className="flex shrink-0 items-center gap-1">
             <ViewportGrip />
@@ -204,19 +204,10 @@ export function App() {
       <SideDockFrame side="right" />
       {draggedPanel === 'viewport' && <ViewportDropTargets />}
 
-      <div className="relative col-span-full row-start-3 grid min-w-0">
-        <WorkspaceToolbar run={runMenuAction} />
-        <PanelDivider
-          panel={timelinePanel}
-          label="Resize timeline from toolbar"
-          min={timelineMin}
-          sizeRef={timelineRef}
-        />
-      </div>
-      <div ref={timelineRef} className="relative col-span-full row-start-4 min-h-0 min-w-0">
+      <section aria-label="Timeline" className="relative col-span-full row-start-4 min-h-0 min-w-0">
         <PanelDivider panel={timelinePanel} label="Resize timeline" min={timelineMin} />
         <Timeline />
-      </div>
+      </section>
       <StatusBar />
     </div>
   )
@@ -238,7 +229,7 @@ function SideDockFrame({ side }: { side: DockSide }) {
   const split = dockPanelSlots(panels, collapsed, outlinerShare)[1]
   return (
     <div
-      className={`pointer-events-none relative z-10 row-start-2 min-h-0 min-w-0 border-line ${beforeViewport ? 'border-r' : 'border-l'}`}
+      className={`pointer-events-none relative z-10 row-start-3 min-h-0 min-w-0 border-line ${beforeViewport ? 'border-r' : 'border-l'}`}
       style={{ gridColumnStart: side === 'left' ? 'left-dock' : 'right-dock' }}
     >
       <PanelDivider panel={side} label={`Resize ${title}`} min={144} growsRight={beforeViewport} />
@@ -283,13 +274,11 @@ function PanelDivider({
   label,
   min,
   growsRight = false,
-  sizeRef,
 }: {
   panel: DockSide | 'timeline' | 'curves'
   label: string
   min: number
   growsRight?: boolean
-  sizeRef?: RefObject<HTMLElement | null>
 }) {
   const vertical = panel === 'left' || panel === 'right'
   return (
@@ -298,7 +287,7 @@ function PanelDivider({
       vertical={vertical}
       growsPositive={growsRight}
       sizeOf={(target) => {
-        const rect = (sizeRef?.current ?? target.parentElement!).getBoundingClientRect()
+        const rect = target.parentElement!.getBoundingClientRect()
         return vertical ? rect.width : rect.height
       }}
       setSize={(size) => {

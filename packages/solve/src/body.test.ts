@@ -1,4 +1,4 @@
-import type { Clip, Skeleton, Vec3 } from '@dilemma/core'
+import { buildRig, type Clip, type Skeleton, type Vec3 } from '@dilemma/core'
 import { describe, expect, it } from 'vitest'
 import {
   compileClip,
@@ -34,10 +34,16 @@ function humanoid(count = 12) {
       rest: { translation, rotation: [...identity], scale: [1, 1, 1] },
     })),
   }
-  return compileSkeleton(rig, {
-    confirmed: true,
-    joints: { hips: 0, chest: 8, leftFoot: 3, rightFoot: 6, rightHand: 11 },
-  })
+  return compileSkeleton(
+    rig,
+    buildRig(rig, {
+      'spine/hips': 0,
+      'spine/chest': 8,
+      'leg.L/ik': 3,
+      'leg.R/ik': 6,
+      'arm.R/ik': 11,
+    }),
+  )
 }
 
 const base: Clip = {
@@ -61,12 +67,12 @@ describe('coupled IK and contacts', () => {
       {
         ...base,
         controls: {
-          hips: { frames: [0, 15, 30], values: [0, 1, 0, 0, 0.95, 0.06, 0, 1, 0] },
-          rightHand: { frames: [0, 15, 30], values: [0.66, 1.31, 0, ...reach, 0.66, 1.31, 0] },
+          'spine/hips': { frames: [0, 15, 30], values: [0, 1, 0, 0, 0.95, 0.06, 0, 1, 0] },
+          'arm.R/ik': { frames: [0, 15, 30], values: [0.66, 1.31, 0, ...reach, 0.66, 1.31, 0] },
         },
         pins: {
-          leftFoot: { position: left, rotation: [...identity] },
-          rightFoot: { position: right, rotation: [...identity] },
+          'leg.L/ik': { position: left, rotation: [...identity] },
+          'leg.R/ik': { position: right, rotation: [...identity] },
         },
       },
       skeleton.count,
@@ -111,14 +117,14 @@ describe('coupled IK and contacts', () => {
         contacts: [
           {
             id: 'plant',
-            effector: 'leftFoot',
+            effector: 'leg.L/ik',
             start: 10,
             end: 20,
             anchor: { position: anchor, rotation: [...identity] },
           },
           {
             id: 'grip',
-            effector: 'rightHand',
+            effector: 'arm.R/ik',
             start: 10,
             end: 20,
             anchor: { position: [0.06, 0, 0], rotation: [...identity] },

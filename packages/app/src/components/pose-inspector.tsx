@@ -25,9 +25,9 @@ import { NumberField } from './number-field.tsx'
 import { contactBounds } from './timeline-contacts.ts'
 
 const groups = [
-  { name: 'Body', controls: ['hips', 'chest', 'head'] },
-  { name: 'Hands', controls: ['leftHand', 'rightHand'] },
-  { name: 'Feet', controls: ['leftFoot', 'rightFoot'] },
+  { name: 'Body', controls: ['spine/hips', 'spine/chest', 'neck/head'] },
+  { name: 'Hands', controls: ['arm.L/ik', 'arm.R/ik'] },
+  { name: 'Feet', controls: ['leg.L/ik', 'leg.R/ik'] },
 ] as const
 
 export function PoseInspector({ character }: { character: Character }) {

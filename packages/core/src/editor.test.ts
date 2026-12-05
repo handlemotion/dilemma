@@ -10,7 +10,7 @@ import {
   setContact,
   setControlKey,
   setEffectorPin,
-  setRigMapping,
+  setRig,
   setLimbTargetKey,
   setRotationKey,
   setSceneTiming,
@@ -21,6 +21,7 @@ import type { Contact } from './contact.ts'
 import { emptyDocument, type Character, type Clip } from './document.ts'
 import { Editor } from './editor.ts'
 import { DocumentVersionError, migrate } from './migrate.ts'
+import { buildRig } from './rig.ts'
 
 function character(id: string, joints = 3): Character {
   return {
@@ -57,17 +58,28 @@ describe('Editor', () => {
   it('upgrades v5 pins and round-trips an undoable contact range without losing the pins', () => {
     const editor = new Editor()
     const mannequin = character('demo', 4)
-    mannequin.rig = { confirmed: true, joints: { hips: 0, leftFoot: 2, rightFoot: 3 } }
-    const initial = clip('walk', mannequin.id)
-    initial.pins = { rightFoot: { position: [0, 6, 0], rotation: [0, 0, 0, 1] } }
-    const pins = initial.pins
-    const old = { ...emptyDocument(), version: 5, characters: [mannequin], clips: [initial] }
+    const legacy = {
+      ...mannequin,
+      rig: { confirmed: true, joints: { hips: 0, leftFoot: 2, rightFoot: 3 } },
+    }
+    const pin = { position: [0, 6, 0], rotation: [0, 0, 0, 1] }
+    const old = {
+      ...emptyDocument(),
+      version: 5,
+      characters: [legacy],
+      clips: [{ ...clip('walk', mannequin.id), pins: { rightFoot: pin } }],
+    }
     editor.load(migrate(old))
+    const pins = { 'leg.R/ik': pin }
+    const initial = { ...clip('walk', mannequin.id), pins }
     expect(editor.getState().doc.clips[0]).toEqual(initial)
+    expect(editor.getState().doc.characters[0]?.rig).toEqual(
+      buildRig(mannequin.skeleton, { 'spine/hips': 0, 'leg.L/ik': 2, 'leg.R/ik': 3 }),
+    )
 
     const plant: Contact = {
       id: 'left-plant',
-      effector: 'leftFoot',
+      effector: 'leg.L/ik',
       start: 2,
       end: 5,
       anchor: { position: [0, 3, 0], rotation: [0, 0, 0, 1] },
@@ -254,13 +266,16 @@ describe('migrate', () => {
     const doc = migrate(JSON.parse(JSON.stringify(legacy)))
     expect(doc.clips).toEqual(legacy.clips)
     const editor = new Editor(doc)
-    editor.run(setRigMapping('a', { confirmed: true, joints: { hips: 0, leftFoot: 3 } }))
-    editor.run(setEffectorPin('walk', 'leftFoot', { position: [1, 2, 0], rotation: [0, 0, 0, 1] }))
-    editor.run(setControlKey('walk', 8, { channel: 'control', control: 'hips', value: [0, 1, 0] }))
+    const skeleton = doc.characters[0]!.skeleton
+    editor.run(setRig('a', buildRig(skeleton, { 'spine/hips': 0, 'leg.L/ik': 3 })))
+    editor.run(setEffectorPin('walk', 'leg.L/ik', { position: [1, 2, 0], rotation: [0, 0, 0, 1] }))
+    editor.run(
+      setControlKey('walk', 8, { channel: 'control', control: 'spine/hips', value: [0, 1, 0] }),
+    )
     const posed = editor.getState().doc
     expect(migrate(JSON.parse(JSON.stringify(posed)))).toEqual(posed)
     expect(() => editor.run(setClipTiming('walk', { end: 7 }))).toThrow('include all keys')
-    editor.run(deleteClipKeys('walk', [], 8, 8, { controls: ['hips'] }))
+    editor.run(deleteClipKeys('walk', [], 8, 8, { controls: ['spine/hips'] }))
     expect(editor.getState().doc.clips[0]?.pins).toEqual(posed.clips[0]?.pins)
     expect(editor.undo()).toBe(true)
     expect(editor.getState().doc).toEqual(posed)
@@ -290,9 +305,11 @@ describe('migrate', () => {
   })
 
   it('loads version-six animation with contacts and round trips independent curve edits', () => {
-    const mannequin = character('a')
-    mannequin.rig = { confirmed: true, joints: { hips: 0, leftFoot: 2 } }
-    const source: Clip = {
+    const mannequin = {
+      ...character('a'),
+      rig: { confirmed: true, joints: { hips: 0, leftFoot: 2 } },
+    }
+    const source = {
       ...clip('walk', 'a'),
       tracks: [{ joint: 0, rotations: { frames: [0, 10], values: [0, 0, 0, 1, 0, 0, 1, 0] } }],
       contacts: [
@@ -311,8 +328,10 @@ describe('migrate', () => {
       characters: [mannequin],
       clips: [source],
     })
-    expect(migrated.version).toBe(7)
-    expect(migrated.clips).toEqual([source])
+    expect(migrated.version).toBe(8)
+    expect(migrated.clips).toEqual([
+      { ...source, contacts: [{ ...source.contacts[0], effector: 'leg.L/ik' }] },
+    ])
 
     const editor = new Editor(migrated)
     editor.run(
@@ -326,7 +345,7 @@ describe('migrate', () => {
       ]),
     )
     const authored = editor.getState().doc
-    expect(authored.clips[0]?.contacts).toEqual(source.contacts)
+    expect(authored.clips[0]?.contacts).toEqual(migrated.clips[0]?.contacts)
     expect(migrate(JSON.parse(JSON.stringify(authored)))).toEqual(authored)
     expect(() => editor.run(setClipTiming('walk', { end: 8 }))).toThrow('include all keys')
     editor.run(setRotationKey('walk', 0, 9, [0, 0, Math.SQRT1_2, Math.SQRT1_2]))

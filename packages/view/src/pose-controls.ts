@@ -66,8 +66,10 @@ const shapes = {
 } satisfies Record<string, Point[]>
 
 function controlShape(id: ControlId): Point[] {
-  if (isEffector(id)) return id.endsWith('Hand') ? shapes.hand : shapes.foot
-  if (id === 'hips' || id === 'chest' || id === 'head') return shapes[id]
+  if (isEffector(id)) return id.startsWith('arm') ? shapes.hand : shapes.foot
+  if (id === 'spine/hips') return shapes.hips
+  if (id === 'spine/chest') return shapes.chest
+  if (id === 'neck/head') return shapes.head
   return shapes.bend
 }
 

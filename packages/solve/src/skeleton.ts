@@ -8,7 +8,7 @@ import {
   type CurveKey,
   type Clip,
   type KeyChannel,
-  type RigMapping,
+  type Rig,
   type Skeleton,
   limbRoot,
 } from '@dilemma/core'
@@ -78,7 +78,7 @@ export interface CompiledClip {
   contacts: Float64Array[]
 }
 
-export function compileSkeleton(skeleton: Skeleton, rig?: RigMapping): CompiledSkeleton {
+export function compileSkeleton(skeleton: Skeleton, rig?: Rig): CompiledSkeleton {
   const count = skeleton.joints.length
   const parents = new Int32Array(count)
   const rest = new Float64Array(count * LOCAL_STRIDE)

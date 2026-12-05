@@ -7,7 +7,16 @@ import {
   type DilemmaDocument,
   type Skeleton,
 } from './document.ts'
-import { CONTROL_IDS, controlKind, EFFECTORS, validRigMapping, type RigMapping } from './rig.ts'
+import {
+  buildRig,
+  CONTROL_IDS,
+  controlKind,
+  EFFECTORS,
+  validRig,
+  type ControlId,
+  type Rig,
+  type RigPicks,
+} from './rig.ts'
 import { validAxisCurves } from './curves.ts'
 
 /**
@@ -46,6 +55,70 @@ const migrations: Record<number, (doc: Record<string, unknown>) => Record<string
   5: (doc) => doc,
   // Version 7 adds independently timed axis curves. Sampled channels keep their interpolation.
   6: (doc) => doc,
+  // Version 8 fits rigs as components and names controls `component/control`.
+  7: (doc) => ({
+    ...doc,
+    characters: Array.isArray(doc['characters'])
+      ? doc['characters'].map((raw) => {
+          const character = raw as Record<string, unknown>
+          const rig = character?.['rig'] as Record<string, unknown> | undefined
+          const picks = rig?.['joints']
+          const skeleton = character?.['skeleton'] as Skeleton | undefined
+          if (!rig || !picks || typeof picks !== 'object' || !Array.isArray(skeleton?.joints)) {
+            return raw
+          }
+          const renamed: RigPicks = {}
+          for (const [name, joint] of Object.entries(picks)) {
+            const id = v7Control(name)
+            if (!id || !Number.isInteger(joint) || !skeleton.joints[joint as number]) return raw
+            renamed[id as keyof RigPicks] = joint as number
+          }
+          try {
+            return { ...character, rig: buildRig(skeleton, renamed, rig['confirmed'] === true) }
+          } catch {
+            return raw
+          }
+        })
+      : doc['characters'],
+    clips: Array.isArray(doc['clips'])
+      ? doc['clips'].map((raw) => {
+          const clip = { ...(raw as Record<string, unknown>) }
+          for (const key of ['controls', 'pins'] as const) {
+            const entries = clip[key]
+            if (entries && typeof entries === 'object' && !Array.isArray(entries)) {
+              clip[key] = Object.fromEntries(
+                Object.entries(entries).map(([name, value]) => [v7Control(name) ?? name, value]),
+              )
+            }
+          }
+          if (Array.isArray(clip['contacts'])) {
+            clip['contacts'] = clip['contacts'].map((contact: Record<string, unknown>) => ({
+              ...contact,
+              effector: v7Control(String(contact?.['effector'])) ?? contact?.['effector'],
+            }))
+          }
+          return clip
+        })
+      : doc['clips'],
+  }),
+}
+
+const V7_CONTROLS: Record<string, ControlId> = {
+  hips: 'spine/hips',
+  chest: 'spine/chest',
+  head: 'neck/head',
+  leftHand: 'arm.L/ik',
+  rightHand: 'arm.R/ik',
+  leftFoot: 'leg.L/ik',
+  rightFoot: 'leg.R/ik',
+  leftElbow: 'arm.L/pole',
+  rightElbow: 'arm.R/pole',
+  leftKnee: 'leg.L/pole',
+  rightKnee: 'leg.R/pole',
+}
+
+function v7Control(name: string): ControlId | undefined {
+  return Object.hasOwn(V7_CONTROLS, name) ? V7_CONTROLS[name] : undefined
 }
 
 export class DocumentVersionError extends Error {}
@@ -179,8 +252,8 @@ function validateDocument(doc: Record<string, unknown>): void {
     if (character['rig'] !== undefined) {
       const rig = object(character['rig'])
       if (typeof rig['confirmed'] !== 'boolean') invalid()
-      object(rig['joints'])
-      if (!validRigMapping({ joints } as Skeleton, rig as unknown as RigMapping)) invalid()
+      array(rig['components'])
+      if (!validRig({ joints } as Skeleton, rig as unknown as Rig)) invalid()
     }
     skeletons.set(id, parents)
   }

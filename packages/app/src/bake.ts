@@ -73,7 +73,15 @@ export function bakeLimbDrag(
     }
   }
 
+  // Joints a clip already drives through a rotation control keep their motion on that control.
+  const owners = new Map<number, ControlId>()
+  for (const control of ['spine/chest', 'neck/head'] as const) {
+    const joint = skeleton.controls[CONTROL_IDS.indexOf(control)]!
+    if (joint >= 0 && clip?.controls?.[control]) owners.set(joint, control)
+  }
+
   const keys: JointKey[] = []
+  const controlKeys: ControlKey[] = []
   for (let joint = 0; joint < skeleton.count; joint++) {
     if (held.has(joint)) continue
     const o = joint * LOCAL_STRIDE + 3
@@ -81,15 +89,13 @@ export function bakeLimbDrag(
     const b = after.local
     const dot =
       a[o]! * b[o]! + a[o + 1]! * b[o + 1]! + a[o + 2]! * b[o + 2]! + a[o + 3]! * b[o + 3]!
-    if (1 - Math.abs(dot) > 1e-10) {
-      keys.push({
-        joint,
-        key: { channel: 'rotations', value: [b[o]!, b[o + 1]!, b[o + 2]!, b[o + 3]!] },
-      })
-    }
+    if (1 - Math.abs(dot) <= 1e-10) continue
+    const value: [number, number, number, number] = [b[o]!, b[o + 1]!, b[o + 2]!, b[o + 3]!]
+    const owner = owners.get(joint)
+    if (owner) controlKeys.push({ channel: 'control', control: owner, value })
+    else keys.push({ joint, key: { channel: 'rotations', value } })
   }
 
-  const controlKeys: ControlKey[] = []
   const hips = skeleton.controls[CONTROL_IDS.indexOf('spine/hips')]!
   if (hips >= 0) {
     const o = hips * LOCAL_STRIDE

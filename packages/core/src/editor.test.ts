@@ -328,7 +328,7 @@ describe('migrate', () => {
       characters: [mannequin],
       clips: [source],
     })
-    expect(migrated.version).toBe(8)
+    expect(migrated.version).toBe(9)
     expect(migrated.clips).toEqual([
       { ...source, contacts: [{ ...source.contacts[0], effector: 'leg.L/ik' }] },
     ])

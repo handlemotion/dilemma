@@ -12,6 +12,7 @@ import {
   CONTROL_IDS,
   controlKind,
   EFFECTORS,
+  rigPicks,
   validRig,
   type ControlId,
   type Rig,
@@ -100,6 +101,23 @@ const migrations: Record<number, (doc: Record<string, unknown>) => Record<string
           return clip
         })
       : doc['clips'],
+  }),
+  // Version 9 adds FK controls to limbs. Refit each rig from its own picks.
+  8: (doc) => ({
+    ...doc,
+    characters: Array.isArray(doc['characters'])
+      ? doc['characters'].map((raw) => {
+          const character = raw as Record<string, unknown>
+          const rig = character?.['rig'] as Rig | undefined
+          const skeleton = character?.['skeleton'] as Skeleton | undefined
+          if (!rig || !Array.isArray(rig.components) || !Array.isArray(skeleton?.joints)) return raw
+          try {
+            return { ...character, rig: buildRig(skeleton, rigPicks(rig), rig.confirmed === true) }
+          } catch {
+            return raw
+          }
+        })
+      : doc['characters'],
   }),
 }
 

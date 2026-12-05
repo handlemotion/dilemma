@@ -7,7 +7,7 @@
 import type { Contact } from './contact.ts'
 import type { ControlId, Effector, Rig } from './rig.ts'
 
-export const DOCUMENT_VERSION = 8
+export const DOCUMENT_VERSION = 9
 
 export type Vec3 = [number, number, number]
 export type Quat = [number, number, number, number]

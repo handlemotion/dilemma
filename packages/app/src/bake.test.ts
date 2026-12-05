@@ -1,5 +1,12 @@
 import { buildRig, CONTROL_IDS, type Character, type Clip, type Skeleton } from '@dilemma/core'
-import { compileClip, compileSkeleton, createPose, LOCAL_STRIDE, solvePose } from '@dilemma/solve'
+import {
+  compileClip,
+  compilePosePreview,
+  compileSkeleton,
+  createPose,
+  LOCAL_STRIDE,
+  solvePose,
+} from '@dilemma/solve'
 import { expect, it } from 'vitest'
 import { bakeLimbDrag, bakesToFk } from './bake.ts'
 
@@ -144,6 +151,83 @@ it('keys FK rotations, not the IK handle, when a hand drag is released', async (
     ],
   })
   edit.finish(true)
+  const keyed = activeClip()
+  expect(keyed?.controls?.['arm.R/ik']).toBeUndefined()
+  expect(keyed?.tracks.some((track) => track.joint === 10 && track.rotations)).toBe(true)
+  editor.load(emptyDocument())
+  useUi.setState(useUi.getInitialState())
+})
+
+it('keys a chest the clip drives through its control on that control', () => {
+  const target = character()
+  const chestDriven: Clip = {
+    ...clip,
+    controls: { 'spine/chest': { frames: [4], values: [0, 0, 0, 1] } },
+  }
+  const { pose: before } = solved(target, chestDriven, 4)
+  const hand = CONTROL_IDS.indexOf('arm.R/ik') * 3
+  const goal: Vec3 = [
+    before.controlPositions[hand]! + 0.4,
+    before.controlPositions[hand + 1]! + 0.3,
+    before.controlPositions[hand + 2]!,
+  ]
+  const baked = bakeLimbDrag(target, chestDriven, 4, [], {
+    joint: 11,
+    key: { channel: 'control', control: 'arm.R/ik', value: goal },
+  })
+  expect(baked.keys.some(({ joint }) => joint === 8)).toBe(false)
+  const replay: Clip = { ...withKeys(baked.keys), controls: { ...chestDriven.controls } }
+  for (const key of baked.controlKeys) {
+    replay.controls![key.control] = { frames: [4], values: [...key.value] }
+  }
+  const { pose: after } = solved(target, replay, 4)
+  const preview = createPose(compileSkeleton(target.skeleton, target.rig))
+  const skeleton = compileSkeleton(target.skeleton, target.rig)
+  solvePose(
+    skeleton,
+    compileClip(chestDriven, skeleton.count),
+    4,
+    preview,
+    compilePosePreview(skeleton.count, [
+      { joint: 11, key: { channel: 'control', control: 'arm.R/ik', value: goal } },
+    ]),
+  )
+  const o = 11 * 16 + 12
+  const drift = Math.hypot(
+    after.world[o]! - preview.world[o]!,
+    after.world[o + 1]! - preview.world[o + 1]!,
+    after.world[o + 2]! - preview.world[o + 2]!,
+  )
+  expect(drift).toBeLessThan(1e-3)
+})
+
+it('commits a staged hand drag as FK keys when the handle is keyed by hand', async () => {
+  const { editor } = await import('./editor.ts')
+  const { useUi } = await import('./ui-store.ts')
+  const { activeClip, beginTransform, keySelection, selectJoints } = await import('./animation.ts')
+  const { emptyDocument } = await import('@dilemma/core')
+  const target = character()
+  editor.load({ ...emptyDocument(), characters: [target] })
+  const joint = { characterId: target.id, joint: 11, control: 'arm.R/ik' as const }
+  selectJoints([joint])
+  useUi.getState().setAutoKey(false)
+  useUi.getState().setTransformMode('ik')
+  const { pose } = solved(target, undefined, 0)
+  const hand = CONTROL_IDS.indexOf('arm.R/ik') * 3
+  const edit = beginTransform(joint)
+  edit.preview({
+    channel: 'control',
+    control: 'arm.R/ik',
+    value: [
+      pose.controlPositions[hand]!,
+      pose.controlPositions[hand + 1]! + 0.2,
+      pose.controlPositions[hand + 2]!,
+    ],
+  })
+  edit.finish(true)
+  expect(activeClip()).toBeUndefined()
+  expect(useUi.getState().unkeyedTransforms.length).toBeGreaterThan(0)
+  keySelection()
   const keyed = activeClip()
   expect(keyed?.controls?.['arm.R/ik']).toBeUndefined()
   expect(keyed?.tracks.some((track) => track.joint === 10 && track.rotations)).toBe(true)

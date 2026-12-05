@@ -135,7 +135,7 @@ it('loads a version-seven rig, its control keys, pins and contacts under the new
       },
     ],
   })
-  expect(doc.version).toBe(8)
+  expect(doc.version).toBe(9)
   expect(doc.characters[0]?.rig).toEqual(
     buildRig(humanoid, {
       'spine/hips': 1,
@@ -153,4 +153,22 @@ it('loads a version-seven rig, its control keys, pins and contacts under the new
     pins: { 'arm.L/ik': pose },
     contacts: [{ effector: 'leg.L/ik' }],
   })
+})
+
+it('loads a version-eight rig saved before limbs had FK controls', () => {
+  const picks = { 'spine/hips': 1, 'spine/chest': 3, 'leg.L/ik': 12 } as const
+  const current = buildRig(humanoid, picks)
+  const saved = structuredClone(current)
+  for (const component of saved.components) {
+    const { ik, pole } = component.controls
+    if (ik !== undefined) component.controls = { ik, pole }
+  }
+  const doc = migrate({
+    version: 8,
+    sceneTiming: { fps: 30, start: 0, end: 10 },
+    characters: [{ id: 'a', name: 'a', source: { uri: 'a.glb' }, skeleton: humanoid, rig: saved }],
+    clips: [],
+  })
+  expect(doc.version).toBe(9)
+  expect(doc.characters[0]?.rig).toEqual(current)
 })

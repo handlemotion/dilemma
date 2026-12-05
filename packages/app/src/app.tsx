@@ -115,7 +115,7 @@ export function App() {
       className="relative grid h-full"
       style={{
         gridTemplateColumns: workspaceColumns[viewportPosition],
-        gridTemplateRows: `32px 40px minmax(0, 1fr) min(${timelineSize}px, max(${timelineMin}px, 55vh)) minmax(36px, auto)`,
+        gridTemplateRows: `32px 40px minmax(0, 1fr) min(${timelineSize + 4}px, max(${timelineMin + 4}px, 55vh)) minmax(36px, auto)`,
       }}
       onDragOver={(e) => {
         if (!e.dataTransfer.types.includes('Files')) return
@@ -204,7 +204,10 @@ export function App() {
       <SideDockFrame side="right" />
       {draggedPanel === 'viewport' && <ViewportDropTargets />}
 
-      <section aria-label="Timeline" className="relative col-span-full row-start-4 min-h-0 min-w-0">
+      <section
+        aria-label="Timeline"
+        className="relative col-span-full row-start-4 min-h-0 min-w-0 px-1 pb-1"
+      >
         <PanelDivider panel={timelinePanel} label="Resize timeline" min={timelineMin} />
         <Timeline />
       </section>

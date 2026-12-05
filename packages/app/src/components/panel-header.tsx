@@ -198,7 +198,7 @@ export function SidePanel({ panel, children }: { panel: DockPanel; children: Rea
         marginInlineStart: beforeViewport ? tabWidth : undefined,
         marginInlineEnd: beforeViewport ? undefined : tabWidth,
       }}
-      className={`relative row-start-3 flex min-h-0 min-w-0 flex-col self-start overflow-hidden bg-panel ${slot?.seamAbove ? dockSeam : ''} ${slot?.endsAtFooter ? '[&>[data-panel-header]]:border-b-0' : ''}`}
+      className={`relative row-start-3 flex min-h-0 min-w-0 flex-col self-start overflow-hidden ${slot?.seamAbove ? dockSeam : ''} ${slot?.endsAtFooter ? '[&>[data-panel-header]]:border-b-0' : ''}`}
     >
       {children}
     </aside>
@@ -257,7 +257,7 @@ export function SideDockTabs({
             aria-current={panel === active || undefined}
             aria-controls={panelBodyId(panel)}
             aria-keyshortcuts={moveShortcuts}
-            className="grid w-full place-items-center border-b border-line bg-panel pt-2.5 pb-2.5 text-ink hover:bg-control [writing-mode:vertical-rl]"
+            className="grid w-full place-items-center border-b border-line bg-workspace-header pt-2.5 pb-2.5 text-ink hover:bg-control [writing-mode:vertical-rl]"
             onKeyDown={(event) => onDockKey(event, panel, side)}
             onClick={() => selectTab(panel)}
             onDragOver={(event) => {
@@ -306,7 +306,7 @@ export function PanelContent({
       role={grouped ? 'region' : 'tabpanel'}
       hidden={grouped && collapsed}
       aria-labelledby={titleId(panel, panel)}
-      className={className}
+      className={`mx-1 mb-1 bg-panel ${className}`}
     >
       {children}
     </div>

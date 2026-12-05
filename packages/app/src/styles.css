@@ -42,13 +42,17 @@ body,
 
 body {
   margin: 0;
-  background: var(--color-shell);
+  background: var(--color-workspace-header);
   color: var(--color-ink);
   font-family: var(--font-sans);
   font-size: 12px;
   -webkit-font-smoothing: antialiased;
   user-select: none;
   overflow: hidden;
+}
+
+html[data-material='sidebar'] {
+  --color-workspace-header: transparent;
 }
 
 .drag-region {

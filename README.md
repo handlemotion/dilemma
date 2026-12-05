@@ -1,6 +1,6 @@
 # Dilemma
 
-Dilemma is an open-source desktop app for professional character animation. We're building it with the animators at Chow Mein to take a shot from rig setup and blocking through polish and delivery.
+Dilemma is an open-source desktop app for professional character animation. It takes a shot from rig setup and blocking through polish and delivery.
 
 The goal is to make those passes faster, especially when a shot comes back with notes. Animators should be able to revise timing, poses, and contacts directly, keep control over the result, and hand off animation that the next artist can keep editing in Maya, Blender, or the studio's existing pipeline.
 

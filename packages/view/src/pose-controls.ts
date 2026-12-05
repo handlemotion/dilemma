@@ -1,6 +1,5 @@
 import {
   CONTROL_IDS,
-  bendControl,
   controlKind,
   controlLimb,
   isEffector,
@@ -24,6 +23,7 @@ import { LineSegments2 } from 'three/addons/lines/LineSegments2.js'
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js'
 
 const HIT_TOLERANCE = 7
+const FK_PICK_BIAS = 4
 
 /** A unit circle in the XZ plane, so its normal is +Y. */
 function circle(count = 48): number[] {
@@ -221,16 +221,10 @@ export class PoseControls {
     this.group.visible = show && height > 0
     if (!this.group.visible) return
     this.unit = this.forearm(pose)
-    const bend = selected && isEffector(selected) ? bendControl(selected) : undefined
-    const selectedLimb = selected ? controlLimb(selected) : undefined
     for (const marker of this.markers) {
       const { id, index, stroke, tether } = marker
-      const kind = controlKind(id)
       const joint = this.skeleton.controls[index]!
-      // Poles only show while their limb is being posed.
-      const relevant =
-        kind !== 'bend' || id === selected || id === bend || controlLimb(id) === selectedLimb
-      const visible = joint >= 0 && this.unit > 0 && relevant && this.place(marker, pose, joint)
+      const visible = joint >= 0 && this.unit > 0 && this.place(marker, pose, joint)
       stroke.visible = visible
       if (tether) tether.visible = false
       if (!visible) continue
@@ -249,7 +243,7 @@ export class PoseControls {
       const active = selected === id
       stroke.material = active
         ? this.materials.selected
-        : tether?.visible || kind === 'bend'
+        : tether?.visible
           ? this.materials.warning
           : pose.pinned[index]
             ? this.materials.pinned
@@ -437,6 +431,19 @@ export class PoseControls {
           distance = d
           depth = Math.min(a.z, b.z)
         }
+      }
+      const kind = controlKind(id)
+      if (kind === 'target' || kind === 'bend') {
+        // A hand, foot or pole is grabbed anywhere near its middle, not only on its outline.
+        const c = this.a.setFromMatrixPosition(stroke.matrixWorld).project(camera)
+        const d = Math.hypot(x - ((c.x + 1) * width) / 2, y - ((1 - c.y) * height) / 2)
+        if (c.z >= -1 && c.z <= 1 && Math.max(0, d - HIT_TOLERANCE) < distance) {
+          distance = Math.max(0, d - HIT_TOLERANCE)
+          depth = c.z
+        }
+      } else if (kind === 'fk') {
+        // A ring at the same joint as a hand or foot yields to it.
+        distance += FK_PICK_BIAS
       }
       if (distance > HIT_TOLERANCE) continue
       if (hit && (distance > hit.distance || (distance === hit.distance && depth >= hit.depth)))

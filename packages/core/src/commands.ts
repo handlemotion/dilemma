@@ -318,10 +318,12 @@ export function setTransformKeys(
   frame: number,
   keys: readonly JointKey[],
   controlKeys: readonly ControlKey[] = [],
+  name?: string,
 ): Command {
   const id = typeof target === 'string' ? target : target.id
   const single = keys.length === 1 ? keys[0] : undefined
-  const label = single ? `Set ${channelLabel[single.key.channel]} key` : 'Set transform keys'
+  const label =
+    name ?? (single ? `Set ${channelLabel[single.key.channel]} key` : 'Set transform keys')
   return editClip(id, label, (current, doc) => {
     const clip = current ?? (typeof target === 'string' ? undefined : target)
     if (!clip) throw new Error(`No clip ${id}.`)

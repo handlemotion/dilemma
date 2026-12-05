@@ -23,14 +23,7 @@ const viewportTransforms = [
   { mode: 'scale', label: 'Scale', shortcut: 'r', icon: 'scale' },
 ] as const satisfies readonly TransformTool[]
 
-const pose = {
-  mode: 'ik',
-  label: 'Pose',
-  shortcut: 'i',
-  icon: 'pose',
-} as const satisfies TransformTool
-
-export const transformTools = [...viewportTransforms, pose]
+export const transformTools = viewportTransforms
 
 export function ProjectTools({ run }: { run(action: MenuAction): void }) {
   const { canUndo, canRedo, doc, playhead } = useEditorState()
@@ -107,8 +100,7 @@ export function ViewportTransformTools() {
           <TransformToolButton key={tool.mode} tool={tool} />
         ))}
       </div>
-      <div role="group" aria-label="Pose mode">
-        <TransformToolButton tool={pose} />
+      <div role="group" aria-label="Pinning">
         <PinEffectorTool />
       </div>
     </>

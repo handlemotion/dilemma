@@ -265,7 +265,6 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
     if (!clip || !character) return
     if (row.joint !== null) {
       selectJoints([{ characterId: character.id, joint: row.joint, control: contact.effector }])
-      useUi.getState().setTransformMode('ik')
     }
     const ui = useUi.getState()
     ui.setTimelineRange(null)
@@ -547,7 +546,6 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                           ...(row.control && { control: row.control }),
                         },
                       ])
-                      if (row.control || row.id === 'ik') useUi.getState().setTransformMode('ik')
                     }}
                     onKeyDown={(event) => handleTimelineKey(event, row.id)}
                   >

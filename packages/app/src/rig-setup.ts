@@ -155,6 +155,5 @@ export function finishRigSetup(): void {
     editor.run(setRig(character.id, buildRig(character.skeleton, joints)))
   }
   closeRigSetup()
-  useUi.getState().setTransformMode('ik')
   selectJoints([{ characterId: character.id, joint: joints[first]!, control: first }])
 }

@@ -100,7 +100,7 @@ export class TransformGizmo {
   ): void {
     if (this.dragging) return
     this.joint = joint
-    this.control = this.mode === 'ik' ? joint?.control : undefined
+    this.control = joint?.control
     if (!joint || !pose || !skeleton) {
       if (this.controls.object) this.controls.detach()
       return
@@ -112,8 +112,15 @@ export class TransformGizmo {
     this.proxy.position.setFromMatrixPosition(this.world)
     const kind = this.control ? controlKind(this.control) : undefined
     this.fk = kind === 'fk'
+    // A control decides its own handle; W, E and R pick the handle for plain joints.
     this.setEditMode(
-      kind === 'rotation' || this.fk ? 'rotate' : kind === 'translation' ? 'translate' : this.mode,
+      kind === 'rotation' || this.fk
+        ? 'rotate'
+        : kind === 'translation'
+          ? 'translate'
+          : kind === 'target' || kind === 'bend'
+            ? 'ik'
+            : this.mode,
     )
     if (this.editMode === 'ik') {
       if (this.control) {

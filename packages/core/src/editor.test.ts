@@ -417,3 +417,25 @@ describe('migrate', () => {
     expect(editor.getState().doc).toEqual(doc)
   })
 })
+
+describe('history', () => {
+  it('lists every step and jumps back and forward through them', () => {
+    const editor = new Editor()
+    editor.run(setSceneTiming({ fps: 24 }))
+    editor.run(setSceneTiming({ end: 40 }))
+    editor.run(setSceneTiming({ start: 2 }))
+    expect(editor.getState().history).toEqual({
+      steps: ['Set scene timing', 'Set scene timing', 'Set scene timing'],
+      current: 3,
+    })
+    editor.jump(1)
+    expect(editor.getState().doc.sceneTiming).toMatchObject({ fps: 24, start: 0 })
+    expect(editor.getState().doc.sceneTiming.end).not.toBe(40)
+    expect(editor.getState().history.current).toBe(1)
+    editor.jump(3)
+    expect(editor.getState().doc.sceneTiming).toMatchObject({ fps: 24, start: 2, end: 40 })
+    editor.jump(0)
+    editor.run(setSceneTiming({ fps: 60 }))
+    expect(editor.getState().history).toEqual({ steps: ['Set scene timing'], current: 1 })
+  })
+})

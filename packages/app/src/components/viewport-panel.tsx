@@ -1,3 +1,4 @@
+import { debugLog } from '../debug-log.ts'
 import { CONTROL_LABELS, RIG_ROLES, setAxisCurves, type JointRef } from '@dilemma/core'
 import { Viewport, type RigSetupPreview } from '@dilemma/view'
 import { useCallback, useEffect, useRef } from 'react'
@@ -147,7 +148,7 @@ export function ViewportPanel() {
       trailUpdate = requestAnimationFrame(() => {
         trailUpdate = 0
         const ui = useUi.getState()
-        viewport.setMotionTrail(sampleMotionTrail(editor.getState(), ui.workArea, ui.transformMode))
+        viewport.setMotionTrail(sampleMotionTrail(editor.getState(), ui.workArea))
       })
     }
     if (useUi.getState().showMotionTrails) updateMotionTrail()
@@ -165,6 +166,13 @@ export function ViewportPanel() {
         state.playhead !== previous.playhead ||
         state.selection !== previous.selection
       ) {
+        if (useUi.getState().transformDraft) {
+          debugLog('transform cancelled', {
+            doc: state.doc !== previous.doc,
+            playhead: state.playhead !== previous.playhead,
+            selection: state.selection !== previous.selection,
+          })
+        }
         viewport.cancelTransform()
         if (useUi.getState().transformDraft) useUi.getState().setTransformDraft(null)
       }
@@ -194,6 +202,8 @@ export function ViewportPanel() {
       )
         updateMotionTrail()
       if ((ui.playing && !prev.playing) || ui.previewFrame !== prev.previewFrame) {
+        if (ui.transformDraft)
+          debugLog('transform cancelled', { playing: ui.playing, previewFrame: ui.previewFrame })
         viewport.cancelTransform()
         if (ui.transformDraft) ui.setTransformDraft(null)
       }

@@ -1,3 +1,4 @@
+import { debugLog } from './debug-log.ts'
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import type { MenuAction } from '../electron/ipc.ts'
 import { exportAnimation, importCharacter, openProject, saveProject } from './actions.ts'
@@ -57,7 +58,7 @@ export function App() {
       void saveProject(action === 'saveProjectAs')
     } else if (action === 'exportGlb') void exportAnimation()
     else if (action === 'exportFbx') void exportAnimation('fbx')
-    else if (action === 'undo') editor.undo()
+    else if (action === 'undo') debugLog('undo', { applied: editor.undo() })
     else if (action === 'redo') editor.redo()
     else if (action === 'frame') activeViewport()?.frameSelection()
     else if (action === 'newClip') newClip()

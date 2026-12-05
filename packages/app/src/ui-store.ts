@@ -7,7 +7,7 @@ import {
   type KeyProperty,
   type JointRef,
   type PoseKey,
-  type RigMapping,
+  type RigPicks,
   type RigRole,
   type SceneTiming,
 } from '@dilemma/core'
@@ -77,7 +77,7 @@ export interface RigSetupDraft {
   characterId: string
   step: number | null
   confirmedSteps: readonly number[]
-  joints: RigMapping['joints']
+  joints: RigPicks
   previewRole: RigRole | null
   pickRole: RigRole | null
   error: string | null

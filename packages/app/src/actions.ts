@@ -120,7 +120,7 @@ export function openProject(): Promise<void> {
     editor.load(restored)
     const active =
       restored.characters.find((c) => c.id === activeClip()?.characterId) ?? restored.characters[0]
-    if (active?.rig?.confirmed && Object.keys(active.rig.joints).length) ui.setTransformMode('ik')
+    if (active?.rig?.confirmed && active.rig.components.length) ui.setTransformMode('ik')
     ui.setProjectPath(opened.path)
   })
 }

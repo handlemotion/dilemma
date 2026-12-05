@@ -2,12 +2,13 @@ import {
   canMapJoint,
   CONTROL_LABELS,
   RIG_ROLES,
-  setRigMapping,
+  buildRig,
+  rigPicks,
+  setRig,
   suggestRig,
-  validRigMapping,
+  validRigPicks,
   type Character,
   type JointRef,
-  type RigMapping,
   type RigRole,
 } from '@dilemma/core'
 import { selectJoints } from './animation.ts'
@@ -18,17 +19,17 @@ export const rigSetupSteps = [
   {
     title: 'Body',
     focusHeight: 0.74,
-    roles: ['hips', 'chest', 'head'],
+    roles: ['spine/hips', 'spine/chest', 'neck/head'],
   },
   {
     title: 'Hands',
     focusHeight: 0.59,
-    roles: ['leftHand', 'rightHand'],
+    roles: ['arm.L/ik', 'arm.R/ik'],
   },
   {
     title: 'Feet',
     focusHeight: 0.12,
-    roles: ['leftFoot', 'rightFoot'],
+    roles: ['leg.L/ik', 'leg.R/ik'],
   },
   { title: 'Review', focusHeight: null, roles: [] },
 ] as const satisfies readonly {
@@ -43,7 +44,9 @@ export function openRigSetup(character: Character): void {
   const ui = useUi.getState()
   if (ui.rigSetup?.characterId === character.id) return
   ui.setPlaying(false)
-  const joints = (character.rig?.confirmed ? character.rig : suggestRig(character.skeleton)).joints
+  const joints = character.rig?.confirmed
+    ? rigPicks(character.rig)
+    : suggestRig(character.skeleton).joints
   useUi.setState({
     rigSetup: {
       characterId: character.id,
@@ -143,14 +146,13 @@ export function finishRigSetup(): void {
     .doc.characters.find((item) => item.id === rigSetup?.characterId)
   if (!character || !rigSetup) return
   const { joints } = rigSetup
-  const rig: RigMapping = { confirmed: true, joints }
   const first = RIG_ROLES.find((role) => joints[role] !== undefined)
-  if (!first || !validRigMapping(character.skeleton, rig)) return
+  if (!first || !validRigPicks(character.skeleton, joints)) return
   if (
     !character.rig?.confirmed ||
-    RIG_ROLES.some((role) => character.rig?.joints[role] !== joints[role])
+    RIG_ROLES.some((role) => rigPicks(character.rig!)[role] !== joints[role])
   ) {
-    editor.run(setRigMapping(character.id, rig))
+    editor.run(setRig(character.id, buildRig(character.skeleton, joints)))
   }
   closeRigSetup()
   useUi.getState().setTransformMode('ik')

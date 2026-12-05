@@ -21,10 +21,10 @@ import {
 import {
   controlJoint,
   controlKind,
-  validRigMapping,
+  validRig,
   type ControlId,
   type Effector,
-  type RigMapping,
+  type Rig,
 } from './rig.ts'
 import { curveValue, keyFrames, rotationAxes, validAxisCurves } from './curves.ts'
 
@@ -72,13 +72,13 @@ export function addCharacter(character: Character, clips: Clip[] = []): Command 
   }
 }
 
-export function setRigMapping(id: string, rig: RigMapping | undefined): Command {
+export function setRig(id: string, rig: Rig | undefined): Command {
   return {
     label: 'Confirm rig',
     apply(doc) {
       const index = doc.characters.findIndex((character) => character.id === id)
       const character = doc.characters[index]
-      if (!character || (rig && !validRigMapping(character.skeleton, rig))) {
+      if (!character || (rig && !validRig(character.skeleton, rig))) {
         throw new Error('Choose a distinct, valid joint for each rig role.')
       }
       const updated = { ...character }
@@ -86,7 +86,7 @@ export function setRigMapping(id: string, rig: RigMapping | undefined): Command 
       else delete updated.rig
       const characters = [...doc.characters]
       characters[index] = updated
-      return { doc: { ...doc, characters }, inverse: setRigMapping(id, character.rig) }
+      return { doc: { ...doc, characters }, inverse: setRig(id, character.rig) }
     },
   }
 }

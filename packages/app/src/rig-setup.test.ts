@@ -1,4 +1,4 @@
-import { addCharacter, emptyDocument, type Character } from '@dilemma/core'
+import { addCharacter, buildRig, emptyDocument, type Character } from '@dilemma/core'
 import { afterEach, expect, it } from 'vitest'
 import { editor } from './editor.ts'
 import {
@@ -36,22 +36,21 @@ it('keeps partial rig setup in the draft until a single undoable confirmation', 
   editor.run(addCharacter(character))
   const imported = editor.getState().doc
   openRigSetup(character)
-  assignRigJoint('chest', 0)
+  assignRigJoint('spine/chest', 0)
   expect(useUi.getState().rigSetup?.error).toContain('already assigned')
-  updateRigSetup({ pickRole: 'leftFoot' })
+  updateRigSetup({ pickRole: 'leg.L/ik' })
   pickRigJoint({ characterId: character.id, joint: 1 })
-  expect(useUi.getState().rigSetup?.pickRole).toBe('leftFoot')
-  expect(useUi.getState().rigSetup?.joints.leftFoot).toBeUndefined()
+  expect(useUi.getState().rigSetup?.pickRole).toBe('leg.L/ik')
+  expect(useUi.getState().rigSetup?.joints['leg.L/ik']).toBeUndefined()
   pickRigJoint({ characterId: character.id, joint: 3 })
-  expect(useUi.getState().rigSetup?.joints).toEqual({ hips: 0, leftFoot: 3 })
+  expect(useUi.getState().rigSetup?.joints).toEqual({ 'spine/hips': 0, 'leg.L/ik': 3 })
   expect(editor.getState().doc).toBe(imported)
   finishRigSetup()
-  expect(editor.getState().doc.characters[0]?.rig).toEqual({
-    confirmed: true,
-    joints: { hips: 0, leftFoot: 3 },
-  })
+  expect(editor.getState().doc.characters[0]?.rig).toEqual(
+    buildRig(character.skeleton, { 'spine/hips': 0, 'leg.L/ik': 3 }),
+  )
   expect(useUi.getState().rigSetup).toBeNull()
-  expect(editor.getState().selection.joints[0]?.control).toBe('hips')
+  expect(editor.getState().selection.joints[0]?.control).toBe('spine/hips')
   expect(editor.undo()).toBe(true)
   expect(editor.getState().doc).toEqual(imported)
 })
@@ -59,18 +58,18 @@ it('keeps partial rig setup in the draft until a single undoable confirmation', 
 it('discarding revised matches preserves the saved rig, and undoing import closes setup', () => {
   const confirmed: Character = {
     ...character,
-    rig: { confirmed: true, joints: { hips: 0, leftFoot: 3 } },
+    rig: buildRig(character.skeleton, { 'spine/hips': 0, 'leg.L/ik': 3 }),
   }
   editor.run(addCharacter(confirmed))
   const before = editor.getState().doc
   openRigSetup(confirmed)
-  assignRigJoint('leftFoot', undefined)
+  assignRigJoint('leg.L/ik', undefined)
   closeRigSetup()
   expect(editor.getState().doc).toBe(before)
   openRigSetup(confirmed)
-  expect(useUi.getState().rigSetup?.joints.leftFoot).toBe(3)
+  expect(useUi.getState().rigSetup?.joints['leg.L/ik']).toBe(3)
   expect(useUi.getState().rigSetup?.confirmedSteps).toEqual([0, 2, reviewStep])
-  assignRigJoint('leftFoot', undefined)
+  assignRigJoint('leg.L/ik', undefined)
   expect(useUi.getState().rigSetup?.confirmedSteps).toEqual([0])
   expect(editor.undo()).toBe(true)
   expect(useUi.getState().rigSetup).toBeNull()
@@ -79,10 +78,10 @@ it('discarding revised matches preserves the saved rig, and undoing import close
 it('confirms the current section and advances only when a section is open', () => {
   editor.run(addCharacter(character))
   openRigSetup(character)
-  expect(useUi.getState().rigSetup?.joints.hips).toBe(0)
+  expect(useUi.getState().rigSetup?.joints['spine/hips']).toBe(0)
   confirmRigSetupStep()
   expect(useUi.getState().rigSetup?.confirmedSteps).toEqual([])
-  assignRigJoint('leftFoot', 3)
+  assignRigJoint('leg.L/ik', 3)
   updateRigSetup({ step: 0 })
   confirmRigSetupStep()
   expect(useUi.getState().rigSetup).toMatchObject({ confirmedSteps: [0], step: 1 })
@@ -90,8 +89,8 @@ it('confirms the current section and advances only when a section is open', () =
   confirmRigSetupStep()
   confirmRigSetupStep()
   expect(useUi.getState().rigSetup).toMatchObject({ confirmedSteps: [0, 2], step: reviewStep })
-  assignRigJoint('leftFoot', 3)
+  assignRigJoint('leg.L/ik', 3)
   expect(useUi.getState().rigSetup?.confirmedSteps).toEqual([0, 2])
-  assignRigJoint('leftFoot', undefined)
+  assignRigJoint('leg.L/ik', undefined)
   expect(useUi.getState().rigSetup?.confirmedSteps).toEqual([0])
 })

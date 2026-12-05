@@ -17,7 +17,7 @@ import {
 } from './components/panel-header.tsx'
 import { StatusBar } from './components/status-bar.tsx'
 import { Timeline } from './components/timeline.tsx'
-import { PoseOptions, transformTools } from './components/transform-tools.tsx'
+import { transformTools } from './components/transform-tools.tsx'
 import {
   DEFAULT_CURVE_TIMELINE_HEIGHT,
   MIN_KEY_TIMELINE_HEIGHT,
@@ -174,7 +174,6 @@ export function App() {
               </p>
             </div>
           )}
-          <PoseOptions />
           {panelDragging && !leftOpen && (
             <PanelDropTarget
               side="left"

@@ -286,6 +286,7 @@ function validateDocument(doc: Record<string, unknown>): void {
         const control = CONTROL_IDS.find((entry) => entry === name)
         if (
           !control ||
+          controlKind(control) === 'fk' ||
           !validateChannel(channel, controlKind(control) === 'rotation' ? 4 : 3, start, end, false)
         )
           invalid()

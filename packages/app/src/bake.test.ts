@@ -1,0 +1,152 @@
+import { buildRig, CONTROL_IDS, type Character, type Clip, type Skeleton } from '@dilemma/core'
+import { compileClip, compileSkeleton, createPose, LOCAL_STRIDE, solvePose } from '@dilemma/solve'
+import { expect, it } from 'vitest'
+import { bakeLimbDrag, bakesToFk } from './bake.ts'
+
+type Vec3 = [number, number, number]
+
+function character(): Character {
+  const joints: [parent: number, translation: Vec3][] = [
+    [-1, [0, 1, 0]],
+    [0, [-0.16, 0, 0]],
+    [1, [0, -0.45, 0.09]],
+    [2, [0, -0.43, -0.09]],
+    [0, [0.16, 0, 0]],
+    [4, [0, -0.45, 0.09]],
+    [5, [0, -0.43, -0.09]],
+    [0, [0, 0.23, 0]],
+    [7, [0, 0.23, 0]],
+    [8, [0.16, 0, 0]],
+    [9, [0.27, -0.08, 0.07]],
+    [10, [0.23, -0.07, -0.07]],
+  ]
+  const skeleton: Skeleton = {
+    joints: joints.map(([parent, translation], index) => ({
+      parent,
+      id: String(index),
+      name: String(index),
+      rest: { translation, rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+    })),
+  }
+  const rig = buildRig(skeleton, {
+    'spine/hips': 0,
+    'spine/chest': 8,
+    'leg.L/ik': 3,
+    'leg.R/ik': 6,
+    'arm.R/ik': 11,
+  })
+  return { id: 'c', name: 'C', source: { uri: 'c.glb' }, skeleton, rig }
+}
+
+const clip: Clip = { id: 'k', name: 'A', characterId: 'c', fps: 30, start: 0, end: 30, tracks: [] }
+
+function solved(target: Character, source: Clip | undefined, frame: number) {
+  const skeleton = compileSkeleton(target.skeleton, target.rig)
+  const pose = createPose(skeleton)
+  solvePose(skeleton, source ? compileClip(source, skeleton.count) : null, frame, pose)
+  return { skeleton, pose }
+}
+
+function withKeys(keys: ReturnType<typeof bakeLimbDrag>['keys']): Clip {
+  const tracks = new Map<number, Clip['tracks'][number]>()
+  for (const { joint, key } of keys) {
+    const track = tracks.get(joint) ?? { joint }
+    track[key.channel as 'rotations' | 'translations'] = { frames: [4], values: [...key.value] }
+    tracks.set(joint, track)
+  }
+  return { ...clip, tracks: [...tracks.values()] }
+}
+
+it('bakes a hand drag into FK keys that play back the dragged pose', () => {
+  const target = character()
+  const { pose: rest } = solved(target, undefined, 4)
+  const hand = CONTROL_IDS.indexOf('arm.R/ik')
+  const goal: Vec3 = [
+    rest.controlPositions[hand * 3]! - 0.1,
+    rest.controlPositions[hand * 3 + 1]! + 0.25,
+    rest.controlPositions[hand * 3 + 2]! + 0.1,
+  ]
+  const baked = bakeLimbDrag(target, undefined, 4, [], {
+    joint: 11,
+    key: { channel: 'control', control: 'arm.R/ik', value: goal },
+  })
+  expect(baked.keys.some(({ joint }) => joint === 9 || joint === 10)).toBe(true)
+  // The legs belong to other limbs and keep their own FK.
+  expect(baked.keys.some(({ joint }) => [1, 2, 3, 4, 5, 6].includes(joint))).toBe(false)
+  expect(baked.controlKeys).toEqual([])
+
+  const { pose } = solved(target, withKeys(baked.keys), 4)
+  const o = 11 * 16 + 12
+  const reached = Math.hypot(
+    pose.world[o]! - goal[0],
+    pose.world[o + 1]! - goal[1],
+    pose.world[o + 2]! - goal[2],
+  )
+  expect(reached).toBeLessThan(1e-3)
+})
+
+it('lets an FK edit and an IK drag share the same rotation track', () => {
+  const target = character()
+  const elbow = 10
+  const bent: Clip = {
+    ...clip,
+    tracks: [{ joint: elbow, rotations: { frames: [4], values: [0, 0, 0.38268343, 0.92387953] } }],
+  }
+  const { pose: before } = solved(target, bent, 4)
+  const hand = CONTROL_IDS.indexOf('arm.R/ik')
+  const goal: Vec3 = [
+    before.controlPositions[hand * 3]!,
+    before.controlPositions[hand * 3 + 1]! + 0.1,
+    before.controlPositions[hand * 3 + 2]!,
+  ]
+  const baked = bakeLimbDrag(target, bent, 4, [], {
+    joint: 11,
+    key: { channel: 'control', control: 'arm.R/ik', value: goal },
+  })
+  const elbowKey = baked.keys.find(({ joint }) => joint === elbow)
+  expect(elbowKey?.key.channel).toBe('rotations')
+  const { pose } = solved(target, withKeys(baked.keys), 4)
+  const o = elbow * LOCAL_STRIDE + 3
+  elbowKey?.key.value.forEach((value, axis) => expect(pose.local[o + axis]).toBeCloseTo(value, 12))
+})
+
+it('keeps legacy clips that animate the IK handle on control keys', () => {
+  expect(bakesToFk(undefined, 'arm.R/ik')).toBe(true)
+  expect(bakesToFk(undefined, 'arm.R/elbow')).toBe(false)
+  const legacy: Clip = {
+    ...clip,
+    controls: { 'arm.R/ik': { frames: [0], values: [0, 1, 0] } },
+  }
+  expect(bakesToFk(legacy, 'arm.R/pole')).toBe(false)
+  expect(bakesToFk(legacy, 'leg.L/ik')).toBe(true)
+})
+
+it('keys FK rotations, not the IK handle, when a hand drag is released', async () => {
+  const { editor } = await import('./editor.ts')
+  const { useUi } = await import('./ui-store.ts')
+  const { activeClip, beginTransform, selectJoints } = await import('./animation.ts')
+  const { emptyDocument } = await import('@dilemma/core')
+  const target = character()
+  editor.load({ ...emptyDocument(), characters: [target] })
+  const joint = { characterId: target.id, joint: 11, control: 'arm.R/ik' as const }
+  selectJoints([joint])
+  useUi.getState().setAutoKey(true)
+  const { pose } = solved(target, undefined, 0)
+  const hand = CONTROL_IDS.indexOf('arm.R/ik') * 3
+  const edit = beginTransform(joint)
+  edit.preview({
+    channel: 'control',
+    control: 'arm.R/ik',
+    value: [
+      pose.controlPositions[hand]!,
+      pose.controlPositions[hand + 1]! + 0.2,
+      pose.controlPositions[hand + 2]!,
+    ],
+  })
+  edit.finish(true)
+  const keyed = activeClip()
+  expect(keyed?.controls?.['arm.R/ik']).toBeUndefined()
+  expect(keyed?.tracks.some((track) => track.joint === 10 && track.rotations)).toBe(true)
+  editor.load(emptyDocument())
+  useUi.setState(useUi.getInitialState())
+})

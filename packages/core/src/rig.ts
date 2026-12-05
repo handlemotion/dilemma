@@ -18,7 +18,30 @@ export const RIG_ROLES = ['spine/hips', 'spine/chest', 'neck/head', ...EFFECTORS
 export type RigRole = (typeof RIG_ROLES)[number]
 
 const BENDS = ['arm.L/pole', 'arm.R/pole', 'leg.L/pole', 'leg.R/pole'] as const
-export const CONTROL_IDS = [...RIG_ROLES, ...BENDS] as const
+
+/**
+ * FK rings rotate one limb joint. They key that joint's rotation track, the same
+ * keys a hand or foot drag writes, so FK and IK edits never fight over a limb.
+ */
+export const FK_CONTROLS = [
+  'arm.L/clavicle',
+  'arm.R/clavicle',
+  'arm.L/shoulder',
+  'arm.R/shoulder',
+  'arm.L/elbow',
+  'arm.R/elbow',
+  'arm.L/wrist',
+  'arm.R/wrist',
+  'leg.L/hip',
+  'leg.R/hip',
+  'leg.L/knee',
+  'leg.R/knee',
+  'leg.L/ankle',
+  'leg.R/ankle',
+] as const
+export type FkControl = (typeof FK_CONTROLS)[number]
+
+export const CONTROL_IDS = [...RIG_ROLES, ...BENDS, ...FK_CONTROLS] as const
 export type ControlId = (typeof CONTROL_IDS)[number]
 
 export const CONTROL_LABELS: Record<ControlId, string> = {
@@ -33,6 +56,20 @@ export const CONTROL_LABELS: Record<ControlId, string> = {
   'arm.R/pole': 'Right elbow bend',
   'leg.L/pole': 'Left knee bend',
   'leg.R/pole': 'Right knee bend',
+  'arm.L/clavicle': 'Left clavicle',
+  'arm.R/clavicle': 'Right clavicle',
+  'arm.L/shoulder': 'Left shoulder',
+  'arm.R/shoulder': 'Right shoulder',
+  'arm.L/elbow': 'Left elbow',
+  'arm.R/elbow': 'Right elbow',
+  'arm.L/wrist': 'Left wrist',
+  'arm.R/wrist': 'Right wrist',
+  'leg.L/hip': 'Left hip',
+  'leg.R/hip': 'Right hip',
+  'leg.L/knee': 'Left knee',
+  'leg.R/knee': 'Right knee',
+  'leg.L/ankle': 'Left ankle',
+  'leg.R/ankle': 'Right ankle',
 }
 
 export const COMPONENT_IDS = ['spine', 'neck', ...LIMBS] as const
@@ -67,10 +104,21 @@ export function bendControl(effector: Effector): (typeof BENDS)[number] {
   return BENDS[EFFECTORS.indexOf(effector)]!
 }
 
-export function controlKind(id: ControlId): 'translation' | 'rotation' | 'target' | 'bend' {
+export function isFkControl(id: ControlId): id is FkControl {
+  return FK_CONTROLS.some((control) => control === id)
+}
+
+export function controlKind(id: ControlId): 'translation' | 'rotation' | 'target' | 'bend' | 'fk' {
   if (id === 'spine/hips') return 'translation'
   if (id === 'spine/chest' || id === 'neck/head') return 'rotation'
+  if (isFkControl(id)) return 'fk'
   return isEffector(id) ? 'target' : 'bend'
+}
+
+/** The limb component a hand, foot, bend or FK control belongs to. */
+export function controlLimb(id: ControlId): Limb | undefined {
+  const component = split(id)[0]
+  return LIMBS.find((limb) => limb === component)
 }
 
 export function controlJoint(_skeleton: Skeleton, rig: Rig | undefined, id: ControlId) {
@@ -151,16 +199,22 @@ export function buildRig(skeleton: Skeleton, picks: RigPicks, confirmed = true):
     const middle = skeleton.joints[tip]!.parent
     const root = skeleton.joints[middle]!.parent
     const joints = [root, middle, tip]
+    const arm = id.startsWith('arm')
+    const controls: RigComponent['controls'] = arm
+      ? { ik: tip, pole: middle, shoulder: root, elbow: middle, wrist: tip }
+      : { ik: tip, pole: middle, hip: root, knee: middle, ankle: tip }
     // An arm starts at the clavicle when one sits between the upper arm and the spine.
     const clavicle = skeleton.joints[root]!.parent
     if (
-      id.startsWith('arm') &&
+      arm &&
       clavicle >= 0 &&
       !spine.includes(clavicle) &&
       spine.some((joint) => chain(skeleton, joint, clavicle))
-    )
+    ) {
       joints.unshift(clavicle)
-    components.push({ id, joints, controls: { ik: tip, pole: middle } })
+      controls['clavicle'] = clavicle
+    }
+    components.push({ id, joints, controls })
   })
   return { confirmed, components }
 }

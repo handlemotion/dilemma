@@ -80,8 +80,16 @@ it('fits components along the hierarchy and reads the same picks back', () => {
   expect(rig.components).toEqual([
     { id: 'spine', joints: [1, 2, 3], controls: { hips: 1, chest: 3 } },
     { id: 'neck', joints: [4, 5], controls: { head: 5 } },
-    { id: 'arm.L', joints: [6, 7, 8, 9], controls: { ik: 9, pole: 8 } },
-    { id: 'leg.L', joints: [10, 11, 12], controls: { ik: 12, pole: 11 } },
+    {
+      id: 'arm.L',
+      joints: [6, 7, 8, 9],
+      controls: { ik: 9, pole: 8, shoulder: 7, elbow: 8, wrist: 9, clavicle: 6 },
+    },
+    {
+      id: 'leg.L',
+      joints: [10, 11, 12],
+      controls: { ik: 12, pole: 11, hip: 10, knee: 11, ankle: 12 },
+    },
   ])
   expect(rigPicks(rig)).toEqual(picks)
   expect(validRig(humanoid, rig)).toBe(true)

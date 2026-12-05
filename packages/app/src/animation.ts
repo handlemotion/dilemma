@@ -44,6 +44,7 @@ import {
   sampleClip,
   solvePose,
 } from '@dilemma/solve'
+import { bakeLimbDrag, bakesToFk } from './bake.ts'
 import { editor } from './editor.ts'
 import { useUi, type TransformDraft } from './ui-store.ts'
 
@@ -103,7 +104,12 @@ function keyFrame(joint: JointRef): number {
 
 type PoseEdit = { joint: number; key: Exclude<PoseKey, TransformKey> }
 
-function runKey(characterId: string, frame: number, changes: readonly JointKey[] | PoseEdit): void {
+function runKey(
+  characterId: string,
+  frame: number,
+  changes: readonly JointKey[] | PoseEdit,
+  controlKeys: readonly ControlKey[] = [],
+): void {
   const clip = activeClip()
   const target = clip?.characterId === characterId ? clip.id : blankClip(characterId)
   const ui = useUi.getState()
@@ -118,10 +124,14 @@ function runKey(characterId: string, frame: number, changes: readonly JointKey[]
       ? changes.key.channel === 'control'
         ? setControlKey(target, frame, changes.key)
         : setLimbTargetKey(target, changes.joint, frame, changes.key.value)
-      : setTransformKeys(target, frame, changes),
+      : setTransformKeys(target, frame, changes, controlKeys),
   )
   if (typeof target !== 'string') editor.setPlayhead({ clipId: target.id, frame })
   if (remaining.length) ui.setUnkeyedTransforms(remaining)
+}
+
+function controlJoint(rig: NonNullable<Character['rig']>): number {
+  return rig.components.find(({ id }) => id === 'spine')?.controls.hips ?? -1
 }
 
 function sameChannel(a: PoseKey, b: PoseKey): boolean {
@@ -539,6 +549,30 @@ export function beginTransform(joint: JointRef) {
       current.setTransformDraft(null)
       const key = draft.key
       if (!commit || !key) return
+      const clip = activeClip()
+      const character = findCharacter(editor.getState().doc, joint.characterId)
+      if (key.channel === 'control' && character && bakesToFk(clip, key.control)) {
+        // A hand, foot or pole drag lands in the same FK keys as the rings.
+        const staged = current.unkeyedTransforms
+          .filter((edit) => edit.joint.characterId === character.id)
+          .map((edit) => ({ joint: edit.joint.joint, key: edit.key }))
+        const sameClip = clip?.characterId === character.id ? clip : undefined
+        const { keys, controlKeys } = bakeLimbDrag(character, sameClip, draft.frame, staged, {
+          joint: joint.joint,
+          key,
+        })
+        if (!keys.length && !controlKeys.length) return
+        if (forceKey || current.autoKey) runKey(character.id, draft.frame, keys, controlKeys)
+        else {
+          const ref = (index: number) => ({ characterId: character.id, joint: index })
+          const hips = character.rig && controlKeys.length ? controlJoint(character.rig) : -1
+          stageTransforms([
+            ...keys.map(({ joint: index, key: edit }) => ({ joint: ref(index), key: edit })),
+            ...controlKeys.map((edit) => ({ joint: ref(hips), key: edit })),
+          ])
+        }
+        return
+      }
       if (forceKey || current.autoKey) {
         runKey(
           joint.characterId,

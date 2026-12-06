@@ -632,7 +632,24 @@ export function moveClipKeys(
     (source, doc) => {
       if (!source) throw new Error(`No clip ${id}.`)
       if (!Number.isInteger(delta)) throw new Error('Move keys by whole frames.')
-      const clip = includeSceneFrames(source, doc.sceneTiming, start + delta, end + delta)
+      // Grow the clip to the keys that move, not to the selection box around them.
+      let first = Infinity
+      let last = -Infinity
+      const note = (channel: KeyChannel | undefined) => {
+        for (const frame of keyFrames(channel)) {
+          if (frame < start || frame > end) continue
+          first = Math.min(first, frame)
+          last = Math.max(last, frame)
+        }
+      }
+      for (const track of source.tracks)
+        if (jointSet.has(track.joint)) for (const name of channels) note(track[name])
+      if (limb) note(source.limb?.targets)
+      for (const control of controls) note(source.controls?.[control])
+      const clip =
+        first <= last
+          ? includeSceneFrames(source, doc.sceneTiming, first + delta, last + delta)
+          : source
       const move = <T extends KeyChannel>(channel: T, stride: number) =>
         shiftRange(channel, stride, start, end, delta, clip.start, clip.end)
       const tracks = clip.tracks.map((track): JointTrack => {

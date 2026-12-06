@@ -31,6 +31,10 @@ it('moves keys in a range, replacing keys they land on, and undoes', () => {
   expect(track.translations?.frames).toEqual([2, 8, 11])
   expect(track.translations?.values?.slice(3)).toEqual([5, 0, 0, 8, 0, 0])
   expect(() => editor.run(moveClipKeys('c', [0], 2, 2, -5))).toThrow('inside the scene')
+  // A selection box wider than its keys, as Select All makes, still grows the clip to the moved keys.
+  editor.run(moveClipKeys('c', [0], 0, 120, 25))
+  expect(editor.getState().doc.clips[0]!.end).toBe(36)
+  editor.undo()
   editor.undo()
   expect(editor.getState().doc).toEqual(before)
 })

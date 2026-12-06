@@ -126,6 +126,9 @@ type Drag = { pointer: number; anchor: number } & (
       delta: number
       /** Whether the key was already selected, so a click without a drag keeps the selection. */
       held: boolean
+      /** The earliest and latest selected keys, which bound how far the drag may go. */
+      low: number
+      high: number
     }
   | { mode: 'contact'; action: ContactDragMode; contact: Contact; edge: number }
   | { mode: 'start' | 'end' | 'move'; workStart: number; workEnd: number }
@@ -591,10 +594,35 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
     return pointer > x(workStart) && pointer < x(workEnd) ? 'move' : 'scrub'
   }
 
+  /** The earliest and latest keys inside a selection, on the rows it covers. */
+  function selectedKeySpan(picked: TimelineRange | null): [number, number] | undefined {
+    if (!picked || picked.clipId !== clipId) return undefined
+    const ids = new Set(picked.marquee?.rows ?? [picked.rowId])
+    const from = Math.min(picked.anchor, picked.edge)
+    const to = Math.max(picked.anchor, picked.edge)
+    let low = Infinity
+    let high = -Infinity
+    for (const row of rows) {
+      if (
+        !ids.has(row.id) &&
+        !ids.has('character') &&
+        !(row.owner !== undefined && ids.has(`layer:${row.owner}`))
+      )
+        continue
+      for (const key of row.frames) {
+        if (key < from || key > to) continue
+        low = Math.min(low, key)
+        high = Math.max(high, key)
+      }
+    }
+    return low <= high ? [low, high] : undefined
+  }
+
   /** Select one key, the way a click on it does. */
   function selectKey(row: TimelineRow, key: number) {
     const ui = useUi.getState()
-    if (!row.layer && !row.owner) activateRow(row.id)
+    // Activating the row picks its layer, so later keying lands on the layer the key is on.
+    activateRow(row.id)
     ui.setTimelineRange({ clipId, rowId: row.id, anchor: key, edge: key })
     if (row.layer) ui.setActiveTimelineRow(null)
   }
@@ -1273,6 +1301,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                   ),
                 )
                 if (!held) selectKey(row, key)
+                const [low, high] = selectedKeySpan(useUi.getState().timelineRange) ?? [key, key]
                 gesture.current = {
                   pointer,
                   anchor: key,
@@ -1281,6 +1310,8 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                   from: key,
                   delta: 0,
                   held,
+                  low,
+                  high,
                 }
                 e.currentTarget.style.cursor = cursorFor('keys', true)
                 e.currentTarget.setPointerCapture(pointer)
@@ -1356,10 +1387,10 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                   seek(edge)
                   break
                 case 'keys': {
-                  const held = useUi.getState().timelineRange
-                  const low = held ? Math.min(held.anchor, held.edge) : drag.from
-                  const high = held ? Math.max(held.anchor, held.edge) : drag.from
-                  const delta = Math.max(start - low, Math.min(end - high, edge - drag.from))
+                  const delta = Math.max(
+                    start - drag.low,
+                    Math.min(end - drag.high, edge - drag.from),
+                  )
                   if (delta !== drag.delta) {
                     drag.delta = delta
                     paint.current?.()

@@ -381,7 +381,6 @@ function CurveWorkspace({
         <button
           type="button"
           className={actionClass}
-          data-action-group="keying"
           aria-label="Add Key"
           disabled={!axes.length}
           onClick={addKeys}
@@ -392,7 +391,6 @@ function CurveWorkspace({
         <button
           type="button"
           className={actionClass}
-          data-action-group="keying"
           aria-label="Delete Curve Keys"
           disabled={!picked.length}
           onClick={deleteKeys}
@@ -444,7 +442,6 @@ function CurveWorkspace({
         <button
           type="button"
           className={actionClass}
-          data-action-group="workspace"
           aria-label="Fit Curves"
           onClick={() => graph.current?.fit(false)}
           title="Fit visible curves to the clip (F fits selected keys)"

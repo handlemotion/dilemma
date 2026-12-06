@@ -31,7 +31,7 @@ export function ProjectTools({ run }: { run(action: MenuAction): void }) {
 
   return (
     <>
-      <div role="group" aria-label="History" data-action-group="history">
+      <div role="group" aria-label="History">
         <ToolbarAction
           icon={<ActionIcon name="undo" />}
           label="Undo"
@@ -45,7 +45,7 @@ export function ProjectTools({ run }: { run(action: MenuAction): void }) {
           run={() => run('redo')}
         />
       </div>
-      <div role="group" aria-label="Character and clip" data-action-group="setup">
+      <div role="group" aria-label="Character and clip">
         <ToolbarAction
           icon={<ActionIcon name="importCharacter" />}
           label="Import Character"
@@ -60,7 +60,7 @@ export function ProjectTools({ run }: { run(action: MenuAction): void }) {
         />
         <RigReviewTool />
       </div>
-      <div role="group" aria-label="Create object" data-action-group="setup">
+      <div role="group" aria-label="Create object">
         {(['cube', 'sphere'] as const).map((shape) => (
           <ToolbarAction
             key={shape}
@@ -75,7 +75,6 @@ export function ProjectTools({ run }: { run(action: MenuAction): void }) {
         <Menu.Root>
           <Menu.Trigger
             className="shell-icon shell-rail-icon"
-            data-action-group="export"
             aria-label="Export Animation"
             title="Export Animation"
             disabled={!bridge || !playhead.clipId || Boolean(loading)}
@@ -125,7 +124,6 @@ function PinEffectorTool() {
     <button
       type="button"
       className="shell-icon shell-rail-icon shell-toggle"
-      data-action-group="pose"
       aria-label="Pin Effector"
       aria-pressed={Boolean(pin?.pinned)}
       disabled={!pin || drafting}
@@ -170,7 +168,6 @@ function TransformToolButton({ tool }: { tool: TransformTool }) {
     <button
       type="button"
       className="shell-icon shell-rail-icon shell-toggle"
-      data-action-group={mode === 'ik' ? 'pose' : 'transform'}
       aria-label={label}
       aria-pressed={active}
       aria-keyshortcuts={key}

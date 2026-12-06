@@ -41,7 +41,6 @@ export function RigReviewTool() {
     <button
       type="button"
       className="shell-icon shell-rail-icon shell-toggle"
-      data-action-group="pose"
       aria-label={label}
       aria-pressed={setupId === character.id}
       title={label}

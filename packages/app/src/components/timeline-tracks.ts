@@ -19,6 +19,8 @@ import {
   type Character,
   type Clip,
   type JointRef,
+  type JointTrack,
+  type TransformLayer,
 } from '@dilemma/core'
 
 export const TRACK_HEIGHT = 28
@@ -129,11 +131,22 @@ export function timelineRows(character: Character, clip: Clip): TimelineRow[] {
     })
   }
   const palette = ['#8745e8', '#4089e5', '#ce584a', '#29937d', '#bc8519']
-  for (const [index, layer] of [...(clip.layers ?? []).entries()].toReversed()) {
+  const primitive = primitiveShape(character.source.uri)
+  function appendTracks(tracks: JointTrack[], index: number, layer?: TransformLayer) {
+    const grouped =
+      layer &&
+      !layer.base &&
+      !(
+        primitive &&
+        layer.base === undefined &&
+        clip.layers?.length === 1 &&
+        !layer.muted &&
+        layer.name === 'Animation'
+      )
     const frames = new Set<number>()
     const children: TimelineRow[] = []
-    const color = layer.muted ? '#9093a2' : palette[index % palette.length]!
-    for (const track of layer.tracks) {
+    const color = layer?.muted ? '#9093a2' : palette[index % palette.length]!
+    for (const track of tracks) {
       const joint = joints[track.joint]
       if (!joint) continue
       for (const property of TRANSFORM_CHANNELS) {
@@ -158,22 +171,22 @@ export function timelineRows(character: Character, clip: Clip): TimelineRow[] {
           ]
           const prefix = joints.length === 1 ? '' : joint.name + ' · '
           children.push({
-            id: `axis:${JSON.stringify([layer.id, track.joint, property, axis])}`,
+            id: `axis:${JSON.stringify([layer?.id ?? null, track.joint, property, axis])}`,
             name: prefix + label + ' ' + 'XYZ'[axis],
-            owner: layer.id,
+            ...(layer && { owner: layer.id }),
             joint: track.joint,
             property,
             axis,
             color,
-            depth: 2,
+            depth: grouped ? 2 : 1,
             frames: curves[axis].map((k) => k.frame),
           })
         }
       }
     }
     for (const f of frames) summary.add(f)
-    rows.push(
-      {
+    if (grouped)
+      rows.push({
         id: `layer:${layer.id}`,
         name: layer.name,
         joint: null,
@@ -181,27 +194,15 @@ export function timelineRows(character: Character, clip: Clip): TimelineRow[] {
         layer,
         color,
         frames: sortedFrames(frames),
-      },
-      ...children,
-    )
+      })
+    rows.push(...children)
   }
+  for (const [index, layer] of [...(clip.layers ?? []).entries()].toReversed()) {
+    appendTracks(layer.tracks, index, layer)
+  }
+  if (primitive) appendTracks(clip.tracks, 0)
   rows[0]!.frames = sortedFrames(summary)
-  if (clip.layers?.length) return rows
-  if (primitiveShape(character.source.uri)) {
-    const track = clip.tracks.find((entry) => entry.joint === 0)
-    const labels = { translations: 'Position', rotations: 'Rotation', scales: 'Scale' }
-    return [
-      ...rows,
-      ...TRANSFORM_CHANNELS.map((property): TimelineRow => ({
-        id: `property:${property}`,
-        property,
-        name: labels[property],
-        depth: 1,
-        joint: 0,
-        frames: keyFrames(track?.[property]).filter((f) => f >= clip.start && f <= clip.end),
-      })),
-    ]
-  }
+  if (primitive || clip.layers?.length) return rows
   const roots: number[] = []
   const children: number[][] = joints.map(() => [])
   joints.forEach(({ parent }, index) => {

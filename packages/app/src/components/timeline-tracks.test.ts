@@ -57,6 +57,28 @@ describe('timeline tracks', () => {
     expect(rows.find(({ id }) => id === 'joint:wrist')?.joint).toBe(3)
   })
 
+  it('shows primitive keys directly and groups only explicitly layered keys', () => {
+    const cube = {
+      ...character,
+      source: { uri: 'primitive:cube' },
+      skeleton: { joints: [character.skeleton.joints[0]!] },
+    }
+    const tracks = [{ joint: 0, scales: { frames: [12], values: [2, 1, 3] } }]
+    const primitiveClip = { ...clip, tracks }
+    const baseRows = timelineRows(cube, primitiveClip).slice(1)
+    expect(baseRows.map((row) => [row.name, row.depth])).toEqual([
+      ['Scale X', 1],
+      ['Scale Z', 1],
+    ])
+    const named = { id: 'custom', name: 'Animation', base: false, muted: false, tracks }
+    const namedRows = timelineRows(cube, { ...primitiveClip, tracks: [], layers: [named] }).slice(1)
+    expect(namedRows.map((row) => [row.name, row.depth])).toEqual([
+      ['Animation', 1],
+      ['Scale X', 2],
+      ['Scale Z', 2],
+    ])
+  })
+
   it('resolves rows correctly at the pinned summary boundary and after a partial scroll', () => {
     const rows = timelineRows(character, clip)
     const scroll = TRACK_HEIGHT + 12

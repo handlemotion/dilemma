@@ -2,37 +2,31 @@
 
 @theme {
   /* Connected workspace surfaces. */
-  --color-shell: #f5f6f8;
+  --color-shell: #252528;
   --color-panel: var(--color-shell);
-  --color-workspace-header: #eef0f4;
-  --color-timeline: #eef0f3;
-  --color-viewport: var(--color-panel);
-  --color-raised: #ffffff;
-  --color-icon-selected: #e4f2fc;
-  --color-control: #e7eaf0;
-  --color-control-divider: #cdd2d9;
-  --color-line: #e4e7ec;
-  --color-ink: #22242b;
-  --color-muted: #565b68;
-  --color-faint: #656b79;
+  --color-workspace-header: #2c2c30;
+  --color-timeline: #222225;
+  --color-viewport: #343539;
+  --color-raised: #353539;
+  --color-icon-selected: #444448;
+  --color-control: #39393d;
+  --color-control-divider: #4e4e53;
+  --color-line: #36363a;
+  --color-ink: #ededee;
+  --color-muted: #c0c0c5;
+  --color-faint: #929299;
   --color-accent: var(--color-primary);
   --color-primary: #0c8ce9;
   --color-primary-hover: #087bce;
   --color-action-history: #6340e8;
-  --color-action-setup: #9627e2;
-  --color-action-workspace: #454fd7;
-  --color-action-transform: #176be8;
-  --color-action-pose: #00846b;
-  --color-action-keying: #c45209;
-  --color-action-export: #dc4051;
-  --timeline-row-highlight: rgb(255 255 255 / 65%);
+  --timeline-row-highlight: rgb(255 255 255 / 6%);
   --selection-tint-opacity: 0.18;
   --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-mono: ui-monospace, 'SF Mono', Menlo, monospace;
 }
 
 html {
-  color-scheme: light;
+  color-scheme: dark;
 }
 
 html,
@@ -131,38 +125,6 @@ body {
     @apply inline-flex h-[26px] shrink-0 items-center justify-center rounded-md px-2 text-muted enabled:hover:bg-control enabled:hover:text-ink disabled:text-faint;
   }
 
-  [data-action-group='history'] {
-    --action-glyph: var(--color-action-history);
-  }
-
-  [data-action-group='setup'] {
-    --action-glyph: var(--color-action-setup);
-  }
-
-  [data-action-group='workspace'] {
-    --action-glyph: var(--color-action-workspace);
-  }
-
-  [data-action-group='transform'] {
-    --action-glyph: var(--color-action-transform);
-  }
-
-  [data-action-group='pose'] {
-    --action-glyph: var(--color-action-pose);
-  }
-
-  [data-action-group='keying'] {
-    --action-glyph: var(--color-action-keying);
-  }
-
-  [data-action-group='export'] {
-    --action-glyph: var(--color-action-export);
-  }
-
-  :is(.shell-icon, .shell-action):enabled > svg {
-    color: var(--action-glyph, currentColor);
-  }
-
   .shell-field {
     @apply inline-flex h-[26px] shrink-0 items-stretch overflow-clip rounded-md bg-raised text-ink tabular-nums;
   }
@@ -215,9 +177,7 @@ body {
     z-index: 1;
     inset: 0;
     border-radius: inherit;
-    background: var(--color-primary);
-    opacity: var(--selection-tint-opacity);
-    mix-blend-mode: multiply;
+    background: var(--timeline-row-highlight);
     pointer-events: none;
     content: '';
   }

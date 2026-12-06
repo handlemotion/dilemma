@@ -1,7 +1,6 @@
 import {
   addClip,
   addTransformLayer,
-  primitiveShape,
   clipForLayer,
   CONTROL_IDS,
   CONTROL_LABELS,
@@ -117,9 +116,6 @@ function blankClip(characterId: string): Clip {
     characterId,
     name: `Animation ${number}`,
     ...doc.sceneTiming,
-    ...(primitiveShape(findCharacter(doc, characterId)?.source.uri ?? '') && {
-      layers: [{ id: crypto.randomUUID(), name: 'Animation', muted: false, tracks: [] }],
-    }),
     tracks: [],
   }
 }
@@ -668,7 +664,7 @@ export function deleteKeys(): boolean {
   if (clip && range?.clipId === clip.id && range.rowId.startsWith('axis:')) {
     const character = findCharacter(editor.getState().doc, clip.characterId)
     const row = character && timelineRows(character, clip).find((r) => r.id === range.rowId)
-    if (!row?.owner || row.joint === null || !row.property || row.axis === undefined) return false
+    if (!row || row.joint === null || !row.property || row.axis === undefined) return false
     const source = axisCurves(
       keyChannel(clipForLayer(clip, row.owner), row.joint, row.property),
       row.property,

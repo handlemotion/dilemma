@@ -34,7 +34,7 @@ const treeStyle = {
   '--trees-item-margin-x-override': '0px',
   '--trees-border-radius-override': '0px',
   '--trees-item-row-gap-override': '0px',
-  '--trees-indent-guide-bg-override': '#c3c7d0',
+  '--trees-indent-guide-bg-override': 'var(--color-control-divider)',
 } as CSSProperties
 
 const treeCss = `
@@ -61,9 +61,7 @@ const treeCss = `
     z-index: 1;
     inset: 0;
     border-radius: inherit;
-    background: var(--color-primary);
-    opacity: var(--selection-tint-opacity);
-    mix-blend-mode: multiply;
+    background: var(--timeline-row-highlight);
     pointer-events: none;
     content: "";
   }

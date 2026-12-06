@@ -107,7 +107,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
     const open = (id: string) =>
       disclosure[JSON.stringify([clipId, id])] ?? id === selectedLayer?.id
     return allRows
-      .filter((row) => !row.owner || open(row.owner))
+      .filter((row) => !row.owner || row.depth === 1 || open(row.owner))
       .map((row) => (row.layer ? { ...row, open: open(row.layer.id) } : row))
   }, [allRows, expanded, clipId, disclosure, selectedLayer])
   const summary = allRows[0]!
@@ -124,7 +124,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
         .filter((row) => {
           if (row.id === 'character') return !expanded && selectedJoints.size > 0
           if (row.layer) return selectedLayer?.id === row.layer.id
-          return row.owner
+          return row.axis !== undefined
             ? row.id === activeRow?.rowId && row.owner === selectedLayer?.id
             : row.contacts
               ? row.control === selected?.effector
@@ -150,7 +150,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
     curveProperty,
   ])
   const selectedRowIndex = rows.findIndex((row) =>
-    row.owner
+    row.axis !== undefined
       ? row.id === activeRow?.rowId
       : row.contacts
         ? row.control === selected?.effector
@@ -524,10 +524,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
             strokeLinejoin="round"
           >
             {loop ? (
-              <path
-                className="text-primary"
-                d="M3 11V9a3 3 0 0 1 3-3h14m-3-3 3 3-3 3m4 4v2a3 3 0 0 1-3 3H4m3-3-3 3 3 3"
-              />
+              <path d="M3 11V9a3 3 0 0 1 3-3h14m-3-3 3 3-3 3m4 4v2a3 3 0 0 1-3 3H4m3-3-3 3 3 3" />
             ) : (
               <path d="M3 15v-3a3 3 0 0 1 3-3h14m-4-4 4 4-4 4" />
             )}
@@ -1121,7 +1118,7 @@ function draw(
   for (let f = start; f <= end; f += Number.isInteger(minor) ? minor : step) {
     const major = (f - start) % step === 0
     const tick = x(f)
-    ctx.fillStyle = major ? '#a0a5b3' : '#ccd0da'
+    ctx.fillStyle = palette.getPropertyValue(major ? '--color-faint' : '--color-control-divider')
     ctx.fillRect(tick, RULER - (major ? 6 : 3), 1, major ? 5 : 2)
     if (major) {
       ctx.fillStyle = palette.getPropertyValue('--color-line')
@@ -1133,7 +1130,7 @@ function draw(
   }
 
   if (end > start && (end - start) % step !== 0) {
-    ctx.fillStyle = '#a0a5b3'
+    ctx.fillStyle = palette.getPropertyValue('--color-faint')
     ctx.fillRect(x(end), RULER - 6, 1, 5)
     ctx.fillStyle = palette.getPropertyValue('--color-muted')
     ctx.textAlign = 'right'
@@ -1148,9 +1145,9 @@ function draw(
   const workRight = x(workEnd)
   ctx.fillStyle = palette.getPropertyValue('--color-control')
   ctx.fillRect(PAD, stripTop, usableWidth, stripHeight)
-  ctx.fillStyle = '#d5d7dd'
+  ctx.fillStyle = palette.getPropertyValue('--color-control-divider')
   ctx.fillRect(workX, stripTop, Math.max(1, workRight - workX), stripHeight)
-  ctx.fillStyle = '#969ba6'
+  ctx.fillStyle = palette.getPropertyValue('--color-faint')
   ctx.fillRect(workX - 1, stripTop, 3, stripHeight)
   ctx.fillRect(workRight - 1, stripTop, 3, stripHeight)
   const size = Math.min(4, Math.max(1.5, pxPerFrame / 3))
@@ -1228,7 +1225,6 @@ function draw(
       }
       if (selectedContactId === contact.id) {
         ctx.save()
-        ctx.globalCompositeOperation = 'multiply'
         ctx.globalAlpha = selectionOpacity
         ctx.fillStyle = blue
         ctx.fill()
@@ -1241,7 +1237,6 @@ function draw(
       const center = x(selectedRange.anchor)
       const padding = size + 4
       ctx.save()
-      ctx.globalCompositeOperation = 'multiply'
       ctx.fillStyle = blue
       ctx.globalAlpha = 0.35
       ctx.fillRect(center - padding, mid - padding, padding * 2 + 1, padding * 2 + 1)

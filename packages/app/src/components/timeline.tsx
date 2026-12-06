@@ -21,7 +21,6 @@ import {
 } from 'react'
 import { editEffectorContact, selectJoints, selectedContact } from '../animation.ts'
 import { editor, useEditorState } from '../editor.ts'
-import { ActionIcon } from '../icons/action.tsx'
 import { Icon } from '../icons/central.tsx'
 import { editingLayer, resolveWorkArea, useUi, type TimelineRange } from '../ui-store.ts'
 import { CurveTimeline } from './curve-timeline.tsx'
@@ -542,7 +541,37 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
           useUi.getState().setTimelineMode(showCurves ? 'keys' : 'curves')
         }}
       >
-        <ActionIcon name={showCurves ? 'keysView' : 'curvesView'} />
+        <svg
+          aria-hidden="true"
+          width="20"
+          height="20"
+          viewBox="0 0 20 20"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          {showCurves ? (
+            <>
+              <path d="M3 5.5h14M3 14.5h14" />
+              <path
+                d="m7 5.5 2.5-2.5 2.5 2.5L9.5 8Zm-2 9L7.5 12l2.5 2.5L7.5 17Z"
+                fill="currentColor"
+                stroke="none"
+              />
+            </>
+          ) : (
+            <>
+              <path d="M3.5 3v13.5H17M6.5 13.5c4.5 0 3.5-8 9-8" />
+              <path
+                d="m5 13.5 1.5-1.5L8 13.5 6.5 15ZM14 5.5 15.5 4 17 5.5 15.5 7Z"
+                fill="currentColor"
+                stroke="none"
+              />
+            </>
+          )}
+        </svg>
       </button>
     </div>
   )
@@ -583,7 +612,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
           ref={trackList}
           hidden={!character}
           onScroll={() => paint.current?.()}
-          className="min-h-0 flex-1 overflow-y-auto [contain:inline-size] [scrollbar-width:thin]"
+          className="min-h-0 flex-1 overflow-y-auto [contain:inline-size]"
           style={{ scrollPaddingTop: TRACK_HEIGHT }}
         >
           <div

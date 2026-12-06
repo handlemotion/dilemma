@@ -50,6 +50,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
         env:
           CENTRAL_LICENSE_KEY: ${{ secrets.CENTRAL_LICENSE_KEY }}
+      - name: Verify licensed icons are installed for release
+        run: test -f packages/app/central-icons/node_modules/.licensed
       - name: Build macOS disk images
         env:
           VERSION: ${{ steps.version.outputs.version }}

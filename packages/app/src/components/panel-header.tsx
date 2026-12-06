@@ -228,7 +228,7 @@ export function SideDockTabs({
         <div
           key={panel}
           role="presentation"
-          className={`relative min-h-0 overflow-y-auto [scrollbar-width:none] ${seamAbove ? dockSeam : ''}`}
+          className={`relative min-h-0 overflow-y-auto ${seamAbove ? dockSeam : ''}`}
         >
           <div
             className={`grid h-8 place-items-center bg-workspace-header ${endsAtFooter ? '' : 'border-b border-line'}`}

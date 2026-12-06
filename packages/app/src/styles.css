@@ -51,6 +51,11 @@ body {
   overflow: hidden;
 }
 
+/* Keep panel contents scrollable without reserving space for a scrollbar. */
+* {
+  scrollbar-width: none;
+}
+
 .drag-region {
   -webkit-app-region: drag;
 }

@@ -42,7 +42,7 @@ const treeCss = `
     --outliner-icon-gap: 3px;
     --outliner-connector-width: 4px;
   }
-  [data-file-tree-virtualized-scroll] { scrollbar-gutter: auto; }
+  [data-file-tree-virtualized-scroll] { scrollbar-gutter: auto; scrollbar-width: none; }
   [data-item-section="spacing"] > [data-item-section="spacing-item"] {
     position: relative;
     opacity: 1;

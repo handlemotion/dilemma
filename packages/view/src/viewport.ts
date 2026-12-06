@@ -216,7 +216,7 @@ export class Viewport {
     this.onResize()
   }
 
-  /** Draw a frame soon. Calls before that frame share it. */
+  /** Draw a frame soon. Calls before that frame share it. Waking from idle restarts the clock. */
   readonly invalidate = (): void => {
     if (this.raf) return
     this.last = performance.now()
@@ -616,8 +616,10 @@ export class Viewport {
     this.frameTimes.push(now)
     while (this.frameTimes.length > 0 && now - this.frameTimes[0]! > 1000) this.frameTimes.shift()
     this.stats.fps = this.frameTimes.length
-    // Keep drawing while the camera eases or a drag is under way.
-    if (moving || this.rig.active || this.gizmo.dragging || this.selectionPointer) this.invalidate()
+    // Keep drawing while the camera eases or a drag is under way. A frame that continues an
+    // animation keeps `last` at this frame's start, so the camera's step includes render time.
+    if (!this.raf && (moving || this.rig.active || this.gizmo.dragging || this.selectionPointer))
+      this.raf = requestAnimationFrame(this.tick)
   }
 
   /**

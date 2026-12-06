@@ -4,6 +4,16 @@ import { App } from './app.tsx'
 import { restoreBrowserWorkspace } from './browser-session.ts'
 import './styles.css'
 
+// Dilemma is an app, not a page: a pinch, Ctrl and scroll, or Cmd and plus never zooms the
+// whole window. Panels that zoom, like the timeline and the viewport, handle these themselves.
+addEventListener('wheel', (event) => event.ctrlKey && event.preventDefault(), { passive: false })
+addEventListener('keydown', (event) => {
+  if ((event.metaKey || event.ctrlKey) && ['=', '+', '-', '_', '0'].includes(event.key))
+    event.preventDefault()
+})
+for (const type of ['gesturestart', 'gesturechange'])
+  addEventListener(type, (e) => e.preventDefault())
+
 if (new URLSearchParams(location.search).get('example') === 'motion') {
   const { openMotionExample } = await import('./motion-example.ts')
   openMotionExample()

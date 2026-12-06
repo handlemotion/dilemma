@@ -35,7 +35,7 @@ export function ToolTip({
         {children}
       </Tooltip.Trigger>
       <Tooltip.Portal>
-        <Tooltip.Positioner side="bottom" sideOffset={6} collisionPadding={6} className="z-50">
+        <Tooltip.Positioner side="bottom" sideOffset={4} collisionPadding={6} className="z-50">
           <Tooltip.Popup className="tool-tip">
             <span className="tool-tip-label">
               {label}

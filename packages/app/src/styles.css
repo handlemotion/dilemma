@@ -139,19 +139,19 @@ body {
   }
 
   .tool-tip {
-    @apply flex max-w-64 flex-col gap-0.5 rounded-md border border-line bg-raised px-2 py-1 text-xs text-ink shadow-lg shadow-black/30 select-none;
+    @apply flex max-w-56 flex-col rounded-[5px] bg-white px-1.5 py-[3px] text-[11px] leading-[14px] text-neutral-900 select-none;
   }
 
   .tool-tip-label {
-    @apply flex items-center gap-2 font-medium;
+    @apply flex items-center gap-1.5 font-medium;
   }
 
   .tool-tip-key {
-    @apply ms-auto font-sans text-[11px] text-faint;
+    @apply ms-auto font-sans text-neutral-500;
   }
 
   .tool-tip-hint {
-    @apply text-[11px] text-muted;
+    @apply text-neutral-600;
   }
 
   .shell-icon {

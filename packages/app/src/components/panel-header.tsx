@@ -22,7 +22,7 @@ const titleId = (panel: DockPanel, tab: DockPanel) => `dock-title-${panel}-${tab
 const panelBodyId = (panel: DockPanel) => `dock-body-${panel}`
 const viewportPositions = ['left', 'center', 'right'] as const satisfies readonly ViewportPosition[]
 const gripClass =
-  'grid size-5 shrink-0 cursor-grab place-items-center rounded-sm text-faint hover:bg-control active:cursor-grabbing'
+  'grid size-5 shrink-0 cursor-grab place-items-center rounded-sm text-faint transition-colors duration-150 ease-out hover:bg-control hover:text-muted active:cursor-grabbing'
 
 function gripDragProps(panel: WorkspaceDrag) {
   return {
@@ -247,7 +247,11 @@ export function SideDockTabs({
                 if (event.altKey) onDockKey(event, panel, side)
               }}
             >
-              <Icon name="chevronDown" size={14} className={collapsed[panel] ? '-rotate-90' : ''} />
+              <Icon
+                name="chevronDown"
+                size={14}
+                className={`transition-[rotate] duration-150 ease-out motion-reduce:transition-none ${collapsed[panel] ? '-rotate-90' : ''}`}
+              />
             </button>
           </div>
           <button
@@ -257,7 +261,7 @@ export function SideDockTabs({
             aria-current={panel === active || undefined}
             aria-controls={panelBodyId(panel)}
             aria-keyshortcuts={moveShortcuts}
-            className="grid w-full place-items-center border-b border-line bg-panel pt-2.5 pb-2.5 text-ink hover:bg-control [writing-mode:vertical-rl]"
+            className="grid w-full place-items-center border-b border-line bg-panel pt-2.5 pb-2.5 text-ink transition-colors duration-150 ease-out hover:bg-control [writing-mode:vertical-rl]"
             onKeyDown={(event) => onDockKey(event, panel, side)}
             onClick={() => selectTab(panel)}
             onDragOver={(event) => {

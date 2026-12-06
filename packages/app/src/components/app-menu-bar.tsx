@@ -4,10 +4,11 @@ import type { ReactNode } from 'react'
 import type { MenuAction } from '../../electron/ipc.ts'
 import { bridge } from '../bridge.ts'
 import { editor, useEditorState } from '../editor.ts'
+import { Icon } from '../icons/central.tsx'
 import { useUi } from '../ui-store.ts'
 
-const itemClass =
-  'selection-tint relative isolate flex cursor-default items-center justify-between gap-6 rounded-sm px-2 py-1 text-ink outline-none data-highlighted:bg-control data-disabled:text-faint data-disabled:opacity-55'
+const itemClass = 'shell-menu-item selection-tint justify-between gap-6'
+const separatorClass = 'shell-menu-separator'
 
 export function AppMenuBar({ run }: { run(action: MenuAction): void }) {
   const { doc, playhead, selection, canUndo, canRedo } = useEditorState()
@@ -42,7 +43,7 @@ export function AppMenuBar({ run }: { run(action: MenuAction): void }) {
       data-animation-tools
       aria-label="Application menu"
       modal={false}
-      className="flex h-full items-center gap-2 @max-[340px]:gap-1"
+      className="flex h-full items-center gap-1 @max-[340px]:gap-0"
     >
       <AppMenu title="File">
         <Command
@@ -57,7 +58,7 @@ export function AppMenuBar({ run }: { run(action: MenuAction): void }) {
           disabled={fileDisabled}
           onClick={() => run('openProject')}
         />
-        <Menu.Separator className="my-1 border-t border-line" />
+        <Menu.Separator className={separatorClass} />
         <Command
           label="Save Project"
           shortcut={bridge && `${command}S`}
@@ -70,7 +71,7 @@ export function AppMenuBar({ run }: { run(action: MenuAction): void }) {
           disabled={fileDisabled}
           onClick={() => run('saveProjectAs')}
         />
-        <Menu.Separator className="my-1 border-t border-line" />
+        <Menu.Separator className={separatorClass} />
         <Command
           label="Export GLB…"
           disabled={fileDisabled || !playhead.clipId}
@@ -103,15 +104,16 @@ export function AppMenuBar({ run }: { run(action: MenuAction): void }) {
           onClick={() => run('togglePlayback')}
         />
         <Toggle label="Loop Playback" value={loop} onChange={() => run('toggleLoopPlayback')} />
-        <Menu.Separator className="my-1 border-t border-line" />
+        <Menu.Separator className={separatorClass} />
         {takes.length > 1 && (
           <Menu.SubmenuRoot>
             <Menu.SubmenuTrigger className={itemClass} disabled={!hasCharacter}>
-              Source clips <span aria-hidden="true">›</span>
+              Source clips
+              <Icon name="chevronRight" size={12} className="-me-1 shrink-0 text-faint" />
             </Menu.SubmenuTrigger>
             <Menu.Portal>
               <Menu.Positioner side="right" align="start" sideOffset={3} className="z-50">
-                <Menu.Popup className="min-w-36 rounded-md border border-line bg-raised p-1 text-xs outline-none">
+                <Menu.Popup className="shell-menu min-w-36">
                   <Menu.RadioGroup
                     value={active?.id ?? ''}
                     onValueChange={(id) => {
@@ -123,9 +125,13 @@ export function AppMenuBar({ run }: { run(action: MenuAction): void }) {
                     }}
                   >
                     {takes.map((take) => (
-                      <Menu.RadioItem key={take.id} value={take.id} className={itemClass}>
+                      <Menu.RadioItem
+                        key={take.id}
+                        value={take.id}
+                        className={itemClass}
+                        data-tinted={take.id === active?.id || undefined}
+                      >
                         {take.name}
-                        <Menu.RadioItemIndicator aria-hidden="true">✓</Menu.RadioItemIndicator>
                       </Menu.RadioItem>
                     ))}
                   </Menu.RadioGroup>
@@ -162,7 +168,7 @@ export function AppMenuBar({ run }: { run(action: MenuAction): void }) {
           disabled={!canDeleteKeys}
           onClick={() => run('deleteKeys')}
         />
-        <Menu.Separator className="my-1 border-t border-line" />
+        <Menu.Separator className={separatorClass} />
         <Command
           label={animatedOnly ? 'Show All Properties' : 'Show Animated Properties Only'}
           shortcut="U"
@@ -177,14 +183,12 @@ export function AppMenuBar({ run }: { run(action: MenuAction): void }) {
 function AppMenu({ title, children }: { title: string; children: ReactNode }) {
   return (
     <Menu.Root>
-      <Menu.Trigger className="inline-flex h-6 items-center rounded-md px-1 text-ink hover:bg-control data-popup-open:bg-control">
+      <Menu.Trigger className="shell-press inline-flex h-6 items-center rounded-md px-1.5 text-ink hover:bg-control data-popup-open:bg-control">
         {title}
       </Menu.Trigger>
       <Menu.Portal>
         <Menu.Positioner side="bottom" align="start" sideOffset={5} className="z-50">
-          <Menu.Popup className="min-w-36 rounded-md border border-line bg-raised p-1 text-xs outline-none">
-            {children}
-          </Menu.Popup>
+          <Menu.Popup className="shell-menu min-w-36">{children}</Menu.Popup>
         </Menu.Positioner>
       </Menu.Portal>
     </Menu.Root>
@@ -232,11 +236,6 @@ function Toggle({
       closeOnClick
     >
       {label}
-      {value && (
-        <span aria-hidden="true" className="text-accent">
-          ✓
-        </span>
-      )}
     </Menu.CheckboxItem>
   )
 }

@@ -102,15 +102,6 @@ const glyphs = {
       fill="currentColor"
     />
   ),
-  check: (
-    <path
-      d="M7.75 13.0625L10.9375 16.25L16.25 7.75"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  ),
 }
 
 const cameraActionClass = 'shell-icon shell-toggle size-6 rounded-sm @max-[340px]:size-5'
@@ -121,8 +112,7 @@ function notifyLocked() {
   notify(CAMERA_LOCKED)
 }
 
-const menuItemClass =
-  'selection-tint relative isolate flex cursor-default items-center gap-1.5 rounded-sm px-2 py-1 text-ink outline-none data-highlighted:bg-control data-disabled:opacity-50'
+const menuItemClass = 'shell-menu-item selection-tint gap-1.5'
 
 type CameraMove = (deltaX: number, deltaY: number) => void
 
@@ -278,7 +268,6 @@ function ViewportToggle({
       onCheckedChange={onChange}
       closeOnClick
     >
-      <Checkmark checked={value} />
       {label}
     </Menu.CheckboxItem>
   )
@@ -299,7 +288,7 @@ function GuideItems() {
         value={skeletonInPose}
         onChange={(value) => setSettings({ skeletonInPose: value })}
       />
-      <Menu.Separator className="my-1 border-t border-line" />
+      <Menu.Separator className="shell-menu-separator" />
       <Menu.RadioGroup
         aria-label="Composition grid"
         value={compositionGrid}
@@ -315,7 +304,6 @@ function GuideItems() {
             data-tinted={compositionGrid === value || undefined}
             closeOnClick={false}
           >
-            <Checkmark checked={compositionGrid === value} />
             {value === 'none' ? 'No composition grid' : label}
           </Menu.RadioItem>
         ))}
@@ -341,7 +329,6 @@ function ShadingItems() {
           data-tinted={shading === value || undefined}
           closeOnClick
         >
-          <Checkmark checked={shading === value} />
           {label}
         </Menu.RadioItem>
       ))}
@@ -416,20 +403,10 @@ function ViewportMenu({
       </Menu.Trigger>
       <Menu.Portal>
         <Menu.Positioner side="bottom" align="start" sideOffset={4} className="z-50">
-          <Menu.Popup className="grid min-w-32 rounded-md border border-line bg-raised p-1 text-xs outline-none">
-            {children}
-          </Menu.Popup>
+          <Menu.Popup className="shell-menu grid min-w-32">{children}</Menu.Popup>
         </Menu.Positioner>
       </Menu.Portal>
     </Menu.Root>
-  )
-}
-
-function Checkmark({ checked }: { checked: boolean }) {
-  return (
-    <span className="grid size-3 shrink-0 place-items-center text-accent">
-      {checked && <Glyph name="check" size={12} />}
-    </span>
   )
 }
 

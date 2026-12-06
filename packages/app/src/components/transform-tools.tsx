@@ -139,7 +139,7 @@ export function ExportTools({ run }: { run(action: MenuAction): void }) {
         </ToolTip>
         <Menu.Portal>
           <Menu.Positioner side="bottom" sideOffset={4} align="end" className="z-40">
-            <Menu.Popup className="min-w-36 rounded-md border border-line bg-raised p-1 text-xs outline-none">
+            <Menu.Popup className="shell-menu min-w-36">
               <Menu.Item className={exportItem} onClick={() => run('exportGlb')}>
                 GLB…
               </Menu.Item>
@@ -156,5 +156,4 @@ export function ExportTools({ run }: { run(action: MenuAction): void }) {
 
 const IMPORTING = 'Wait for the import to finish'
 
-const exportItem =
-  'cursor-default rounded-sm px-2 py-1.5 text-ink outline-none data-highlighted:bg-control'
+const exportItem = 'shell-menu-item'

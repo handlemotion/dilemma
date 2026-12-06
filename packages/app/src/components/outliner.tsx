@@ -378,10 +378,10 @@ export function Outliner() {
             renderContextMenu={(item, menu) => {
               const node = visible.get(item.path.replace(/\/$/, ''))
               return (
-                <div className="min-w-32 rounded-md border border-line bg-raised p-1 shadow-md">
+                <div className="shell-menu min-w-32">
                   <button
                     type="button"
-                    className="block w-full rounded px-2 py-1 text-left hover:bg-control disabled:opacity-50"
+                    className="shell-menu-item w-full text-left"
                     disabled={!selectedNode}
                     onClick={() => {
                       menu.close()
@@ -393,7 +393,7 @@ export function Outliner() {
                   {item.kind === 'directory' && node && (
                     <button
                       type="button"
-                      className="block w-full rounded px-2 py-1 text-left hover:bg-control"
+                      className="shell-menu-item w-full text-left"
                       onClick={() => {
                         menu.close()
                         model.closeSearch()

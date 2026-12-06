@@ -1,7 +1,7 @@
 import {
   CONTROL_IDS,
-  bendControl,
   controlKind,
+  controlLimb,
   isEffector,
   type ControlId,
   type JointRef,
@@ -10,183 +10,392 @@ import { WORLD_STRIDE, type CompiledSkeleton, type Pose } from '@dilemma/solve'
 import {
   BufferAttribute,
   BufferGeometry,
-  CircleGeometry,
   Group,
   Line,
   LineBasicMaterial,
-  Mesh,
-  MeshBasicMaterial,
+  Matrix4,
+  Quaternion,
   Vector3,
   type Camera,
 } from 'three'
-import { Line2 } from 'three/addons/lines/Line2.js'
-import { LineGeometry } from 'three/addons/lines/LineGeometry.js'
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js'
+import { LineSegments2 } from 'three/addons/lines/LineSegments2.js'
+import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js'
 
-type Point = [x: number, y: number]
+const HIT_TOLERANCE = 7
+const FK_PICK_BIAS = 4
 
-const HIT_TOLERANCE = 6
-
-function ellipse(width: number, height: number): Point[] {
-  return Array.from({ length: 40 }, (_, i) => {
-    const angle = (i / 40) * Math.PI * 2
-    return [width * Math.cos(angle), height * Math.sin(angle)]
-  })
+/** A unit circle in the XZ plane, so its normal is +Y. */
+function circle(count = 48): number[] {
+  const points: number[] = []
+  for (let i = 0; i < count; i++) {
+    const a = (i / count) * Math.PI * 2
+    const b = ((i + 1) / count) * Math.PI * 2
+    points.push(Math.cos(a), 0, Math.sin(a), Math.cos(b), 0, Math.sin(b))
+  }
+  return points
 }
 
-const shapes = {
-  hips: [
-    [-14, 8],
-    [14, 8],
-    [19, 0],
-    [14, -8],
-    [-14, -8],
-    [-19, 0],
-  ],
-  chest: ellipse(19, 9),
-  head: ellipse(13, 13),
-  hand: [
-    [0, 12],
-    [13, 0],
-    [0, -12],
-    [-13, 0],
-  ],
-  foot: [
-    [-12, 7],
-    [12, 7],
-    [15, -7],
-    [-15, -7],
-  ],
-  bend: [
-    [0, 8],
-    [8, 0],
-    [0, -8],
-    [-8, 0],
-  ],
-} satisfies Record<string, Point[]>
-
-function controlShape(id: ControlId): Point[] {
-  if (isEffector(id)) return id.startsWith('arm') ? shapes.hand : shapes.foot
-  if (id === 'spine/hips') return shapes.hips
-  if (id === 'spine/chest') return shapes.chest
-  if (id === 'neck/head') return shapes.head
-  return shapes.bend
+/** The twelve edges of a cube from -1 to 1. */
+function cube(): number[] {
+  const points: number[] = []
+  for (let axis = 0; axis < 3; axis++) {
+    for (const u of [-1, 1]) {
+      for (const v of [-1, 1]) {
+        const a = [0, 0, 0]
+        a[(axis + 1) % 3] = u
+        a[(axis + 2) % 3] = v
+        const b = [...a]
+        a[axis] = -1
+        b[axis] = 1
+        points.push(...a, ...b)
+      }
+    }
+  }
+  return points
 }
 
-const markerMaterial = (color: string) =>
-  new MeshBasicMaterial({ color, depthTest: false, depthWrite: false, allowOverride: false })
+/** A flat outline in the XZ plane, running along +X from the heel to the toes. */
+function sole(): number[] {
+  const corners = [
+    [-0.3, 0, -0.2],
+    [0.85, 0, -0.26],
+    [1, 0, 0],
+    [0.85, 0, 0.26],
+    [-0.3, 0, 0.2],
+    [-0.38, 0, 0],
+  ]
+  return corners.flatMap((corner, i) => [...corner, ...corners[(i + 1) % corners.length]!])
+}
 
-const strokeMaterial = (color: string, linewidth: number) =>
-  new LineMaterial({ color, linewidth, depthTest: false, depthWrite: false, allowOverride: false })
+/** Three crossed diamonds, the usual locator for a pole vector. */
+function locator(): number[] {
+  const points: number[] = []
+  const axes = [
+    [1, 0, 0],
+    [0, 1, 0],
+    [0, 0, 1],
+  ]
+  for (let i = 0; i < 3; i++) {
+    const a = axes[i]!
+    const b = axes[(i + 1) % 3]!
+    const diamond = [a, b, a.map((v) => -v), b.map((v) => -v)]
+    diamond.forEach((corner, k) => points.push(...corner, ...diamond[(k + 1) % 4]!))
+  }
+  return points
+}
 
-const controlMaterials = (color: string) => ({
-  stroke: strokeMaterial(color, 2.25),
-  outline: strokeMaterial(color, 5.5),
-  indicator: markerMaterial(color),
-})
+const shapes = { circle: circle(), cube: cube(), sole: sole(), locator: locator() }
+type Shape = keyof typeof shapes
 
-/** Pose handles face the viewer and keep the same size on screen when the camera zooms. */
+function shapeFor(id: ControlId): Shape {
+  const kind = controlKind(id)
+  if (kind === 'bend') return 'locator'
+  if (kind === 'target') return id.startsWith('arm') ? 'cube' : 'sole'
+  return 'circle'
+}
+
+/** Center controls are yellow, left blue and right red, the colors animators expect. */
+function side(id: ControlId): 'center' | 'left' | 'right' {
+  return id.includes('.L/') ? 'left' : id.includes('.R/') ? 'right' : 'center'
+}
+
+/** Each FK ring faces down the bone it turns, toward the next joint in the chain. */
+const NEXT_FK: Partial<Record<string, string>> = {
+  clavicle: 'shoulder',
+  shoulder: 'elbow',
+  elbow: 'wrist',
+  hip: 'knee',
+  knee: 'ankle',
+}
+
+/** Ring radii as a fraction of the forearm, so controls fit any character size. */
+const FK_RADIUS: Partial<Record<string, number>> = {
+  clavicle: 0.3,
+  shoulder: 0.46,
+  elbow: 0.38,
+  wrist: 0.36,
+  hip: 0.62,
+  knee: 0.48,
+  ankle: 0.4,
+}
+
+/** Thin lines tested against depth, so the body hides them like any object in the scene. */
+const strokeMaterial = (color: string, linewidth = 1.75) =>
+  new LineMaterial({ color, linewidth, allowOverride: false })
+
+interface Marker {
+  id: ControlId
+  index: number
+  stroke: LineSegments2
+  tether: Line | null
+  points: Float32Array
+}
+
+/**
+ * Pose controls are curves in the scene, like the NURBS controls of a
+ * production rig: rings around the joints they turn, a box on each hand, a
+ * sole under each foot and a locator for each pole. They follow the pose and
+ * scale with the character.
+ */
 export class PoseControls {
   readonly group = new Group()
-  private indicator = new CircleGeometry(3, 4)
-  private colors = {
-    normal: controlMaterials('#0875d2'),
-    warning: controlMaterials('#ad6418'),
-    pinned: controlMaterials('#12816a'),
+  private materials = {
+    center: strokeMaterial('#d9a400'),
+    left: strokeMaterial('#1f6fd6'),
+    right: strokeMaterial('#d23c3c'),
+    pinned: strokeMaterial('#12816a'),
+    warning: strokeMaterial('#d9802a'),
+    selected: strokeMaterial('#101418', 2.25),
   }
-  private whiteStroke = strokeMaterial('#ffffff', 2.25)
-  private whiteOutline = strokeMaterial('#ffffff', 5.5)
+  private geometries = new Map<Shape, LineSegmentsGeometry>()
   private tetherMaterial = new LineBasicMaterial({
-    color: '#ad6418',
+    color: '#d9802a',
     depthTest: false,
     depthWrite: false,
     allowOverride: false,
   })
-  private markers = CONTROL_IDS.map((id, index) => {
-    const points = controlShape(id)
-    const geometry = new LineGeometry().setPositions(
-      [...points, points[0]!].flatMap(([x, y]) => [x, y, 0]),
-    )
-    const marker = new Group()
-    const stroke = new Line2(geometry, this.colors.normal.stroke)
-    const outline = new Line2(geometry, this.whiteOutline)
-    const indicator = new Mesh(this.indicator, this.colors.normal.indicator)
-    marker.visible = false
-    stroke.renderOrder = 1101
-    outline.renderOrder = 1100
-    indicator.renderOrder = 1102
-    marker.add(outline, stroke, indicator)
-    this.group.add(marker)
-    const tether = isEffector(id)
-      ? new Line(
-          new BufferGeometry().setAttribute(
-            'position',
-            new BufferAttribute(new Float32Array(6), 3),
-          ),
-          this.tetherMaterial,
-        )
-      : null
-    if (tether) {
-      tether.visible = false
-      tether.frustumCulled = false
-      tether.renderOrder = 1099
-      this.group.add(tether)
-    }
-    return { id, index, marker, stroke, outline, indicator, tether, geometry, points }
-  })
-  private projected = new Vector3()
+  private markers: Marker[]
+  private children: number[][]
+  private center = new Vector3()
+  private a = new Vector3()
+  private b = new Vector3()
+  private axisX = new Vector3()
+  private axisY = new Vector3()
+  private axisZ = new Vector3()
+  private scale = new Vector3()
+  private basis = new Matrix4()
+  private rotation = new Quaternion()
+  private up = new Vector3(0, 1, 0)
+  /** The forearm length in the current pose, the unit every control is sized in. */
+  private unit = 0
 
   constructor(
     private characterId: string,
     private skeleton: CompiledSkeleton,
   ) {
     this.group.visible = false
+    this.children = Array.from({ length: skeleton.count }, () => [])
+    for (let joint = 0; joint < skeleton.count; joint++) {
+      const parent = skeleton.parents[joint]!
+      if (parent >= 0) this.children[parent]!.push(joint)
+    }
+    this.markers = CONTROL_IDS.map((id, index) => {
+      const shape = shapeFor(id)
+      let geometry = this.geometries.get(shape)
+      if (!geometry) {
+        geometry = new LineSegmentsGeometry().setPositions(shapes[shape])
+        this.geometries.set(shape, geometry)
+      }
+      const stroke = new LineSegments2(geometry, this.materials[side(id)])
+      stroke.visible = false
+      stroke.matrixAutoUpdate = false
+      stroke.frustumCulled = false
+      this.group.add(stroke)
+      const tether = isEffector(id)
+        ? new Line(
+            new BufferGeometry().setAttribute(
+              'position',
+              new BufferAttribute(new Float32Array(6), 3),
+            ),
+            this.tetherMaterial,
+          )
+        : null
+      if (tether) {
+        tether.visible = false
+        tether.frustumCulled = false
+        tether.renderOrder = 1099
+        this.group.add(tether)
+      }
+      return { id, index, stroke, tether, points: new Float32Array(shapes[shape]) }
+    })
   }
 
   update(
     pose: Pose,
     show: boolean,
     selected: ControlId | undefined,
-    camera: Camera,
+    _camera: Camera,
     height: number,
   ): void {
     this.group.visible = show && height > 0
     if (!this.group.visible) return
-    const bend = selected && isEffector(selected) ? bendControl(selected) : undefined
-    const unitsPerPixel = 2 / (height * camera.projectionMatrix.elements[5]!)
-    const cameraInverse = camera.matrixWorldInverse
-    for (const { id, index, marker, stroke, outline, indicator, tether } of this.markers) {
-      const active = selected === id
-      const isBend = controlKind(id) === 'bend'
-      marker.visible = this.skeleton.controls[index]! >= 0 && (!isBend || active || id === bend)
+    this.unit = this.forearm(pose)
+    for (const marker of this.markers) {
+      const { id, index, stroke, tether } = marker
+      const joint = this.skeleton.controls[index]!
+      const visible = joint >= 0 && this.unit > 0 && this.place(marker, pose, joint)
+      stroke.visible = visible
       if (tether) tether.visible = false
-      if (!marker.visible) continue
-      marker.position.fromArray(pose.controlPositions, index * 3)
-      const depth = -this.projected.copy(marker.position).applyMatrix4(cameraInverse).z
-      marker.visible = depth > 0
-      if (!marker.visible) continue
-      marker.scale.setScalar(depth * unitsPerPixel)
-      marker.quaternion.copy(camera.quaternion)
-      const pinned = Boolean(pose.pinned[index])
+      if (!visible) continue
       if (tether) {
-        const offset = this.skeleton.controls[index]! * WORLD_STRIDE + 12
-        this.projected.fromArray(pose.world, offset)
+        this.a.fromArray(pose.world, joint * WORLD_STRIDE + 12)
+        this.b.fromArray(pose.controlPositions, index * 3)
         // A position error below half a millimeter is invisible at posing distances.
-        tether.visible = this.projected.distanceToSquared(marker.position) > 0.0005 ** 2
+        tether.visible = this.a.distanceToSquared(this.b) > 0.0005 ** 2
         if (tether.visible) {
           const points = tether.geometry.getAttribute('position')
-          points.setXYZ(0, this.projected.x, this.projected.y, this.projected.z)
-          points.setXYZ(1, marker.position.x, marker.position.y, marker.position.z)
+          points.setXYZ(0, this.a.x, this.a.y, this.a.z)
+          points.setXYZ(1, this.b.x, this.b.y, this.b.z)
           points.needsUpdate = true
         }
       }
-      const color =
-        this.colors[tether?.visible || isBend ? 'warning' : pinned ? 'pinned' : 'normal']
-      stroke.material = active ? this.whiteStroke : color.stroke
-      outline.material = active ? color.outline : this.whiteOutline
-      indicator.visible = active || pinned
-      indicator.material = color.indicator
+      const active = selected === id
+      stroke.material = active
+        ? this.materials.selected
+        : tether?.visible
+          ? this.materials.warning
+          : pose.pinned[index]
+            ? this.materials.pinned
+            : this.materials[side(id)]
     }
+  }
+
+  private position(target: Vector3, pose: Pose, joint: number): Vector3 {
+    return target.fromArray(pose.world, joint * WORLD_STRIDE + 12)
+  }
+
+  private controlJoint(id: string): number {
+    const index = CONTROL_IDS.indexOf(id as ControlId)
+    return index >= 0 ? this.skeleton.controls[index]! : -1
+  }
+
+  private forearm(pose: Pose): number {
+    for (const limb of ['arm.L', 'arm.R', 'leg.L', 'leg.R']) {
+      const tip = this.controlJoint(`${limb}/ik`)
+      const middle = tip >= 0 ? this.skeleton.parents[tip]! : -1
+      if (middle < 0) continue
+      const length = this.position(this.a, pose, tip).distanceTo(
+        this.position(this.b, pose, middle),
+      )
+      if (length > 0) return limb.startsWith('leg') ? length * 0.8 : length
+    }
+    return 0
+  }
+
+  /** Position, orient and size one control from the current pose. */
+  private place(marker: Marker, pose: Pose, joint: number): boolean {
+    const { id, index, stroke } = marker
+    const kind = controlKind(id)
+    const name = id.slice(id.indexOf('/') + 1)
+    const limb = controlLimb(id)
+    const center = this.center
+    let size: number
+    this.scale.set(1, 1, 1)
+    if (kind === 'bend') {
+      center.fromArray(pose.controlPositions, index * 3)
+      this.rotation.identity()
+      size = this.unit * 0.09
+    } else if (kind === 'target' && id.startsWith('arm')) {
+      center.fromArray(pose.controlPositions, index * 3)
+      this.jointFrame(pose, joint)
+      size = this.unit * 0.24
+      this.scale.set(1, 0.7, 1)
+    } else if (kind === 'target') {
+      center.fromArray(pose.controlPositions, index * 3)
+      size = this.soleFrame(pose, joint, center)
+    } else if (kind === 'fk') {
+      this.position(center, pose, joint)
+      const next = NEXT_FK[name] && limb ? this.controlJoint(`${limb}/${NEXT_FK[name]}`) : -1
+      if (next >= 0) this.axisY.subVectors(this.position(this.a, pose, next), center)
+      else this.axisY.subVectors(center, this.position(this.a, pose, this.skeleton.parents[joint]!))
+      if (this.axisY.lengthSq() < 1e-12) return false
+      this.rotation.setFromUnitVectors(this.up, this.axisY.normalize())
+      size = this.unit * (FK_RADIUS[name] ?? 0.3)
+    } else {
+      // Body rings lie across the spine so they tilt with the torso.
+      this.position(center, pose, joint)
+      const chest = this.controlJoint('spine/chest')
+      const parent = this.skeleton.parents[joint]!
+      if (id === 'spine/hips' && chest >= 0)
+        this.axisY.subVectors(this.position(this.a, pose, chest), center)
+      else if (parent >= 0) this.axisY.subVectors(center, this.position(this.a, pose, parent))
+      else this.axisY.copy(this.up)
+      if (this.axisY.lengthSq() < 1e-12) this.axisY.copy(this.up)
+      this.rotation.setFromUnitVectors(this.up, this.axisY.normalize())
+      size = this.bodyRadius(pose, id, center)
+    }
+    if (!(size > 0) || !Number.isFinite(size)) return false
+    stroke.matrix.compose(center, this.rotation, this.scale.multiplyScalar(size))
+    stroke.matrixWorldNeedsUpdate = true
+    return true
+  }
+
+  /** The hand box turns with the wrist: X toward the fingers, Y from the joint's own frame. */
+  private jointFrame(pose: Pose, joint: number): void {
+    const origin = this.position(this.a, pose, joint)
+    this.axisX.set(0, 0, 0)
+    for (const child of this.children[joint]!) {
+      this.axisX.add(this.position(this.b, pose, child)).sub(origin)
+    }
+    if (this.axisX.lengthSq() < 1e-12) {
+      this.axisX.subVectors(origin, this.position(this.b, pose, this.skeleton.parents[joint]!))
+    }
+    if (this.axisX.lengthSq() < 1e-12) this.axisX.set(1, 0, 0)
+    this.axisX.normalize()
+    const o = joint * WORLD_STRIDE
+    this.axisY.set(pose.world[o + 4]!, pose.world[o + 5]!, pose.world[o + 6]!)
+    this.axisY.addScaledVector(this.axisX, -this.axisY.dot(this.axisX))
+    if (this.axisY.lengthSq() < 1e-12) this.axisY.copy(this.up).cross(this.axisX)
+    this.axisY.normalize()
+    this.axisZ.crossVectors(this.axisX, this.axisY)
+    this.basis.makeBasis(this.axisX, this.axisY, this.axisZ)
+    this.rotation.setFromRotationMatrix(this.basis)
+  }
+
+  /** The sole lies flat on the ground under the foot and points to the toes. */
+  private soleFrame(pose: Pose, joint: number, center: Vector3): number {
+    const ankle = this.position(this.a, pose, joint)
+    let length = 0
+    let lowest = ankle.y
+    this.axisX.set(0, 0, 0)
+    for (const toe of this.descendants(joint)) {
+      const at = this.position(this.b, pose, toe)
+      lowest = Math.min(lowest, at.y)
+      const reach = Math.hypot(at.x - ankle.x, at.z - ankle.z)
+      if (reach > length) {
+        length = reach
+        this.axisX.set(at.x - ankle.x, 0, at.z - ankle.z)
+      }
+    }
+    if (!(length > this.unit * 0.1)) {
+      // No toe joints: point the sole where the knee faces.
+      const knee = this.position(this.b, pose, this.skeleton.parents[joint]!)
+      this.axisX.set(knee.x - ankle.x, 0, knee.z - ankle.z)
+      length = this.unit * 0.6
+    }
+    if (this.axisX.lengthSq() < 1e-12) this.axisX.set(0, 0, 1)
+    this.axisX.normalize()
+    this.axisZ.crossVectors(this.axisX, this.up)
+    this.basis.makeBasis(this.axisX, this.up, this.axisZ)
+    this.rotation.setFromRotationMatrix(this.basis)
+    center.y += lowest - ankle.y
+    return length
+  }
+
+  private descendants(joint: number): number[] {
+    const found: number[] = []
+    const stack = [...this.children[joint]!]
+    while (stack.length) {
+      const next = stack.pop()!
+      found.push(next)
+      stack.push(...this.children[next]!)
+    }
+    return found
+  }
+
+  /** The hips ring spans the legs, the chest ring the shoulders, the head ring the skull. */
+  private bodyRadius(pose: Pose, id: ControlId, center: Vector3): number {
+    if (id === 'neck/head') return this.unit * 0.62
+    const roots =
+      id === 'spine/hips' ? ['leg.L/hip', 'leg.R/hip'] : ['arm.L/shoulder', 'arm.R/shoulder']
+    let radius = 0
+    for (const root of roots) {
+      const joint = this.controlJoint(root)
+      if (joint >= 0)
+        radius = Math.max(radius, this.position(this.a, pose, joint).distanceTo(center))
+    }
+    return radius > 0 ? radius * (id === 'spine/hips' ? 2.4 : 1.05) : this.unit * 0.8
   }
 
   pick(x: number, y: number, width: number, height: number, camera: Camera) {
@@ -198,22 +407,51 @@ export class PoseControls {
       dot: true
       outOfReach: boolean
     } | null = null
-    for (const { id, index, marker, points, tether } of this.markers) {
-      if (!marker.visible) continue
-      const { x: px, y: py, z } = this.projected.copy(marker.position).project(camera)
-      if (z < -1 || z > 1) continue
-      const distance = controlDistance(
-        points,
-        x - ((px + 1) * width) / 2,
-        ((1 - py) * height) / 2 - y,
-      )
+    for (const { id, index, stroke, points, tether } of this.markers) {
+      if (!stroke.visible) continue
+      stroke.updateMatrixWorld()
+      let distance = Infinity
+      let depth = Infinity
+      for (let i = 0; i < points.length; i += 6) {
+        const a = this.a.fromArray(points, i).applyMatrix4(stroke.matrixWorld).project(camera)
+        const b = this.b
+          .fromArray(points, i + 3)
+          .applyMatrix4(stroke.matrixWorld)
+          .project(camera)
+        if (a.z < -1 || a.z > 1 || b.z < -1 || b.z > 1) continue
+        const d = segmentDistance(
+          x,
+          y,
+          ((a.x + 1) * width) / 2,
+          ((1 - a.y) * height) / 2,
+          ((b.x + 1) * width) / 2,
+          ((1 - b.y) * height) / 2,
+        )
+        if (d < distance) {
+          distance = d
+          depth = Math.min(a.z, b.z)
+        }
+      }
+      const kind = controlKind(id)
+      if (kind === 'target' || kind === 'bend') {
+        // A hand, foot or pole is grabbed anywhere near its middle, not only on its outline.
+        const c = this.a.setFromMatrixPosition(stroke.matrixWorld).project(camera)
+        const d = Math.hypot(x - ((c.x + 1) * width) / 2, y - ((1 - c.y) * height) / 2)
+        if (c.z >= -1 && c.z <= 1 && Math.max(0, d - HIT_TOLERANCE) < distance) {
+          distance = Math.max(0, d - HIT_TOLERANCE)
+          depth = c.z
+        }
+      } else if (kind === 'fk') {
+        // A ring at the same joint as a hand or foot yields to it.
+        distance += FK_PICK_BIAS
+      }
       if (distance > HIT_TOLERANCE) continue
-      if (hit && (distance > hit.distance || (distance === hit.distance && z >= hit.depth)))
+      if (hit && (distance > hit.distance || (distance === hit.distance && depth >= hit.depth)))
         continue
       hit = {
         ref: { characterId: this.characterId, joint: this.skeleton.controls[index]!, control: id },
         distance,
-        depth: z,
+        depth,
         dot: true,
         outOfReach: Boolean(tether?.visible),
       }
@@ -222,35 +460,17 @@ export class PoseControls {
   }
 
   dispose(): void {
-    this.indicator.dispose()
-    for (const { geometry, tether } of this.markers) {
-      geometry.dispose()
-      tether?.geometry.dispose()
-    }
-    for (const { stroke, outline, indicator } of Object.values(this.colors)) {
-      stroke.dispose()
-      outline.dispose()
-      indicator.dispose()
-    }
+    for (const geometry of this.geometries.values()) geometry.dispose()
+    for (const { tether } of this.markers) tether?.geometry.dispose()
+    for (const material of Object.values(this.materials)) material.dispose()
     this.tetherMaterial.dispose()
-    this.whiteStroke.dispose()
-    this.whiteOutline.dispose()
   }
 }
 
-function controlDistance(points: Point[], x: number, y: number): number {
-  // Keep the pivot easy to grab as well as the visible stroke.
-  let distance = Math.hypot(x, y)
-  let a = points[points.length - 1]!
-  for (const b of points) {
-    const dx = b[0] - a[0]
-    const dy = b[1] - a[1]
-    const along = Math.max(
-      0,
-      Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy)),
-    )
-    distance = Math.min(distance, Math.hypot(x - a[0] - along * dx, y - a[1] - along * dy))
-    a = b
-  }
-  return distance
+function segmentDistance(x: number, y: number, ax: number, ay: number, bx: number, by: number) {
+  const dx = bx - ax
+  const dy = by - ay
+  const length = dx * dx + dy * dy
+  const along = length > 0 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / length)) : 0
+  return Math.hypot(x - ax - along * dx, y - ay - along * dy)
 }

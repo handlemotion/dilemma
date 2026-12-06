@@ -1,14 +1,6 @@
 import { Menu } from '@base-ui/react/menu'
 import type { ReactNode } from 'react'
-import {
-  CONTROL_IDS,
-  CONTROL_LABELS,
-  controlJoint,
-  controlKind,
-  selectedControl,
-  type ControlId,
-} from '@dilemma/core'
-import { pinSelection, selectJoints, toggleEffectorPin } from '../animation.ts'
+import { pinSelection, toggleEffectorPin } from '../animation.ts'
 import { bridge } from '../bridge.ts'
 import { RigReviewTool } from './rig-review.tsx'
 import type { TransformMode } from '@dilemma/view'
@@ -31,14 +23,7 @@ const viewportTransforms = [
   { mode: 'scale', label: 'Scale', shortcut: 'r', icon: 'scale' },
 ] as const satisfies readonly TransformTool[]
 
-const pose = {
-  mode: 'ik',
-  label: 'Pose',
-  shortcut: 'i',
-  icon: 'pose',
-} as const satisfies TransformTool
-
-export const transformTools = [...viewportTransforms, pose]
+export const transformTools = viewportTransforms
 
 export function ProjectTools({ run }: { run(action: MenuAction): void }) {
   const { canUndo, canRedo, doc, playhead } = useEditorState()
@@ -115,8 +100,7 @@ export function ViewportTransformTools() {
           <TransformToolButton key={tool.mode} tool={tool} />
         ))}
       </div>
-      <div role="group" aria-label="Pose mode">
-        <TransformToolButton tool={pose} />
+      <div role="group" aria-label="Pinning">
         <PinEffectorTool />
       </div>
     </>
@@ -184,70 +168,5 @@ function TransformToolButton({ tool }: { tool: TransformTool }) {
     >
       <ActionIcon name={icon} />
     </button>
-  )
-}
-
-export function PoseOptions() {
-  const posing = useUi((s) => s.transformMode === 'ik' && !s.rigSetup)
-  const autoKey = useUi((s) => s.autoKey)
-  const { doc, playhead, selection } = useEditorState()
-  const lead = selection.joints.length === 1 ? selection.joints[0] : undefined
-  const clip = doc.clips.find(({ id }) => id === playhead.clipId)
-  const character =
-    doc.characters.find(({ id }) => id === (lead?.characterId ?? clip?.characterId)) ??
-    doc.characters[0]
-  if (!posing || !character) return null
-
-  const ids = CONTROL_IDS.filter(
-    (id) => controlJoint(character.skeleton, character.rig, id) !== undefined,
-  )
-  const selected = lead && selectedControl(character.skeleton, character.rig, lead)
-  const limb = clip?.limb
-  const legacyTip =
-    limb && doc.characters.find(({ id }) => id === clip.characterId)?.skeleton.joints[limb.tip]
-  const hint = !character.rig?.confirmed
-    ? legacyTip
-      ? `Select ${legacyTip.name} to edit the IK target, or open Rig Setup for pose controls.`
-      : 'Set up the rig to use pose controls.'
-    : ids.length === 0
-      ? 'Map joints in Rig Mapping to use pose controls.'
-      : selected && clip?.pins && Object.hasOwn(clip.pins, selected)
-        ? `${CONTROL_LABELS[selected]} pinned for this clip`
-        : selected && controlKind(selected) === 'rotation'
-          ? 'Drag a rotation ring.'
-          : autoKey
-            ? 'Drag a blue handle to pose.'
-            : 'Drag a handle, then press S to key.'
-
-  return (
-    <div
-      data-animation-tools
-      className="pointer-events-none absolute top-1.5 right-1.5 flex max-w-[calc(100%-12px)] items-center gap-1 rounded-md bg-panel/90 px-1.5 py-0.5 text-xs text-muted"
-    >
-      {ids.length > 0 && (
-        <select
-          aria-label="Pose control"
-          className="shell-field pointer-events-auto max-w-full bg-control px-2"
-          value={selected ?? ''}
-          onChange={(event) => {
-            const control = event.currentTarget.value as ControlId
-            const joint = controlJoint(character.skeleton, character.rig, control)
-            if (joint !== undefined) selectJoints([{ characterId: character.id, joint, control }])
-          }}
-        >
-          <option value="" disabled>
-            Choose control
-          </option>
-          {ids.map((id) => (
-            <option key={id} value={id}>
-              {CONTROL_LABELS[id]}
-            </option>
-          ))}
-        </select>
-      )}
-      <span className="truncate px-1" title={hint}>
-        {hint}
-      </span>
-    </div>
   )
 }

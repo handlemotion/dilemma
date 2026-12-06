@@ -261,3 +261,27 @@ it('leaves joints the drag did not move unkeyed when their rest rotation is not 
   expect(baked.keys.length).toBeGreaterThan(0)
   expect(baked.keys.map(({ joint }) => joint)).not.toContain(12)
 })
+
+it('resets a hips rotation made with E, and labels the step', async () => {
+  const { editor } = await import('./editor.ts')
+  const { useUi } = await import('./ui-store.ts')
+  const { activeClip, beginTransform, resetSelection, resetTarget, selectJoints } =
+    await import('./animation.ts')
+  const { emptyDocument } = await import('@dilemma/core')
+  const target = character()
+  editor.load({ ...emptyDocument(), characters: [target] })
+  const joint = { characterId: target.id, joint: 0, control: 'spine/hips' as const }
+  selectJoints([joint])
+  useUi.getState().setAutoKey(true)
+  const edit = beginTransform(joint)
+  edit.preview({ channel: 'rotations', value: [0, Math.SQRT1_2, 0, Math.SQRT1_2] })
+  edit.finish(true)
+  const hips = () => activeClip()?.tracks.find((track) => track.joint === 0)?.rotations?.values
+  expect(hips()?.[1]).toBeCloseTo(Math.SQRT1_2)
+  expect(resetTarget(editor.getState())?.rotation).toBe(true)
+  resetSelection('rotation')
+  expect(hips()).toEqual([0, 0, 0, 1])
+  expect(editor.getState().history.steps.at(-1)).toBe('Reset hips at frame 0')
+  editor.load(emptyDocument())
+  useUi.setState(useUi.getInitialState())
+})

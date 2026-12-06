@@ -1,22 +1,18 @@
 // Graph editor adapted from real-timeline-editor (curveEditor.ts and curveMath.ts), MIT.
 // Copyright (c) 2026 Illia Komsa. See NOTICE.md and licenses/real-timeline-editor.txt.
-import {
-  curveHandles,
-  curveValue,
-  type AxisCurves,
-  type CurveAxis,
-  type CurveKey,
-  type CurveTangent,
-} from '@dilemma/core'
+import { curveHandles, curveValue, type CurveKey, type CurveTangent } from '@dilemma/core'
+import { hasPoint, type CurvePoint } from './curve-channels.ts'
 
-export interface CurvePoint {
-  axis: CurveAxis
-  frame: number
+export interface GraphCurve {
+  id: string
+  color: string
+  keys: CurveKey[]
 }
 
+type Keys = CurveKey[][]
+
 interface GraphState {
-  curves: AxisCurves
-  axes: readonly CurveAxis[]
+  curves: readonly GraphCurve[]
   selection: readonly CurvePoint[]
   start: number
   end: number
@@ -28,8 +24,9 @@ interface GraphState {
 interface GraphOptions {
   select(points: CurvePoint[]): void
   seek(frame: number): void
-  commit(curves: AxisCurves, label: string): boolean
-  preview(curves: AxisCurves | null): void
+  /** One key list per curve, in the order of `GraphState.curves`. */
+  commit(curves: Keys, label: string): boolean
+  preview(curves: Keys | null): void
   keydown(event: KeyboardEvent): void
 }
 
@@ -43,20 +40,15 @@ type Drag = { pointer: number; origin: Point } & (
   | { kind: 'scrub' }
 )
 
-export const AXIS_COLORS = ['#ee8290', '#65bd8e', '#829ef3'] as const
 const GUTTER = 58
 const RULER = 22
 const PAD = 18
 
-export function mapCurves(
-  curves: AxisCurves,
-  map: (keys: CurveKey[], axis: CurveAxis) => CurveKey[],
-): AxisCurves {
-  return [map(curves[0], 0), map(curves[1], 1), map(curves[2], 2)]
-}
-
-export function hasPoint(points: readonly CurvePoint[], axis: CurveAxis, frame: number): boolean {
-  return points.some((point) => point.axis === axis && point.frame === frame)
+function mapCurves(
+  curves: readonly GraphCurve[],
+  map: (keys: CurveKey[], id: string) => CurveKey[],
+): Keys {
+  return curves.map(({ keys, id }) => map(keys, id))
 }
 
 export function tangentFor(keys: readonly CurveKey[], index: number, mode: CurveTangent['mode']) {
@@ -95,6 +87,9 @@ function moveHandle(
   return keys.with(index, { ...key, tangent })
 }
 
+const curveIds = (curves: readonly GraphCurve[]) => curves.map(({ id }) => id).join()
+const filled = (curves: readonly GraphCurve[]) => curves.some(({ keys }) => keys.length)
+
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
 
 function gridStep(minimum: number) {
@@ -122,7 +117,7 @@ export function mountCurveGraph(host: HTMLElement, options: GraphOptions, initia
   let state = initial
   let selection = initial.selection
   let drag: Drag | null = null
-  let draft: AxisCurves | null = null
+  let draft: Keys | null = null
   let animation = 0
   let needsFit = true
   let left = 0
@@ -150,7 +145,7 @@ export function mountCurveGraph(host: HTMLElement, options: GraphOptions, initia
   const y = (value: number) => RULER + (top - value) * pxPerValue
   const frameAt = (px: number) => left + (px - GUTTER) / pxPerFrame
   const valueAt = (py: number) => top - (py - RULER) / pxPerValue
-  const current = () => draft ?? state.curves
+  const current = (): Keys => draft ?? state.curves.map(({ keys }) => keys)
   const position = (event: MouseEvent): Point => {
     const rect = canvas.getBoundingClientRect()
     return { x: event.clientX - rect.left, y: event.clientY - rect.top }
@@ -173,10 +168,11 @@ export function mountCurveGraph(host: HTMLElement, options: GraphOptions, initia
     let maxFrame = -Infinity
     let min = Infinity
     let max = -Infinity
-    for (const axis of state.axes) {
-      const keys = current()[axis]
+    const shown = current()
+    for (const [curve, { id }] of state.curves.entries()) {
+      const keys = shown[curve]!
       keys.forEach((key, index) => {
-        if (selectedOnly && selection.length && !hasPoint(selection, axis, key.frame)) return
+        if (selectedOnly && selection.length && !hasPoint(selection, id, key.frame)) return
         const hasIn = keys[index - 1]?.interpolation === 'bezier'
         const hasOut = key.interpolation === 'bezier' && index < keys.length - 1
         const h = curveHandles(keys, index)
@@ -218,14 +214,15 @@ export function mountCurveGraph(host: HTMLElement, options: GraphOptions, initia
     ctx.stroke()
   }
 
-  function paintCurve(axis: CurveAxis, width: number) {
-    const keys = current()[axis]
+  function paintCurve(curve: number, width: number) {
+    const keys = current()[curve]!
+    const { id, color } = state.curves[curve]!
     const first = keys[0]
     const last = keys.at(-1)
     if (!first || !last) return
     const start = frameAt(GUTTER)
     const end = frameAt(width)
-    ctx.strokeStyle = AXIS_COLORS[axis]
+    ctx.strokeStyle = color
     ctx.lineWidth = 1.5
     ctx.beginPath()
     ctx.moveTo(GUTTER, y(curveValue(keys, start)!))
@@ -253,14 +250,14 @@ export function mountCurveGraph(host: HTMLElement, options: GraphOptions, initia
     ctx.stroke()
     ctx.lineWidth = 1
     keys.forEach((key, index) => {
-      const selected = hasPoint(selection, axis, key.frame)
+      const selected = hasPoint(selection, id, key.frame)
       const px = x(key.frame)
       const py = y(key.value)
       if (selected) {
         for (const handle of handles(keys, index)) {
           const hx = x(handle.frame)
           const hy = y(handle.value)
-          line(px, py, hx, hy, AXIS_COLORS[axis])
+          line(px, py, hx, hy, color)
           ctx.beginPath()
           ctx.arc(hx, hy, 3.5, 0, 2 * Math.PI)
           ctx.fillStyle = panel
@@ -274,7 +271,7 @@ export function mountCurveGraph(host: HTMLElement, options: GraphOptions, initia
       ctx.lineTo(px, py + 4)
       ctx.lineTo(px - 4, py)
       ctx.closePath()
-      ctx.fillStyle = AXIS_COLORS[axis]
+      ctx.fillStyle = color
       ctx.fill()
       if (selected) {
         ctx.fillStyle = '#0c8ce955'
@@ -345,7 +342,7 @@ export function mountCurveGraph(host: HTMLElement, options: GraphOptions, initia
     ctx.beginPath()
     ctx.rect(GUTTER, RULER, width - GUTTER, height - RULER)
     ctx.clip()
-    for (const axis of state.axes) paintCurve(axis, width)
+    for (const curve of state.curves.keys()) paintCurve(curve, width)
     ctx.restore()
     const playhead = Math.round(x(state.frame)) + 0.5
     line(playhead, 0, playhead, height, accent)
@@ -366,10 +363,11 @@ export function mountCurveGraph(host: HTMLElement, options: GraphOptions, initia
   function hitAt(point: Point): Hit | undefined {
     let nearest: Hit | undefined
     let distance = 7
-    for (const axis of state.axes) {
-      const keys = current()[axis]
+    const shown = current()
+    for (const [curve, { id }] of state.curves.entries()) {
+      const keys = shown[curve]!
       keys.forEach((key, index) => {
-        const picked = hasPoint(selection, axis, key.frame)
+        const picked = hasPoint(selection, id, key.frame)
         const candidates = picked ? [...handles(keys, index), key] : [key]
         for (const candidate of candidates) {
           const d = Math.hypot(point.x - x(candidate.frame), point.y - y(candidate.value))
@@ -377,8 +375,8 @@ export function mountCurveGraph(host: HTMLElement, options: GraphOptions, initia
           distance = d
           nearest =
             'side' in candidate
-              ? { axis, frame: key.frame, side: candidate.side }
-              : { axis, frame: key.frame }
+              ? { curve: id, frame: key.frame, side: candidate.side }
+              : { curve: id, frame: key.frame }
         }
       })
     }
@@ -392,10 +390,10 @@ export function mountCurveGraph(host: HTMLElement, options: GraphOptions, initia
   }
 
   function beginKeys(hit: CurvePoint, additive: boolean, pointer: number, origin: Point): Drag {
-    const picked = hasPoint(selection, hit.axis, hit.frame)
+    const picked = hasPoint(selection, hit.curve, hit.frame)
     const points = additive
       ? picked
-        ? selection.filter((point) => point.axis !== hit.axis || point.frame !== hit.frame)
+        ? selection.filter((point) => point.curve !== hit.curve || point.frame !== hit.frame)
         : [...selection, hit]
       : picked
         ? [...selection]
@@ -403,17 +401,17 @@ export function mountCurveGraph(host: HTMLElement, options: GraphOptions, initia
     select(points)
     let min = -Infinity
     let max = Infinity
-    for (const { axis, frame } of points) {
-      const keys = state.curves[axis]
-      const prev = keys.findLast((key) => key.frame < frame && !hasPoint(points, axis, key.frame))
-      const next = keys.find((key) => key.frame > frame && !hasPoint(points, axis, key.frame))
+    for (const { curve, frame } of points) {
+      const keys = state.curves.find(({ id }) => id === curve)?.keys ?? []
+      const prev = keys.findLast((key) => key.frame < frame && !hasPoint(points, curve, key.frame))
+      const next = keys.find((key) => key.frame > frame && !hasPoint(points, curve, key.frame))
       min = Math.max(min, (prev ? prev.frame + 1 : state.start) - frame)
       max = Math.min(max, (next ? next.frame - 1 : state.end) - frame)
     }
     return { kind: 'keys', pointer, origin, points, min, max, delta: 0 }
   }
 
-  function preview(curves: AxisCurves) {
+  function preview(curves: Keys) {
     draft = curves
     options.preview(curves)
     invalidate()
@@ -435,7 +433,7 @@ export function mountCurveGraph(host: HTMLElement, options: GraphOptions, initia
       if (finished.kind === 'keys') {
         select(
           committed
-            ? finished.points.map(({ axis, frame }) => ({ axis, frame: frame + finished.delta }))
+            ? finished.points.map(({ curve, frame }) => ({ curve, frame: frame + finished.delta }))
             : [...finished.points],
         )
       }
@@ -502,11 +500,11 @@ export function mountCurveGraph(host: HTMLElement, options: GraphOptions, initia
         active.delta = clamp(Math.round(dx / pxPerFrame), active.min, active.max)
         const dv = -dy / pxPerValue
         const delta = active.delta
-        selection = active.points.map(({ axis, frame }) => ({ axis, frame: frame + delta }))
+        selection = active.points.map(({ curve, frame }) => ({ curve, frame: frame + delta }))
         preview(
-          mapCurves(state.curves, (keys, axis) =>
+          mapCurves(state.curves, (keys, id) =>
             keys.map((key) =>
-              hasPoint(active.points, axis, key.frame)
+              hasPoint(active.points, id, key.frame)
                 ? { ...key, frame: key.frame + delta, value: key.value + dv }
                 : key,
             ),
@@ -516,12 +514,10 @@ export function mountCurveGraph(host: HTMLElement, options: GraphOptions, initia
       }
       case 'handle': {
         if (!draft && Math.hypot(dx, dy) < 2) return
-        const { axis, frame, side } = active.hit
+        const { curve, frame, side } = active.hit
         preview(
-          mapCurves(state.curves, (keys, component) =>
-            component === axis
-              ? moveHandle(keys, frame, side, frameAt(point.x), valueAt(point.y))
-              : keys,
+          mapCurves(state.curves, (keys, id) =>
+            id === curve ? moveHandle(keys, frame, side, frameAt(point.x), valueAt(point.y)) : keys,
           ),
         )
         break
@@ -536,8 +532,8 @@ export function mountCurveGraph(host: HTMLElement, options: GraphOptions, initia
       case 'box': {
         active.edge = point
         const points = event.shiftKey ? [...active.previous] : []
-        for (const axis of state.axes) {
-          for (const key of state.curves[axis]) {
+        for (const { id, keys } of state.curves) {
+          for (const key of keys) {
             const px = x(key.frame) - active.origin.x
             const py = y(key.value) - active.origin.y
             if (
@@ -545,9 +541,9 @@ export function mountCurveGraph(host: HTMLElement, options: GraphOptions, initia
               px <= Math.max(0, dx) &&
               py >= Math.min(0, dy) &&
               py <= Math.max(0, dy) &&
-              !hasPoint(points, axis, key.frame)
+              !hasPoint(points, id, key.frame)
             ) {
-              points.push({ axis, frame: key.frame })
+              points.push({ curve: id, frame: key.frame })
             }
           }
         }
@@ -605,12 +601,12 @@ export function mountCurveGraph(host: HTMLElement, options: GraphOptions, initia
     focus: () => canvas.focus({ preventScroll: true }),
     fit,
     update(next: GraphState) {
-      const changed = next.curves !== state.curves || next.axes !== state.axes
+      const changed = next.curves !== state.curves
       if (drag && changed) endDrag(true)
       if (next.selection !== state.selection || changed) selection = next.selection
       const refit =
-        next.axes !== state.axes ||
-        (!state.curves.some((keys) => keys.length) && next.curves.some((keys) => keys.length))
+        curveIds(next.curves) !== curveIds(state.curves) ||
+        (!filled(state.curves) && filled(next.curves))
       state = next
       if (refit) fit()
       invalidate()

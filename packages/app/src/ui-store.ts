@@ -1,8 +1,5 @@
 import {
-  CURVE_AXES,
-  type AxisCurves,
   type Clip,
-  type CurveAxis,
   type KeyProperty,
   type JointRef,
   type PoseKey,
@@ -20,7 +17,7 @@ import type { CharacterAssets } from '@dilemma/io'
 import { create } from 'zustand'
 import type { TimelineRowId } from './components/timeline-tracks.ts'
 import type { FrameSpan } from './components/timeline-view.ts'
-import type { CurvePoint } from './components/curve-graph.ts'
+import type { ChannelEdit, CurveChannel, CurvePoint } from './components/curve-channels.ts'
 import {
   defaultDockLayout,
   dockSide,
@@ -79,15 +76,22 @@ export interface RigSetupDraft {
   error: string | null
 }
 
+/** The curves the graph draws. */
 export interface CurveTarget {
   clipId: string
-  joint: number
-  property: KeyProperty
+  channels: readonly CurveChannel[]
 }
 
-export interface CurveDraft extends CurveTarget {
-  layerId?: string | undefined
-  curves: AxisCurves
+/** Key edits in flight in the graph, shown in the viewport before they commit. */
+export interface CurveDraft {
+  clipId: string
+  edits: readonly ChannelEdit[]
+}
+
+/** Timeline rows picked for the graph. Empty or stale falls back to the selected joint. */
+export interface CurveRows {
+  clipId: string
+  ids: readonly TimelineRowId[]
 }
 
 export interface ViewportSettings extends ViewportDisplay {
@@ -137,8 +141,8 @@ interface UiState {
   setTimelineMode(mode: UiState['timelineMode']): void
   curveProperty: KeyProperty | null
   setCurveProperty(property: UiState['curveProperty']): void
-  curveAxes: readonly CurveAxis[]
-  setCurveAxes(axes: readonly CurveAxis[]): void
+  curveRows: CurveRows | null
+  setCurveRows(rows: CurveRows | null): void
   curveSelection: CurvePoint[]
   setCurveSelection(points: CurvePoint[]): void
   curveTarget: CurveTarget | null
@@ -240,12 +244,8 @@ export const useUi = create<UiState>((set) => ({
     set({ timelineMode, timelineRange: null, selectedContact: null, curveSelection: [] }),
   curveProperty: null,
   setCurveProperty: (curveProperty) => set({ curveProperty, curveSelection: [] }),
-  curveAxes: CURVE_AXES,
-  setCurveAxes: (curveAxes) =>
-    set((state) => ({
-      curveAxes,
-      curveSelection: state.curveSelection.filter(({ axis }) => curveAxes.includes(axis)),
-    })),
+  curveRows: null,
+  setCurveRows: (curveRows) => set({ curveRows }),
   curveSelection: [],
   setCurveSelection: (curveSelection) => set({ curveSelection }),
   curveTarget: null,

@@ -19,6 +19,7 @@ import type {
 import type { CharacterAssets } from '@dilemma/io'
 import { create } from 'zustand'
 import type { TimelineRowId } from './components/timeline-tracks.ts'
+import type { FrameSpan } from './components/timeline-view.ts'
 import type { CurvePoint } from './components/curve-graph.ts'
 import {
   defaultDockLayout,
@@ -145,6 +146,9 @@ interface UiState {
   curveDraft: CurveDraft | null
   setCurveDraft(draft: CurveDraft | null): void
   timelineRange: TimelineRange | null
+  /** The frames the keys timeline shows when zoomed in, or null for the whole scene. */
+  timelineView: FrameSpan | null
+  setTimelineView(view: FrameSpan | null): void
   selectedContact: { clipId: string; id: string } | null
   setSelectedContact(contact: UiState['selectedContact']): void
   activeTimelineRow: TimelineRowRef | null
@@ -249,6 +253,8 @@ export const useUi = create<UiState>((set) => ({
   curveDraft: null,
   setCurveDraft: (curveDraft) => set({ curveDraft }),
   timelineRange: null,
+  timelineView: null,
+  setTimelineView: (timelineView) => set({ timelineView }),
   selectedContact: null,
   setSelectedContact: (selectedContact) => set({ selectedContact }),
   activeTimelineRow: null,

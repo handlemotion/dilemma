@@ -41,6 +41,14 @@ import {
 } from './timeline-tracks.ts'
 import { dragContact, type ContactDragMode } from './timeline-contacts.ts'
 import { formatTimelineTime, parseTimelineTime } from './timeline-timecode.ts'
+import { TimelineZoom } from './timeline-zoom.tsx'
+import {
+  panTimelineView,
+  resolveTimelineView,
+  revealFrame,
+  zoomTimelineView,
+  type FrameSpan,
+} from './timeline-view.ts'
 
 const PAD = 6
 const LAYER_OVERHANG = 5
@@ -182,6 +190,12 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
     workArea ?? doc.workArea,
   )
   const timecode = formatTimelineTime(frame, fps)
+  const storedView = useUi((s) => s.timelineView)
+  const view = resolveTimelineView(doc.sceneTiming, storedView)
+  const { start: viewStart, end: viewEnd } = view
+  /** Pixels per frame across a canvas `width` wide. */
+  const scaleFor = (width: number) =>
+    Math.max(1, width - PAD * 2) / Math.max(1, viewEnd - viewStart)
 
   useLayoutEffect(() => {
     const field = timecodeField.current
@@ -249,6 +263,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
         el,
         start,
         end,
+        view,
         frame,
         drag?.mode === 'span'
           ? rows.map((row) =>
@@ -275,6 +290,8 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
     clip,
     start,
     end,
+    viewStart,
+    viewEnd,
     frame,
     rows,
     selectedRows,
@@ -292,14 +309,65 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
     return () => observer.disconnect()
   }, [showCurves])
 
+  const wheel = useRef<(event: WheelEvent) => void>(() => {})
+  wheel.current = (event) => {
+    const el = canvas.current
+    const list = trackList.current
+    if (!el || event.metaKey) return
+    const lines = event.deltaMode === 1 ? TRACK_HEIGHT : event.deltaMode === 2 ? el.clientHeight : 1
+    const rect = el.getBoundingClientRect()
+    const scale = scaleFor(rect.width)
+    // A pinch arrives as a wheel with Ctrl held. Alt and a wheel zoom too, as in After Effects.
+    if (event.ctrlKey || event.altKey) {
+      event.preventDefault()
+      const delta = (event.deltaY || event.deltaX) * lines
+      const anchor = viewStart + (event.clientX - rect.left - PAD) / scale
+      zoomView(2 ** (-delta / (event.ctrlKey ? 100 : 200)), anchor)
+      return
+    }
+    const sideways = event.shiftKey ? event.deltaX || event.deltaY : event.deltaX
+    if (Math.abs(sideways) > Math.abs(event.shiftKey ? 0 : event.deltaY)) {
+      event.preventDefault()
+      const ui = useUi.getState()
+      ui.setTimelineView(
+        panTimelineView(doc.sceneTiming, ui.timelineView, (sideways * lines) / scale),
+      )
+      return
+    }
+    if (list) list.scrollTop += event.deltaY * lines
+  }
+
+  useEffect(() => {
+    const el = canvas.current
+    if (!el) return
+    const listener = (event: WheelEvent) => wheel.current(event)
+    el.addEventListener('wheel', listener, { passive: false })
+    return () => el.removeEventListener('wheel', listener)
+  }, [showCurves])
+
+  // Page the view along when the playhead leaves it, but not under a drag on the canvas.
+  useEffect(() => {
+    if (gesture.current) return
+    const ui = useUi.getState()
+    const next = revealFrame(doc.sceneTiming, ui.timelineView, frame)
+    if (next !== ui.timelineView) ui.setTimelineView(next)
+  }, [frame, doc.sceneTiming])
+
+  /** Zoom in by `factor` around `anchor`, or around the playhead when it is in view. */
+  function zoomView(factor: number, anchor?: number) {
+    const ui = useUi.getState()
+    const around =
+      anchor ?? (frame >= viewStart && frame <= viewEnd ? frame : (viewStart + viewEnd) / 2)
+    ui.setTimelineView(zoomTimelineView(doc.sceneTiming, ui.timelineView, factor, around))
+  }
+
   function seek(value: number) {
     setPlaying(false)
     editor.setPlayhead({ frame: clamp(value) })
   }
 
   function frameAt(clientX: number, rect: DOMRect) {
-    const fraction = (clientX - rect.left - PAD) / Math.max(1, rect.width - PAD * 2)
-    return clamp(Math.round(start + fraction * (end - start)))
+    return clamp(Math.round(viewStart + (clientX - rect.left - PAD) / scaleFor(rect.width)))
   }
 
   function keyAt(row: TimelineRow, clientX: number, clientY: number, rect: DOMRect) {
@@ -307,11 +375,11 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
     const scrollTop = index === 0 ? 0 : (trackList.current?.scrollTop ?? 0)
     const mid = HEADER + (index + 0.5) * TRACK_HEIGHT - scrollTop
     if (Math.abs(clientY - rect.top - mid) > 8) return undefined
-    const scale = Math.max(1, rect.width - PAD * 2) / Math.max(1, end - start)
+    const scale = scaleFor(rect.width)
     let nearest: number | undefined
     let distance = 6
     for (const key of row.frames) {
-      const offset = Math.abs(clientX - rect.left - PAD - (key - start) * scale)
+      const offset = Math.abs(clientX - rect.left - PAD - (key - viewStart) * scale)
       if (offset <= distance) {
         nearest = key
         distance = offset
@@ -324,8 +392,8 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
     if (!row?.layer || row.frames.length < 2) return
     const first = row.frames[0]!,
       last = row.frames.at(-1)!
-    const scale = Math.max(1, rect.width - PAD * 2) / Math.max(1, end - start)
-    const x = (value: number) => Math.round(PAD + (value - start) * scale)
+    const scale = scaleFor(rect.width)
+    const x = (value: number) => Math.round(PAD + (value - viewStart) * scale)
     if (x(last) - x(first) < MIN_GRIP_SPAN) return
     const offset = clientX - rect.left
     if (Math.abs(offset - x(first)) <= 5) return { side: 'start' as const, from: first }
@@ -341,10 +409,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
 
   function contactHit(row: TimelineRow | undefined, clientX: number, rect: DOMRect) {
     if (!row?.contacts) return undefined
-    const x = (value: number) =>
-      rect.left +
-      PAD +
-      ((value - start) / Math.max(1, end - start)) * Math.max(1, rect.width - PAD * 2)
+    const x = (value: number) => rect.left + PAD + (value - viewStart) * scaleFor(rect.width)
     for (const contact of row.contacts) {
       const left = x(contact.start)
       const right = Math.max(left + 6, x(contact.end))
@@ -378,8 +443,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
       return 'select'
     }
     if (row < RULER) return 'scrub'
-    const width = Math.max(1, rect.width - PAD * 2)
-    const x = (value: number) => PAD + ((value - start) / Math.max(1, end - start)) * width
+    const x = (value: number) => PAD + (value - viewStart) * scaleFor(rect.width)
     const pointer = clientX - rect.left
     const fromStart = Math.abs(pointer - x(workStart))
     const fromEnd = Math.abs(pointer - x(workEnd))
@@ -448,6 +512,16 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
           },
         },
       })
+      return
+    }
+    if (
+      (event.key === '=' || event.key === '+' || event.key === '-') &&
+      !event.metaKey &&
+      !event.ctrlKey &&
+      !event.altKey
+    ) {
+      event.preventDefault()
+      zoomView(event.key === '-' ? 0.5 : 2)
       return
     }
     if (event.key === '[' || event.key === ']') {
@@ -666,7 +740,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
   }
 
   return (
-    <div className="group/timeline grid h-full grid-cols-[max-content_minmax(0,1fr)] overflow-hidden border-t border-line bg-panel">
+    <div className="group/timeline grid h-full grid-cols-[max-content_minmax(0,1fr)] grid-rows-[minmax(0,1fr)_auto] overflow-hidden border-t border-line bg-panel">
       <div className="flex min-h-0 min-w-0 flex-col border-r border-line">
         {controls}
         <div
@@ -870,16 +944,11 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
       <canvas
         ref={canvas}
         tabIndex={0}
+        id="timeline-frames"
         aria-label="Timeline frames"
-        aria-description={`Frame ${frame}.${rangeDescription}${contactDescription} Drag a layer edge grip to move its outer key. Drag across rows and frames to select keys. Backspace or Delete removes selected keys. Use arrows to seek, Shift and arrows to select, comma and period to jump between keys, B to set the work area start, or N to set its end.`}
+        aria-description={`Frame ${frame}.${rangeDescription}${contactDescription} Drag a layer edge grip to move its outer key. Drag across rows and frames to select keys. Pinch, or scroll with Alt held, to zoom; scroll sideways or with Shift held to pan; press equals or minus to zoom in or out. Backspace or Delete removes selected keys. Use arrows to seek, Shift and arrows to select, comma and period to jump between keys, B to set the work area start, or N to set its end.`}
         className="block h-full min-h-0 w-full touch-none cursor-crosshair bg-timeline outline-none"
         onKeyDown={(e) => handleTimelineKey(e, keyboardRow.id)}
-        onWheel={(e) => {
-          const list = trackList.current
-          if (!list || e.ctrlKey || e.metaKey) return
-          const scale = e.deltaMode === 1 ? TRACK_HEIGHT : e.deltaMode === 2 ? list.clientHeight : 1
-          list.scrollTop += e.deltaY * scale
-        }}
         onPointerDown={(e) => {
           if (e.button !== 0 || !e.isPrimary) return
           e.preventDefault()
@@ -1087,6 +1156,14 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
           )
         }}
       />
+      <TimelineZoom
+        scene={doc.sceneTiming}
+        frame={frame}
+        view={view}
+        stored={storedView}
+        zoom={zoomView}
+        canvasId="timeline-frames"
+      />
     </div>
   )
 }
@@ -1101,6 +1178,7 @@ function draw(
   el: HTMLCanvasElement,
   start: number,
   end: number,
+  view: FrameSpan,
   frame: number,
   rows: readonly TimelineRow[],
   selectedRows: ReadonlySet<TimelineRowId>,
@@ -1126,8 +1204,8 @@ function draw(
   ctx.clearRect(0, 0, width, height)
 
   const usableWidth = Math.max(1, width - PAD * 2)
-  const pxPerFrame = usableWidth / Math.max(1, end - start)
-  const x = (f: number) => Math.round(PAD + (f - start) * pxPerFrame)
+  const pxPerFrame = usableWidth / Math.max(1, view.end - view.start)
+  const x = (f: number) => Math.round(PAD + (f - view.start) * pxPerFrame)
   const minStep = 44 / pxPerFrame
   const scale = 10 ** Math.max(0, Math.floor(Math.log10(minStep)))
   const step = ([1, 2, 5, 10].find((n) => n * scale >= minStep) ?? 10) * scale
@@ -1145,7 +1223,9 @@ function draw(
   ctx.font = '10px ui-monospace, SF Mono, Menlo, monospace'
   ctx.textAlign = 'center'
   ctx.textBaseline = 'top'
-  for (let f = start; f <= end; f += Number.isInteger(minor) ? minor : step) {
+  const firstTick = start + Math.max(0, Math.floor((view.start - start) / minor) * minor)
+  const lastTick = Math.min(end, Math.ceil(view.end))
+  for (let f = firstTick; f <= lastTick; f += minor) {
     const major = (f - start) % step === 0
     const tick = x(f)
     ctx.fillStyle = palette.getPropertyValue(major ? '--color-faint' : '--color-control-divider')
@@ -1154,12 +1234,13 @@ function draw(
       ctx.fillStyle = palette.getPropertyValue('--color-line')
       ctx.fillRect(tick, HEADER, 1, height - HEADER)
       ctx.fillStyle = palette.getPropertyValue('--color-muted')
-      ctx.textAlign = f === start ? 'left' : f === end ? 'right' : 'center'
+      ctx.textAlign =
+        f === start || tick < 16 ? 'left' : f === end || width - tick < 16 ? 'right' : 'center'
       if (f === start || f === end || x(end) - tick >= 34) ctx.fillText(String(f), tick, 6)
     }
   }
 
-  if (end > start && (end - start) % step !== 0) {
+  if (end > start && (end - start) % step !== 0 && end <= view.end) {
     ctx.fillStyle = palette.getPropertyValue('--color-faint')
     ctx.fillRect(x(end), RULER - 6, 1, 5)
     ctx.fillStyle = palette.getPropertyValue('--color-muted')
@@ -1173,8 +1254,9 @@ function draw(
   const stripHeight = 9
   const workX = x(workStart)
   const workRight = x(workEnd)
+  const sceneLeft = Math.max(0, x(start))
   ctx.fillStyle = palette.getPropertyValue('--color-control')
-  ctx.fillRect(PAD, stripTop, usableWidth, stripHeight)
+  ctx.fillRect(sceneLeft, stripTop, Math.min(width, x(end)) - sceneLeft, stripHeight)
   ctx.fillStyle = palette.getPropertyValue('--color-control-divider')
   ctx.fillRect(workX, stripTop, Math.max(1, workRight - workX), stripHeight)
   ctx.fillStyle = palette.getPropertyValue('--color-faint')
@@ -1339,6 +1421,7 @@ function draw(
   }
 
   const px = x(frame)
+  if (px < -8 || px > width + 8) return
   const frameLabel = String(frame)
   const badgeWidth = Math.ceil(ctx.measureText(frameLabel).width) + 8
   const badgeLeft = Math.max(0, Math.min(px - badgeWidth / 2, width - badgeWidth))

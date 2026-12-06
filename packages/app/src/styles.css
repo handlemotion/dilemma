@@ -130,6 +130,30 @@ body {
     @apply size-[18px];
   }
 
+  .tool-tip-anchor {
+    @apply inline-flex shrink-0;
+  }
+
+  .tool-tip-anchor > :disabled {
+    pointer-events: none;
+  }
+
+  .tool-tip {
+    @apply flex max-w-64 flex-col gap-0.5 rounded-md border border-line bg-raised px-2 py-1 text-xs text-ink shadow-lg shadow-black/30 select-none;
+  }
+
+  .tool-tip-label {
+    @apply flex items-center gap-2 font-medium;
+  }
+
+  .tool-tip-key {
+    @apply ms-auto font-sans text-[11px] text-faint;
+  }
+
+  .tool-tip-hint {
+    @apply text-[11px] text-muted;
+  }
+
   .shell-icon {
     @apply inline-flex size-[26px] shrink-0 items-center justify-center rounded-md p-1 text-muted enabled:hover:bg-control enabled:hover:text-ink disabled:text-faint;
   }

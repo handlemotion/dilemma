@@ -1,15 +1,9 @@
-import {
-  addEffectorContact,
-  keySelection,
-  pinSelection,
-  resetSelection,
-  resetTarget,
-  type ResetKind,
-} from '../animation.ts'
+import type { MenuAction } from '../../electron/ipc.ts'
+import { keySelection, resetSelection, resetTarget, type ResetKind } from '../animation.ts'
 import { useEditorState } from '../editor.ts'
-import { ActionIcon, type ActionIconName } from '../icons/action.tsx'
 import { motionTrailTarget } from '../motion-trail.ts'
 import { useUi } from '../ui-store.ts'
+import { ToolButton } from './tool-button.tsx'
 
 const resetActions = [
   { kind: 'position', label: 'Reset Position', icon: 'resetPosition' },
@@ -18,9 +12,9 @@ const resetActions = [
 ] as const
 
 const poseActions = [
-  { label: 'Mirror', icon: 'mirrorPose' },
   { label: 'Copy Pose', icon: 'copyPose' },
   { label: 'Paste Pose', icon: 'pastePose' },
+  { label: 'Mirror', icon: 'mirrorPose' },
   { label: 'Match World Transform', icon: 'matchWorld' },
 ] as const
 
@@ -29,103 +23,93 @@ const timingActions = [
   { label: 'Hold Pose', icon: 'holdPose' },
 ] as const
 
-export function AnimationTools() {
+const COMING_SOON = 'Coming soon'
+
+function useBusy() {
+  return useUi((s) => Boolean(s.rigSetup || s.transformDraft))
+}
+
+export function KeyTools({ run }: { run(action: MenuAction): void }) {
+  const { doc, selection } = useEditorState()
+  const busy = useBusy()
+  return (
+    <div role="group" aria-label="Keys">
+      <ToolButton
+        label="Add Animation Layer"
+        hint={doc.characters.length ? undefined : 'Import a character first'}
+        icon="newClip"
+        disabled={!doc.characters.length}
+        onClick={() => run('newLayer')}
+      />
+      <ToolButton
+        label="Set Key"
+        shortcut="S"
+        hint={selection.joints.length ? undefined : 'Select a joint or control'}
+        icon="setKey"
+        disabled={busy || !selection.joints.length}
+        onClick={keySelection}
+      />
+      {timingActions.map(({ label, icon }) => (
+        <ToolButton key={icon} label={label} hint={COMING_SOON} icon={icon} disabled />
+      ))}
+    </div>
+  )
+}
+
+export function PoseTools() {
+  return (
+    <div role="group" aria-label="Pose editing">
+      {poseActions.map(({ label, icon }) => (
+        <ToolButton key={icon} label={label} hint={COMING_SOON} icon={icon} disabled />
+      ))}
+    </div>
+  )
+}
+
+export function ResetTools() {
   const state = useEditorState()
-  const busy = useUi((s) => Boolean(s.rigSetup || s.transformDraft))
-  const showTrails = useUi((s) => s.showMotionTrails)
-  const rigSetup = useUi((s) => Boolean(s.rigSetup))
+  const busy = useBusy()
   const reset = busy ? undefined : resetTarget(state)
   const canReset: Record<ResetKind, boolean> = {
     position: !!reset?.position,
     rotation: !!reset?.rotation,
     all: !!reset,
   }
-  const canTrail = Boolean(motionTrailTarget(state))
-  const canAddContact = !busy && Boolean(pinSelection(state))
-
   return (
-    <>
-      <div role="group" aria-label="Reset">
-        {resetActions.map(({ kind, label, icon }) => (
-          <button
-            key={kind}
-            type="button"
-            className="shell-icon shell-rail-icon"
-            aria-label={label}
-            title={
-              canReset[kind]
-                ? `${label} to rig defaults`
-                : `${label} is unavailable for this selection`
-            }
-            disabled={!canReset[kind]}
-            onClick={() => resetSelection(kind)}
-          >
-            <ActionIcon name={icon} />
-          </button>
-        ))}
-      </div>
-      <div role="group" aria-label="Pose editing">
-        <button
-          type="button"
-          className="shell-icon shell-rail-icon"
-          aria-label="Add Contact"
-          title={canAddContact ? 'Add Contact' : 'Add Contact · Select a hand or foot'}
-          disabled={!canAddContact}
-          onClick={addEffectorContact}
-        >
-          <ActionIcon name="addContact" />
-        </button>
-        {poseActions.map(({ label, icon }) => (
-          <PlannedAction key={icon} label={label} icon={icon} />
-        ))}
-      </div>
-      <div role="group" aria-label="Timing">
-        <button
-          type="button"
-          className="shell-icon shell-rail-icon"
-          aria-label="Set Key"
-          aria-keyshortcuts="S"
-          title="Set Key (S)"
-          disabled={busy || !state.selection.joints.length}
-          onClick={keySelection}
-        >
-          <ActionIcon name="setKey" />
-        </button>
-        {timingActions.map(({ label, icon }) => (
-          <PlannedAction key={icon} label={label} icon={icon} />
-        ))}
-      </div>
-      <div role="group" aria-label="Motion display">
-        <button
-          type="button"
-          className="shell-icon shell-rail-icon shell-toggle"
-          aria-label="Motion Trails"
-          aria-pressed={showTrails && !rigSetup}
-          title={
-            canTrail || showTrails
-              ? 'Motion Trails · Show the selected joint’s path over the Preview range'
-              : 'Motion Trails · Select one joint or pose control in an active clip'
-          }
-          disabled={rigSetup || (!canTrail && !showTrails)}
-          onClick={() => useUi.getState().setShowMotionTrails(!showTrails)}
-        >
-          <ActionIcon name="motionTrails" />
-        </button>
-      </div>
-    </>
+    <div role="group" aria-label="Reset">
+      {resetActions.map(({ kind, label, icon }) => (
+        <ToolButton
+          key={kind}
+          label={label}
+          hint={canReset[kind] ? 'Back to rig defaults' : 'Unavailable for this selection'}
+          icon={icon}
+          disabled={!canReset[kind]}
+          onClick={() => resetSelection(kind)}
+        />
+      ))}
+    </div>
   )
 }
 
-function PlannedAction({ label, icon }: { label: string; icon: ActionIconName }) {
+export function MotionDisplayTools() {
+  const state = useEditorState()
+  const showTrails = useUi((s) => s.showMotionTrails)
+  const rigSetup = useUi((s) => Boolean(s.rigSetup))
+  const canTrail = Boolean(motionTrailTarget(state))
   return (
-    <button
-      type="button"
-      className="shell-icon shell-rail-icon"
-      aria-label={label}
-      disabled
-      title={`${label} · Coming soon`}
-    >
-      <ActionIcon name={icon} />
-    </button>
+    <div role="group" aria-label="Motion display">
+      <ToolButton
+        label="Motion Trails"
+        hint={
+          canTrail || showTrails
+            ? 'Show the selected joint’s path over the Preview range'
+            : 'Select one joint or pose control in an active clip'
+        }
+        icon="motionTrails"
+        pressed={showTrails && !rigSetup}
+        disabled={rigSetup || (!canTrail && !showTrails)}
+        onClick={() => useUi.getState().setShowMotionTrails(!showTrails)}
+      />
+    </div>
   )
 }

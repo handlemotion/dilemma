@@ -1,15 +1,9 @@
 import type { MenuAction } from '../../electron/ipc.ts'
-import { keySelection, resetSelection, resetTarget, type ResetKind } from '../animation.ts'
+import { keySelection, resetSelection, resetTarget } from '../animation.ts'
 import { useEditorState } from '../editor.ts'
 import { motionTrailTarget } from '../motion-trail.ts'
 import { useUi } from '../ui-store.ts'
 import { ToolButton } from './tool-button.tsx'
-
-const resetActions = [
-  { kind: 'position', label: 'Reset Position', icon: 'resetPosition' },
-  { kind: 'rotation', label: 'Reset Rotation', icon: 'resetRotation' },
-  { kind: 'all', label: 'Reset Selected', icon: 'resetSelected' },
-] as const
 
 const poseActions = [
   { label: 'Copy Pose', icon: 'copyPose' },
@@ -69,24 +63,16 @@ export function PoseTools() {
 export function ResetTools() {
   const state = useEditorState()
   const busy = useBusy()
-  const reset = busy ? undefined : resetTarget(state)
-  const canReset: Record<ResetKind, boolean> = {
-    position: !!reset?.position,
-    rotation: !!reset?.rotation,
-    all: !!reset,
-  }
+  const canReset = !busy && !!resetTarget(state)
   return (
     <div role="group" aria-label="Reset">
-      {resetActions.map(({ kind, label, icon }) => (
-        <ToolButton
-          key={kind}
-          label={label}
-          hint={canReset[kind] ? 'Back to rig defaults' : 'Unavailable for this selection'}
-          icon={icon}
-          disabled={!canReset[kind]}
-          onClick={() => resetSelection(kind)}
-        />
-      ))}
+      <ToolButton
+        label="Reset Transforms"
+        hint={canReset ? 'Clears position, rotation and scale' : 'Select a joint or control'}
+        icon="resetTransforms"
+        disabled={!canReset}
+        onClick={resetSelection}
+      />
     </div>
   )
 }

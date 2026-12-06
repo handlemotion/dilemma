@@ -65,22 +65,10 @@ const glyphs = {
     </>
   ),
   fitCurves: <path d="M3 7V3h4m6 0h4v4m0 6v4h-4m-6 0H3v-4m3.5-.5c3.5 0 3.5-5 7-5" />,
-  resetPosition: (
+  resetTransforms: (
     <>
-      <path d="M3.75 6V3.75H6m8 0h2.25V6m0 8v2.25H14m-8 0H3.75V14" />
-      <path d="m13.5 6.5-6 6m0-3.5v3.5H11" />
-    </>
-  ),
-  resetRotation: (
-    <>
-      <path d="M15.25 7a6 6 0 1 0 .75 5m0-8.5V7h-3.5" />
-      <path d="M10 7.5V11l2 1.5" />
-    </>
-  ),
-  resetSelected: (
-    <>
-      <path d="M6.25 3.75h-2.5v12.5h2.5m7.5-12.5h2.5v12.5h-2.5" />
-      <path d="M12.75 12.5v-1.25a2 2 0 0 0-2-2h-3.5m2-2-2 2 2 2" />
+      <path d="M8.6 16.25 3.7 11.35a1.25 1.25 0 0 1 0-1.77l6.6-6.6a1.25 1.25 0 0 1 1.77 0l4.9 4.9a1.25 1.25 0 0 1 0 1.77l-6.6 6.6Z" />
+      <path d="m7 6.3 6.7 6.7M10.4 16.25h6" />
     </>
   ),
   mirrorPose: (

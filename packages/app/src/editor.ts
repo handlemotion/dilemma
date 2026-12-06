@@ -8,6 +8,8 @@ export const editor = new Editor()
 let previous = editor.getState()
 editor.subscribe((state) => {
   const ui = useUi.getState()
+  if (ui.historyPreview !== null && state.history !== previous.history)
+    useUi.setState({ historyPreview: null })
   if (ui.rigSetup && !state.doc.characters.some(({ id }) => id === ui.rigSetup?.characterId)) {
     useUi.setState({ rigSetup: null })
   }

@@ -247,10 +247,10 @@ export class Viewport {
     this.motionTrail.setData(data)
   }
 
-  setState(state: EditorState): void {
+  setState(state: EditorState, autoFrame = true): void {
     const previous = this.state
     this.state = state
-    if (!previous || previous.doc !== state.doc) this.sync(state)
+    if (!previous || previous.doc !== state.doc) this.sync(state, autoFrame)
     const clip = state.doc.clips.find(({ id }) => id === state.playhead.clipId) ?? null
     if (clip !== this.propClip) {
       this.propClip = clip
@@ -436,7 +436,7 @@ export class Viewport {
     this.rig.frame(sphere)
   }
 
-  private sync(state: EditorState): void {
+  private sync(state: EditorState, autoFrame = true): void {
     for (const [id, entry] of this.entries) {
       const next = state.doc.characters.find((c) => c.id === id)
       if (
@@ -477,6 +477,7 @@ export class Viewport {
       added.push(entry)
     }
     this.paintSelection(state)
+    if (!autoFrame) return
     if (
       this.setupPreview &&
       added.some(({ character }) => character.id === this.setupPreview?.characterId)

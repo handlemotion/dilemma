@@ -94,8 +94,7 @@ export function newClip(): void {
   if (!characterId) return
   const clip = blankClip(characterId)
   useUi.getState().setPlaying(false)
-  editor.run(addClip(clip))
-  editor.setPlayhead({ clipId: clip.id, frame: clip.start })
+  editor.run(addClip(clip), { clipId: clip.id, frame: clip.start })
 }
 
 function keyFrame(joint: JointRef): number {
@@ -131,8 +130,8 @@ function runKey(
           : setControlKey(target, frame, changes.key)
         : setLimbTargetKey(target, changes.joint, frame, changes.key.value)
       : setTransformKeys(target, frame, changes, controlKeys, label),
+    typeof target === 'string' ? undefined : { clipId: target.id, frame },
   )
-  if (typeof target !== 'string') editor.setPlayhead({ clipId: target.id, frame })
   if (remaining.length) ui.setUnkeyedTransforms(remaining)
 }
 
@@ -354,8 +353,10 @@ export function toggleEffectorPin(): void {
     ({ joint, key }) =>
       joint.characterId !== character.id || key.channel !== 'control' || key.control !== control,
   )
-  editor.run(setEffectorPin(target, control, pin))
-  if (typeof target !== 'string') editor.setPlayhead({ clipId: target.id, frame })
+  editor.run(
+    setEffectorPin(target, control, pin),
+    typeof target === 'string' ? undefined : { clipId: target.id, frame },
+  )
   if (remaining.length) ui.setUnkeyedTransforms(remaining)
 }
 
@@ -413,8 +414,7 @@ export function addEffectorContact(): void {
   }
   try {
     ui.setPlaying(false)
-    editor.run(setContact(clip?.id ?? target, id, contact))
-    editor.setPlayhead({ clipId: target.id, frame: start })
+    editor.run(setContact(clip?.id ?? target, id, contact), { clipId: target.id, frame: start })
     ui.setTimelineRange(null)
     ui.setExpandedTimelineCharacter(character.id)
     ui.setActiveTimelineRow({ clipId: target.id, rowId: `contact:${control}` })

@@ -46,6 +46,7 @@ function toKey(channel: TransformChannel, values: Vec3): TransformKey {
 export function Inspector() {
   const { doc, selection, playhead } = useEditorState()
   const clip = doc.clips.find((item) => item.id === playhead.clipId)
+  if (!selection.joints.length) return <SceneInspector timing={doc.sceneTiming} clip={clip} />
   const characterId = selection.joints[0]?.characterId ?? clip?.characterId
   const character = doc.characters.find((item) => item.id === characterId) ?? doc.characters[0]
   // A fitted rig shows its controls unless a plain joint is selected.
@@ -81,7 +82,7 @@ function JointInspectorPanel() {
     if (compiled) sampleClip(compiled, playhead.frame, values)
     return values
   }, [compiled, playhead.frame, skeleton])
-  if (!selected.length) return <SceneInspector timing={doc.sceneTiming} />
+  if (!selected.length) return <SceneInspector timing={doc.sceneTiming} clip={active} />
 
   const showCharacter = selected.some(({ ref }) => ref.characterId !== selected[0]?.ref.characterId)
   return (

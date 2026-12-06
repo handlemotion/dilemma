@@ -465,6 +465,26 @@ body {
   flex-shrink: 0;
 }
 
+/* Toasts stacked behind the front one go dark and blank, so the edge of each reads clearly. */
+.viewport-notice,
+.viewport-notice-icon {
+  transition:
+    background-color 200ms ease-out,
+    color 200ms ease-out,
+    opacity 200ms ease-out;
+}
+
+.viewport-toaster [data-sonner-toast][data-expanded='false'][data-front='false'] .viewport-notice {
+  background: color-mix(in oklab, var(--color-notice), black 45%);
+  color: transparent;
+}
+
+.viewport-toaster
+  [data-sonner-toast][data-expanded='false'][data-front='false']
+  .viewport-notice-icon {
+  opacity: 0;
+}
+
 .rig-guide {
   --rig-guide-edge: right;
   position: absolute;

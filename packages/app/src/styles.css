@@ -547,8 +547,7 @@ body {
   padding: 4px 10px 4px 8px;
   border-radius: 7px;
   background: var(--color-notice);
-  /* Dark ink on the yellow: white on it reads at 2.2:1. */
-  color: #1f1600;
+  color: white;
   box-shadow:
     var(--drop-raised),
     0 4px 8px -4px rgb(0 0 0 / 50%);

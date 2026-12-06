@@ -483,8 +483,16 @@ body {
   }
 
   .shell-menu-item[data-highlighted],
-  button.shell-menu-item:enabled:hover {
+  button.shell-menu-item:enabled:hover,
+  button.shell-menu-item:focus-visible {
     background-color: rgb(255 255 255 / 6%);
+  }
+
+  /* Plain buttons used as items, such as the outliner's context menu, get no
+     data-highlighted from Base UI, so they keep the focus ring. */
+  button.shell-menu-item:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
   }
 
   .shell-menu-item:is([data-checked], [data-tinted]) {

@@ -291,12 +291,20 @@ export class MotionPaths {
   }
 
   /** The nearest key or handle within reach of the pointer, handles first on a tie. */
-  pick(x: number, y: number, width: number, height: number, camera: Camera): MotionPathHit | null {
+  pick(
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    camera: Camera,
+    accept: (joint: JointRef) => boolean = () => true,
+  ): MotionPathHit | null {
     if (!this.group.visible) return null
     let best: MotionPathHit | null = null
     const p = new Vector3()
     for (const marker of this.markerList) {
       if (!this.paths.find(({ joint }) => sameJoint(joint, marker.joint))?.editable) continue
+      if (!accept(marker.joint)) continue
       p.copy(marker.point).project(camera)
       if (p.z < -1 || p.z > 1) continue
       const distance = Math.hypot(((p.x + 1) * width) / 2 - x, ((1 - p.y) * height) / 2 - y)

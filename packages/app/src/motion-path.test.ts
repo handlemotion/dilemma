@@ -1,6 +1,7 @@
 import type { AxisCurves, Vec3 } from '@dilemma/core'
 import { expect, test } from 'vitest'
-import { editPathCurves, handleOffset, type PathEditStart } from './motion-path.ts'
+import { curveValue } from '@dilemma/core'
+import { editPathCurves, handleOffset, splitCurve, type PathEditStart } from './motion-path.ts'
 
 const linear = (keys: [number, number][]) =>
   keys.map(([frame, value]) => ({ frame, value, interpolation: 'linear' as const }))
@@ -32,6 +33,11 @@ function start(part: PathEditStart['part']): PathEditStart {
     part,
     curves,
     value: [3, 0, 0],
+    inherited: new Map([
+      [0, [0, 0, 0]],
+      [30, [3, 0, 0]],
+      [60, [3, 3, 0]],
+    ]),
     prev: 0,
     next: 60,
     handle: part === 'key' ? [0, 0, 0] : handleOffset(curves, rest, 30, neighbor),
@@ -74,7 +80,9 @@ test('Alt breaks the handles, so the other side keeps its shape', () => {
   const next = editPathCurves(start('in'), [0, -1, 0], true)
   close(handleOffset(next, rest, 30, 0), [-1, -1, 0])
   close(handleOffset(next, rest, 30, 60), [0, 1, 0])
-  expect(next[0].find((key) => key.frame === 30)?.tangent?.mode).toBe('free')
+  expect(next[1].find((key) => key.frame === 30)?.tangent?.mode).toBe('free')
+  // X, which the drag doesn't move, keeps its keys.
+  expect(next[0]).toBe(curves[0])
 })
 
 test('a handle follows the parent space it is dragged in', () => {
@@ -85,4 +93,39 @@ test('a handle follows the parent space it is dragged in', () => {
   }
   const next = editPathCurves(turned, [1, 0, 0], false)
   close(handleOffset(next, rest, 30, 60), [0, 1, 1])
+})
+
+test('an axis the drag does not move keeps its keys', () => {
+  const next = editPathCurves(start('key'), [0, 0.5, 0], false)
+  expect(next[0]).toBe(curves[0])
+  expect(next[2]).toEqual([])
+})
+
+test('an unkeyed axis starts from what it inherits from the layers below', () => {
+  const below: PathEditStart = {
+    ...start('key'),
+    value: [3, 0, 2.5],
+    inherited: new Map<number, [number, number, number]>([
+      [0, [0, 0, 2]],
+      [30, [3, 0, 2.5]],
+      [60, [3, 3, 2]],
+    ]),
+  }
+  const next = editPathCurves(below, [0, 0, 1], false)
+  expect(next[2].map(({ frame, value }) => [frame, value])).toEqual([
+    [0, 2],
+    [30, 3.5],
+    [60, 2],
+  ])
+})
+
+test('a key added to a Bézier segment leaves its shape alone', () => {
+  const keys = [
+    { frame: 0, value: 0, interpolation: 'bezier' as const },
+    { frame: 60, value: 6, interpolation: 'bezier' as const },
+  ]
+  const split = splitCurve(keys, 30)
+  expect(split.map(({ frame }) => frame)).toEqual([0, 30, 60])
+  for (const frame of [5, 20, 29, 31, 45, 59])
+    expect(curveValue(split, frame)).toBeCloseTo(curveValue(keys, frame)!, 6)
 })

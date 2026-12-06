@@ -18,7 +18,14 @@ import {
   type KeyChannel,
   type Vec3,
 } from '@dilemma/core'
-import { compileClip, compileSkeleton, createPose, solvePose, WORLD_STRIDE } from '@dilemma/solve'
+import {
+  compileClip,
+  compileSkeleton,
+  createPose,
+  LOCAL_STRIDE,
+  solvePose,
+  WORLD_STRIDE,
+} from '@dilemma/solve'
 import type { MotionPathData, MotionPathKey, MotionPathPart, MotionPathTarget } from '@dilemma/view'
 import type { ChannelEdit } from './components/curve-channels.ts'
 import { activeShot, viewTiming } from './sequence.ts'
@@ -261,6 +268,11 @@ export interface PathEditStart {
   curves: AxisCurves
   /** The joint's local translation at the key. */
   value: Vec3
+  /**
+   * The joint's evaluated local translation at each keyed frame, lower layers included, so an
+   * axis the pass leaves unkeyed starts from what it already inherits.
+   */
+  inherited: ReadonlyMap<number, Vec3>
   prev: number | undefined
   next: number | undefined
   /** The handle's local offset from its key, when a handle is dragged. */
@@ -288,8 +300,16 @@ export function beginPathEdit(state: EditorState, target: MotionPathTarget): Pat
   const prev = frames[index - 1]
   const next = frames[index + 1]
   const skeleton = compileSkeleton(character.skeleton, character.rig)
+  const compiled = compileClip(clip, skeleton.count)
   const pose = createPose(skeleton)
-  solvePose(skeleton, compileClip(clip, skeleton.count), target.frame, pose)
+  const inherited = new Map<number, Vec3>()
+  const local = joint.joint * LOCAL_STRIDE
+  for (const frame of frames) {
+    solvePose(skeleton, compiled, frame, pose)
+    inherited.set(frame, [pose.local[local]!, pose.local[local + 1]!, pose.local[local + 2]!])
+  }
+  solvePose(skeleton, compiled, target.frame, pose)
+  const evaluated = inherited.get(target.frame)!
   const neighbor = target.part === 'in' ? prev : target.part === 'out' ? next : undefined
   return {
     clipId: clip.id,
@@ -298,7 +318,8 @@ export function beginPathEdit(state: EditorState, target: MotionPathTarget): Pat
     frame: target.frame,
     part: target.part,
     curves,
-    value: CURVE_AXES.map((axis) => axisValue(curves[axis], target.frame, rest[axis])) as Vec3,
+    value: CURVE_AXES.map((axis) => axisValue(curves[axis], target.frame, evaluated[axis])) as Vec3,
+    inherited,
     prev,
     next,
     handle: neighbor === undefined ? [0, 0, 0] : handleOffset(curves, rest, target.frame, neighbor),
@@ -311,46 +332,119 @@ function insertKey(keys: readonly CurveKey[], key: CurveKey): CurveKey[] {
   return index < 0 ? [...keys, key] : keys.toSpliced(index, 0, key)
 }
 
+function cubicPoint(a: number, b: number, c: number, d: number, t: number): number {
+  const u = 1 - t
+  return u * u * u * a + 3 * u * u * t * b + 3 * u * t * t * c + t * t * t * d
+}
+
 /**
- * Give every axis a key at the frame, so a key or handle moves in all three. An axis with no
- * keys at all gets one at every keyed frame, holding its value, so a key moves on its own.
+ * Add a key at `frame` without changing the curve: a Bézier segment is split where it passes
+ * the frame (de Casteljau), so both halves trace the same shape as before.
  */
-function keyEveryAxis(curves: AxisCurves, frame: number, value: Vec3): AxisCurves {
-  const frames = unionFrames(curves)
+export function splitCurve(keys: readonly CurveKey[], frame: number): CurveKey[] {
+  if (keys.some((key) => key.frame === frame)) return [...keys]
+  const after = keys.findIndex((key) => key.frame > frame)
+  const value = curveValue(keys, frame)!
+  const a = keys[after - 1]
+  const b = keys[after]
+  if (!a || !b || a.interpolation !== 'bezier') {
+    const interpolation = a?.interpolation ?? b?.interpolation ?? 'linear'
+    return insertKey(keys, { frame, value, interpolation })
+  }
+  const left = curveHandles(keys, after - 1)
+  const right = curveHandles(keys, after)
+  const span = b.frame - a.frame
+  const x = [
+    a.frame,
+    a.frame + Math.min(span, Math.max(0, left.outDx)),
+    b.frame + Math.max(-span, Math.min(0, right.inDx)),
+    b.frame,
+  ] as const
+  const y = [a.value, a.value + left.outDy, b.value + right.inDy, b.value] as const
+  let lo = 0
+  let hi = 1
+  for (let i = 0; i < 48; i++) {
+    const mid = (lo + hi) / 2
+    if (cubicPoint(...x, mid) < frame) lo = mid
+    else hi = mid
+  }
+  const t = (lo + hi) / 2
+  const lerp = (p: number, q: number) => p + (q - p) * t
+  const split = (p: readonly [number, number, number, number]) => {
+    const p01 = lerp(p[0], p[1])
+    const p12 = lerp(p[1], p[2])
+    const p23 = lerp(p[2], p[3])
+    const p012 = lerp(p01, p12)
+    const p123 = lerp(p12, p23)
+    return { p01, p012, mid: lerp(p012, p123), p123, p23 }
+  }
+  const sx = split(x)
+  const sy = split(y)
+  const tangent = (key: CurveKey, handles: typeof left) => ({
+    mode: key.tangent?.mode ?? ('aligned' as const),
+    inDx: handles.inDx,
+    inDy: handles.inDy,
+    outDx: handles.outDx,
+    outDy: handles.outDy,
+  })
+  const before: CurveKey = {
+    ...a,
+    tangent: { ...tangent(a, left), outDx: sx.p01 - x[0], outDy: sy.p01 - y[0] },
+  }
+  const inserted: CurveKey = {
+    frame,
+    value: sy.mid,
+    interpolation: 'bezier',
+    tangent: {
+      mode: 'aligned',
+      inDx: sx.p012 - frame,
+      inDy: sy.p012 - sy.mid,
+      outDx: sx.p123 - frame,
+      outDy: sy.p123 - sy.mid,
+    },
+  }
+  const next: CurveKey = {
+    ...b,
+    tangent: { ...tangent(b, right), inDx: sx.p23 - x[3], inDy: sy.p23 - y[3] },
+  }
+  return [...keys.slice(0, after - 1), before, inserted, next, ...keys.slice(after + 1)]
+}
+
+/**
+ * Give one axis a key at the frame, keeping its shape. An axis the pass leaves unkeyed gets a
+ * key at every keyed frame, holding what it inherits there, so a key moves on its own.
+ */
+function keyAxis(
+  curves: AxisCurves,
+  axis: (typeof CURVE_AXES)[number],
+  frame: number,
+  inherited: ReadonlyMap<number, Vec3>,
+): CurveKey[] {
+  const keys = curves[axis]
+  if (keys.length) return splitCurve(keys, frame)
   const interpolation = (at: number) =>
-    curves.flatMap((keys) => keys.filter((key) => key.frame === at))[0]?.interpolation ?? 'linear'
-  return CURVE_AXES.map((axis) => {
-    let keys = curves[axis]
-    if (!keys.length) {
-      return frames.map((at) => ({
-        frame: at,
-        value: value[axis],
-        interpolation: interpolation(at),
-      }))
-    }
-    if (!keys.some((key) => key.frame === frame)) {
-      const before = keys.findLast((key) => key.frame < frame)
-      keys = insertKey(keys, {
-        frame,
-        value: axisValue(keys, frame, value[axis]),
-        interpolation: before?.interpolation ?? interpolation(frame),
-      })
-    }
-    return keys
-  }) as AxisCurves
+    curves.flatMap((other) => other.filter((key) => key.frame === at))[0]?.interpolation ?? 'linear'
+  return unionFrames(curves).map((at) => ({
+    frame: at,
+    value: inherited.get(at)?.[axis] ?? 0,
+    interpolation: interpolation(at),
+  }))
 }
 
 /**
  * The translation curves after moving a path key, or one of its handles, by `delta` in world
- * meters. A handle drag makes the segments it shapes Bézier and keeps the opposite handle in
+ * meters. Only the axes the drag moves change. A handle drag makes the segments it shapes Bézier and keeps the opposite handle in
  * line with it unless `free` breaks them.
  */
 export function editPathCurves(start: PathEditStart, delta: Vec3, free: boolean): AxisCurves {
   const local = transform(start.toLocal, delta)
   const { frame, part, prev, next } = start
-  const curves = keyEveryAxis(start.curves, frame, start.value)
   return CURVE_AXES.map((axis) => {
-    const keys = [...curves[axis]]
+    // An axis the drag doesn't move keeps its keys exactly as they were, unless it has to turn
+    // the opposite handle to keep the pair in line.
+    const turns = part !== 'key' && !free && Math.abs(start.handle[axis]) > 1e-9
+    if (Math.abs(local[axis]) < 1e-9 && !turns) return start.curves[axis]
+    const keys = keyAxis(start.curves, axis, frame, start.inherited)
     const index = keys.findIndex((key) => key.frame === frame)
     const key = keys[index]!
     if (part === 'key') {

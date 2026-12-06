@@ -1170,12 +1170,17 @@ export class Viewport {
 
   private pickPath(x: number, y: number): MotionPathHit | null {
     if (this.setupPreview) return null
+    // A hidden or locked object's path stays drawn but ignores the pointer, like its joints.
     return this.motionPaths.pick(
       x,
       y,
       this.canvas.clientWidth,
       this.canvas.clientHeight,
       this.camera,
+      ({ characterId }) => {
+        const entry = this.entries.get(characterId)
+        return !!entry && this.interactive(entry)
+      },
     )
   }
 

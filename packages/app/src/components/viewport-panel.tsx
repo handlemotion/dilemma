@@ -304,7 +304,7 @@ export function ViewportPanel() {
       {cameraInset && (
         <figure
           aria-label="Camera view"
-          className="pointer-events-none absolute top-2 left-2 m-0 aspect-video w-[30%] max-w-96 min-w-44 overflow-hidden rounded-lg border border-white/15 bg-viewport shadow-[0_6px_24px_rgb(0_0_0/0.35)]"
+          className="pointer-events-none absolute top-2 left-2 m-0 aspect-video w-[24%] max-w-80 min-w-40 overflow-hidden rounded-lg border border-white/15 bg-viewport"
         >
           <canvas ref={inset} className="block size-full" />
           <figcaption className="absolute bottom-1.5 left-1.5 rounded-full bg-black/45 px-1.5 text-[10px] leading-4 font-medium text-white/85">

@@ -11,6 +11,9 @@ addEventListener('keydown', (event) => {
   if ((event.metaKey || event.ctrlKey) && ['=', '+', '-', '_', '0'].includes(event.key))
     event.preventDefault()
 })
+// Nor does it show the browser's or the system's context menu. Menus of our own still open:
+// their handlers run before this one.
+addEventListener('contextmenu', (event) => event.preventDefault())
 for (const type of ['gesturestart', 'gesturechange'])
   addEventListener(type, (e) => e.preventDefault())
 

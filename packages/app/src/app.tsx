@@ -5,6 +5,7 @@ import {
   deleteKeys,
   deleteObjects,
   editSelectedLayer,
+  selectedLayers,
   keySelection,
   newAnimationLayer,
 } from './animation.ts'
@@ -492,7 +493,7 @@ function useShortcuts(run: (action: MenuAction) => void): void {
         e.target instanceof Element ? e.target.closest<HTMLElement>('[data-layer-header]') : null
       if (
         layerHeader &&
-        ui.activeTimelineRow?.rowId !== `layer:${layerHeader.dataset.layerHeader}` &&
+        !selectedLayers().includes(layerHeader.dataset.layerHeader ?? '') &&
         (key === 'delete' || key === 'backspace' || (mod && key === 'd'))
       )
         return

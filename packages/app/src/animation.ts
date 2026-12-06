@@ -29,6 +29,8 @@ import {
   type EffectorPin,
   axisCurves,
   deleteClipKeys,
+  moveClipKeys,
+  shiftCurveKeys,
   findCharacter,
   keyFrames,
   keyChannel,
@@ -853,6 +855,42 @@ export function deleteKeys(): boolean {
   if (!clip || range?.clipId !== clip.id) return false
   const character = findCharacter(editor.getState().doc, clip.characterId)
   if (!character) return false
+  const commands = rangeKeyCommands(clip, character, range)
+  if (!commands.length) return false
+  ui.setPlaying(false)
+  editor.run(groupCommands('Delete keys', commands))
+  ui.setTimelineRange(null)
+  return true
+}
+
+/** Move the keys selected in the keys timeline by `delta` frames. They stay selected. */
+export function moveSelectedKeys(delta: number): boolean {
+  const ui = useUi.getState()
+  const clip = activeClip()
+  const range = ui.timelineRange
+  if (!delta || !clip || range?.clipId !== clip.id) return false
+  const character = findCharacter(editor.getState().doc, clip.characterId)
+  if (!character) return false
+  const commands = rangeKeyCommands(clip, character, range, delta)
+  if (!commands.length) return false
+  ui.setPlaying(false)
+  try {
+    editor.run(groupCommands('Move keys', commands))
+  } catch (error) {
+    ui.setError(error instanceof Error ? error.message : String(error))
+    return false
+  }
+  ui.setTimelineRange({ ...range, anchor: range.anchor + delta, edge: range.edge + delta })
+  return true
+}
+
+/** Commands that delete the keys in a timeline selection, or move them by `move` frames. */
+function rangeKeyCommands(
+  clip: Clip,
+  character: Character,
+  range: NonNullable<ReturnType<typeof useUi.getState>['timelineRange']>,
+  move?: number,
+): Command[] {
   const ids = new Set(range.marquee?.rows ?? [range.rowId])
   const start = Math.min(range.anchor, range.edge)
   const end = Math.max(range.anchor, range.edge)
@@ -871,13 +909,22 @@ export function deleteKeys(): boolean {
     )
       continue
     commands.push(
-      deleteClipKeys(
-        clip.id,
-        layer.tracks.map((t) => t.joint),
-        start,
-        end,
-        { layerId: layer.id },
-      ),
+      move === undefined
+        ? deleteClipKeys(
+            clip.id,
+            layer.tracks.map((t) => t.joint),
+            start,
+            end,
+            { layerId: layer.id },
+          )
+        : moveClipKeys(
+            clip.id,
+            layer.tracks.map((t) => t.joint),
+            start,
+            end,
+            move,
+            { layerId: layer.id },
+          ),
     )
   }
   for (const row of timelineRows(character, clip)) {
@@ -897,14 +944,20 @@ export function deleteKeys(): boolean {
           ),
         ] as AxisCurves,
       }
-      group.curves[row.axis] = group.curves[row.axis].filter(
-        (k) => k.frame < start || k.frame > end,
-      )
+      group.curves[row.axis] =
+        move === undefined
+          ? group.curves[row.axis].filter((k) => k.frame < start || k.frame > end)
+          : shiftCurveKeys(group.curves[row.axis], start, end, move)
       groups.set(id, group)
       continue
     }
     const target = keyDeletion(clip, { ...range, rowId: row.id })
-    if (target) commands.push(deleteClipKeys(clip.id, target.joints, start, end, target))
+    if (target)
+      commands.push(
+        move === undefined
+          ? deleteClipKeys(clip.id, target.joints, start, end, target)
+          : moveClipKeys(clip.id, target.joints, start, end, move, target),
+      )
   }
   for (const group of groups.values()) {
     commands.push(
@@ -913,16 +966,12 @@ export function deleteKeys(): boolean {
         group.joint,
         group.property,
         group.curves,
-        'Delete axis keys',
+        move === undefined ? 'Delete axis keys' : 'Move axis keys',
         group.owner,
       ),
     )
   }
-  if (!commands.length) return false
-  ui.setPlaying(false)
-  editor.run(groupCommands('Delete keys', commands))
-  ui.setTimelineRange(null)
-  return true
+  return commands
 }
 
 export function deleteObjects(explicitIds: readonly string[] = []): boolean {

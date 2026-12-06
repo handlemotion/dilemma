@@ -2,6 +2,8 @@ import { validContacts, type Contact } from './contact.ts'
 import {
   DEFAULT_SCENE_TIMING,
   DOCUMENT_VERSION,
+  sceneShot,
+  type Shot,
   layerTransformClips,
   type Clip,
   limbRoot,
@@ -21,6 +23,7 @@ import {
   type RigPicks,
 } from './rig.ts'
 import { validAxisCurves } from './curves.ts'
+import { validShots } from './sequence.ts'
 
 /**
  * One migration per version. `migrations[n]` upgrades a version-n document to
@@ -30,6 +33,20 @@ import { validAxisCurves } from './curves.ts'
 const channels = ['translations', 'rotations', 'scales'] as const
 
 const migrations: Record<number, (doc: Record<string, unknown>) => Record<string, unknown>> = {
+  // Version 13 adds the edit. An older scene becomes one shot spanning its whole timeline.
+  12: (doc) => {
+    const timing = object(doc['sceneTiming'])
+    return {
+      ...doc,
+      shots: [
+        sceneShot({
+          fps: Number(timing['fps']),
+          start: integer(timing['start']),
+          end: integer(timing['end']),
+        }),
+      ],
+    }
+  },
   1: (doc) => ({
     ...doc,
     clips: array(doc['clips']).map((rawClip) => {
@@ -278,6 +295,19 @@ function validateDocument(doc: Record<string, unknown>): void {
   if (doc['workArea'] !== undefined) {
     const area = object(doc['workArea'])
     if (integer(area['start']) > integer(area['end'])) invalid()
+  }
+  // Migrations before version 13 validate documents that have no edit yet.
+  if (doc['version'] === DOCUMENT_VERSION || doc['shots'] !== undefined) {
+    const shots = array(doc['shots']).map((raw) => {
+      const shot = object(raw)
+      return {
+        id: string(shot['id']),
+        name: string(shot['name']),
+        start: integer(shot['start']),
+        end: integer(shot['end']),
+      } satisfies Shot
+    })
+    if (!validShots(shots)) invalid()
   }
   const skeletons = new Map<string, number[]>()
   for (const raw of array(doc['characters'])) {

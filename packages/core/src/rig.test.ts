@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import type { Skeleton } from './document.ts'
+import { DOCUMENT_VERSION, type Skeleton } from './document.ts'
 import { buildRig, rigPicks, suggestRig, validRig, validRigPicks } from './rig.ts'
 import { migrate } from './migrate.ts'
 
@@ -135,7 +135,7 @@ it('loads a version-seven rig, its control keys, pins and contacts under the new
       },
     ],
   })
-  expect(doc.version).toBe(12)
+  expect(doc.version).toBe(DOCUMENT_VERSION)
   expect(doc.characters[0]?.rig).toEqual(
     buildRig(humanoid, {
       'spine/hips': 1,
@@ -169,6 +169,6 @@ it('loads a version-eight rig saved before limbs had FK controls', () => {
     characters: [{ id: 'a', name: 'a', source: { uri: 'a.glb' }, skeleton: humanoid, rig: saved }],
     clips: [],
   })
-  expect(doc.version).toBe(12)
+  expect(doc.version).toBe(DOCUMENT_VERSION)
   expect(doc.characters[0]?.rig).toEqual(current)
 })

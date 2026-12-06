@@ -29,6 +29,7 @@ import {
   type Rig,
 } from './rig.ts'
 import { curveValue, keyFrames, rotationAxes, validAxisCurves } from './curves.ts'
+import { setShots } from './sequence.ts'
 
 /**
  * Every change to the document is a command. `apply` returns the next
@@ -65,7 +66,23 @@ export function setSceneTiming(timing: Partial<SceneTiming>): Command {
           'Enter a positive frame rate and a whole-frame range in start-to-end order.',
         )
       }
-      return { doc: { ...doc, sceneTiming }, inverse: setSceneTiming(doc.sceneTiming) }
+      const old = doc.sceneTiming
+      // A shot that covered the whole scene keeps covering it.
+      const shots = doc.shots.map((shot) =>
+        shot.start === old.start && shot.end === old.end
+          ? { ...shot, start: sceneTiming.start, end: sceneTiming.end }
+          : shot,
+      )
+      const changed = shots.some((shot, index) => shot !== doc.shots[index])
+      return {
+        doc: { ...doc, sceneTiming, ...(changed && { shots }) },
+        inverse: changed
+          ? groupCommands('Set scene timing', [
+              setSceneTiming(old),
+              setShots('Set scene timing', doc.shots),
+            ])
+          : setSceneTiming(old),
+      }
     },
   }
 }

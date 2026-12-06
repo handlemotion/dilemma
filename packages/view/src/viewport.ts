@@ -31,6 +31,7 @@ import {
   DirectionalLight,
   GridHelper,
   HemisphereLight,
+  Light,
   MeshBasicMaterial,
   MeshStandardMaterial,
   PerspectiveCamera,
@@ -565,6 +566,67 @@ export class Viewport {
     this.stats.fps = this.frameTimes.length
   }
 
+  /**
+   * Draw the scene at each frame from the current camera, centre-cropped to `width` by `height`,
+   * without guides, gizmos or joint overlays. For filmstrips: the playhead's frame is drawn again
+   * before returning, so the viewport never shows a still.
+   */
+  renderStills(frames: readonly number[], width: number, height: number): string[] {
+    const still = document.createElement('canvas')
+    still.width = width
+    still.height = height
+    const context = still.getContext('2d')
+    const { width: sourceWidth, height: sourceHeight } = this.canvas
+    if (!context || !frames.length || !sourceWidth || !sourceHeight) return []
+    const aspect = width / height
+    const cropWidth = Math.min(sourceWidth, sourceHeight * aspect)
+    const cropHeight = cropWidth / aspect
+    const shown = new Set<Object3D>([this.grid, this.props])
+    for (const entry of this.entries.values()) shown.add(entry.assets.root)
+    const hidden: Object3D[] = []
+    for (const child of this.scene.children) {
+      if (!child.visible || shown.has(child) || child instanceof Light) continue
+      child.visible = false
+      hidden.push(child)
+    }
+    const stills: string[] = []
+    try {
+      for (const frame of frames) {
+        for (const entry of this.entries.values()) {
+          solvePose(entry.skeleton, entry.clip, frame, entry.pose)
+          this.placeBones(entry)
+        }
+        this.renderer.render(this.scene, this.camera)
+        context.drawImage(
+          this.canvas,
+          (sourceWidth - cropWidth) / 2,
+          (sourceHeight - cropHeight) / 2,
+          cropWidth,
+          cropHeight,
+          0,
+          0,
+          width,
+          height,
+        )
+        stills.push(still.toDataURL('image/jpeg', 0.8))
+      }
+    } finally {
+      for (const child of hidden) child.visible = true
+      this.solveAll()
+      this.renderer.render(this.scene, this.camera)
+      this.outline.render(this.renderer, this.camera)
+    }
+    return stills
+  }
+
+  private placeBones(entry: Entry): void {
+    const w = entry.pose.world
+    entry.assets.bones.forEach((bone, i) => {
+      bone.matrixWorld.fromArray(w, i * WORLD_STRIDE)
+      bone.matrixWorldNeedsUpdate = false
+    })
+  }
+
   private solveAll(): void {
     const playhead = this.state?.playhead
     for (const entry of this.entries.values()) {
@@ -576,11 +638,7 @@ export class Viewport {
         this.transformPreviews.get(entry.character.id),
       )
       this.motionTrail.setFrame(entry.character.id, playhead?.frame ?? 0, entry.pose)
-      const w = entry.pose.world
-      entry.assets.bones.forEach((bone, i) => {
-        bone.matrixWorld.fromArray(w, i * WORLD_STRIDE)
-        bone.matrixWorldNeedsUpdate = false
-      })
+      this.placeBones(entry)
       const preview =
         this.setupPreview?.characterId === entry.character.id ? this.setupPreview : null
       entry.overlay.update(

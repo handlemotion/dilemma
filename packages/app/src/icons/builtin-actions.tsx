@@ -116,6 +116,15 @@ const glyphs = {
     </>
   ),
   removeContact: <path d="m6 6 8 8m0-8-8 8" />,
+  splitShot: (
+    <>
+      <circle cx="5.5" cy="5.5" r="2.5" />
+      <circle cx="5.5" cy="14.5" r="2.5" />
+      <path d="M7.5 7 17 14M7.5 13 17 6" />
+    </>
+  ),
+  deleteShot: <path d="M3.5 5.5h13M8 5.5V3.5h4v2M5 5.5l.8 11h8.4l.8-11M8.5 9v4.5M11.5 9v4.5" />,
+  openShot: <path d="M16 4v6a2 2 0 0 1-2 2H4m3.5-3.5L4 12l3.5 3.5" />,
   motionTrails: (
     <>
       <path d="M3.5 14.75c1.25-7.5 3.75-9.5 6.5-6.75 2.25 2.25 4.75 4 6.5-3.5" />

@@ -7,6 +7,7 @@ import {
 } from '@dilemma/core'
 import { compileClip, compileSkeleton, createPose, solvePose, WORLD_STRIDE } from '@dilemma/solve'
 import type { MotionTrailData } from '@dilemma/view'
+import { activeShot, viewTiming } from './sequence.ts'
 import { resolveWorkArea, useUi } from './ui-store.ts'
 
 export function motionTrailTarget({ doc, playhead, selection }: EditorState) {
@@ -24,7 +25,8 @@ export function sampleMotionTrail(
   const target = motionTrailTarget(state)
   if (!target) return null
   const { character, clip, joint } = target
-  const { start, end } = resolveWorkArea(state.doc.sceneTiming, workArea ?? state.doc.workArea)
+  const timing = viewTiming(state.doc, activeShot(state.doc))
+  const { start, end } = resolveWorkArea(timing, workArea ?? state.doc.workArea)
   const control = selectedControl(character.skeleton, character.rig, joint)
   const tracks = evaluatedTracks(clip).filter((track) => track.joint === joint.joint)
   const keys = new Set<number>()

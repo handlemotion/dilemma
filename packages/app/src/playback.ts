@@ -1,20 +1,29 @@
+import { sequenceLength } from '@dilemma/core'
 import { useEffect } from 'react'
 import { keyframeInDirection } from './components/timeline-tracks.ts'
 import { editor, useEditorState } from './editor.ts'
+import { seekSequence, useViewTiming } from './sequence.ts'
 import { resolveWorkArea, useUi } from './ui-store.ts'
 
-/** While playing, advance the playhead on wall-clock time within the work area. */
+/**
+ * While playing, advance the playhead on wall-clock time: within the work area inside a shot,
+ * or through every shot in edit order while the timeline shows the whole edit.
+ */
 export function usePlayback(): void {
   const playing = useUi((s) => s.playing)
+  const atScene = useUi((s) => s.atScene)
   const doc = useEditorState((s) => s.doc)
-  const { sceneTiming } = doc
+  const timing = useViewTiming()
   const workArea = useUi((s) => s.workArea)
-  const { start, end } = resolveWorkArea(sceneTiming, workArea ?? doc.workArea)
-  const fps = sceneTiming.fps
+  const editLength = sequenceLength(doc.shots)
+  const area = resolveWorkArea(timing, workArea ?? doc.workArea)
+  const start = atScene ? 0 : area.start
+  const end = atScene ? Math.max(0, editLength - 1) : area.end
+  const fps = timing.fps
 
   useEffect(() => {
     if (!playing) return
-    const frame = editor.getState().playhead.frame
+    const frame = atScene ? useUi.getState().sequenceFrame : editor.getState().playhead.frame
     const length = end - start + 1
     const startFrame = frame < start || frame >= end ? start : frame
     let offset = startFrame - start
@@ -29,7 +38,8 @@ export function usePlayback(): void {
       const finished = !ui.loopPlayback && offset >= length
       if (ui.loopPlayback) offset %= length
       const next = Math.min(end, start + Math.floor(offset))
-      editor.setPlayhead({ frame: next })
+      if (atScene) seekSequence(next)
+      else editor.setPlayhead({ frame: next })
       if (finished) {
         ui.setPlaying(false)
         return
@@ -38,7 +48,7 @@ export function usePlayback(): void {
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [playing, start, end, fps])
+  }, [playing, atScene, start, end, fps])
 }
 
 /** Stop playback and move the playhead to the selection's previous or next key, or the clip's. */

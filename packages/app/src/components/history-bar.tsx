@@ -23,7 +23,7 @@ export function HistoryBar() {
     <div
       role="group"
       aria-label="Edit history"
-      className="flex h-5 w-3/5 min-w-0 items-stretch gap-px overflow-x-auto"
+      className="flex h-5 w-full min-w-0 items-stretch gap-px overflow-x-auto"
       onPointerLeave={() => preview(null)}
     >
       {['Initial state', ...steps].map((label, index) => (

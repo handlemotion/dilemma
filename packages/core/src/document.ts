@@ -7,7 +7,7 @@
 import type { Contact } from './contact.ts'
 import type { ControlId, Effector, Rig } from './rig.ts'
 
-export const DOCUMENT_VERSION = 9
+export const DOCUMENT_VERSION = 10
 
 export type Vec3 = [number, number, number]
 export type Quat = [number, number, number, number]
@@ -119,6 +119,7 @@ export interface Clip {
   fps: number
   start: number
   end: number
+  layers?: { id: string; name: string; muted: boolean; tracks: JointTrack[] }[]
   tracks: JointTrack[]
   limb?: LimbTrack
   controls?: Partial<Record<ControlId, SampledKeyChannel>>
@@ -158,4 +159,22 @@ export function findCharacter(doc: DilemmaDocument, id: string): Character | und
 
 export function clipsFor(doc: DilemmaDocument, characterId: string): Clip[] {
   return doc.clips.filter((c) => c.characterId === characterId)
+}
+
+export type PrimitiveShape = 'cube' | 'sphere'
+
+export function primitiveShape(uri: string): PrimitiveShape | undefined {
+  if (uri === 'primitive:cube') return 'cube'
+  if (uri === 'primitive:sphere') return 'sphere'
+  return undefined
+}
+
+/** Stored passes evaluate bottom to top, followed by the current editing pass. */
+export function evaluatedTracks(clip: Clip): JointTrack[] {
+  return clip.layers
+    ? [
+        ...clip.layers.filter((layer) => !layer.muted).flatMap((layer) => layer.tracks),
+        ...clip.tracks,
+      ]
+    : clip.tracks
 }

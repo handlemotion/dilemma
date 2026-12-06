@@ -1,5 +1,7 @@
 import { Select } from '@base-ui/react/select'
 import {
+  storeTransformLayer,
+  toggleTransformLayer,
   CONTROL_LABELS,
   findCharacter,
   handEffector,
@@ -25,6 +27,7 @@ import {
   PREVIEW_ROW,
   TIMELINE_HEADER_HEIGHT as HEADER,
   TRACK_HEIGHT,
+  trackColor,
   timelineRowAt,
   timelineRows,
   type TimelineRow,
@@ -95,10 +98,13 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
     [selection.joints, character?.id],
   )
   const lead = selection.joints.findLast((ref) => ref.characterId === character?.id)
+  const curveProperty = useUi((s) => s.curveProperty)
   const selectedRowIndex = rows.findIndex((row) =>
     row.contacts
       ? row.control === selected?.effector
-      : row.joint === lead?.joint && row.control === lead?.control,
+      : row.joint === lead?.joint &&
+        row.control === lead?.control &&
+        (!row.property || row.property === curveProperty),
   )
   const rangeRow =
     timelineRange?.clipId === clipId
@@ -176,6 +182,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
         end,
         frame,
         rows,
+        curveProperty,
         selectedJoints,
         range,
         workStart,
@@ -201,6 +208,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
     workEnd,
     selected?.id,
     showCurves,
+    curveProperty,
   ])
 
   useEffect(() => {
@@ -294,6 +302,8 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
   }
 
   function activateRow(rowId: TimelineRowId) {
+    const property = rows.find((row) => row.id === rowId)?.property
+    if (property) useUi.getState().setCurveProperty(property)
     useUi.getState().setActiveTimelineRow({ clipId, rowId })
   }
 
@@ -479,7 +489,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
           <div
             className="selection-tint sticky top-0 z-10 isolate flex items-center gap-2 bg-panel p-1"
             data-tinted={!expanded && selectedJoints.size > 0 ? '' : undefined}
-            style={{ height: TRACK_HEIGHT }}
+            style={{ height: TRACK_HEIGHT, boxShadow: `inset 3px 0 ${trackColor(summary)}` }}
           >
             {character && allRows.length > 1 ? (
               <button
@@ -502,11 +512,69 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
             ) : (
               <span className="min-w-0 flex-1 truncate font-medium text-ink">{summary.name}</span>
             )}
+            {clip && (
+              <button
+                type="button"
+                className="shell-icon size-6"
+                title="Store keyed transforms as a layer"
+                aria-label="Store keyed transforms as a layer"
+                disabled={!clip.tracks.length}
+                onClick={() => {
+                  editor.run(storeTransformLayer(clip.id, crypto.randomUUID()))
+                  useUi.getState().setExpandedTimelineCharacter(clip.characterId)
+                }}
+              >
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                >
+                  <path d="m2 8 8-4 8 4-8 4z M2 12l8 4 8-4" />
+                </svg>
+              </button>
+            )}
             {doc.clips.length > 1 && <ClipSelect clips={doc.clips} value={clipId} />}
           </div>
           <div id="timeline-joint-tracks" role="group" aria-label="Joint tracks" hidden={!expanded}>
             {expanded &&
               rows.slice(1).map((row) => {
+                if (row.layer && clip) {
+                  const layer = row.layer
+                  const action = `${layer.muted ? 'Unmute' : 'Mute'} ${row.name}`
+                  return (
+                    <div
+                      key={row.id}
+                      className="flex items-center gap-2 px-2 text-muted"
+                      style={{ height: TRACK_HEIGHT, boxShadow: `inset 3px 0 ${trackColor(row)}` }}
+                    >
+                      <button
+                        className="shell-icon size-5"
+                        type="button"
+                        aria-label={action}
+                        title={action}
+                        aria-pressed={!layer.muted}
+                        onClick={() => editor.run(toggleTransformLayer(clip.id, layer.id))}
+                      >
+                        <svg
+                          width="14"
+                          height="14"
+                          viewBox="0 0 18 18"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.5"
+                        >
+                          <path d="M1 9q8-11 16 0-8 11-16 0z" />
+                          <circle cx="9" cy="9" r="2" />
+                          {layer.muted && <path d="m2 2 14 14" />}
+                        </svg>
+                      </button>
+                      <span>{row.name}</span>
+                    </div>
+                  )
+                }
                 const joint = row.joint
                 const rowSelected = row.contacts
                   ? row.control === selected?.effector
@@ -514,16 +582,22 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                     ? selection.joints.some(
                         (ref) => ref.characterId === character?.id && ref.control === row.control,
                       )
-                    : joint !== null && selectedJoints.has(joint)
+                    : joint !== null &&
+                      selectedJoints.has(joint) &&
+                      (!row.property || row.property === curveProperty)
                 return (
                   <button
                     key={row.id}
                     type="button"
                     className="selection-tint relative isolate block w-full truncate border-t border-line pr-1 text-left text-muted hover:bg-control hover:text-ink"
-                    style={{ height: TRACK_HEIGHT, paddingLeft: 18 + Math.min(10, row.depth) * 10 }}
+                    style={{
+                      height: TRACK_HEIGHT,
+                      boxShadow: `inset 3px 0 ${trackColor(row)}`,
+                      paddingLeft: 18 + Math.min(10, row.depth) * 10,
+                    }}
                     data-timeline-track
                     aria-pressed={rowSelected}
-                    data-tinted={row.contacts && rowSelected ? '' : undefined}
+                    data-tinted={rowSelected ? '' : undefined}
                     title={row.name}
                     onClick={() => {
                       if (!character) return
@@ -593,6 +667,10 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
             return
           }
           useUi.getState().setSelectedContact(null)
+          if (mode === 'select' && row?.layer) {
+            seek(anchor)
+            return
+          }
           if (mode === 'select' && row) {
             gesture.current = {
               pointer,
@@ -776,6 +854,7 @@ function draw(
   end: number,
   frame: number,
   rows: readonly TimelineRow[],
+  curveProperty: string | null,
   selectedJoints: ReadonlySet<number>,
   range: TimelineRange | null,
   workStart: number,
@@ -860,6 +939,24 @@ function draw(
     }
     ctx.fillStyle = blue
     const mid = top + TRACK_HEIGHT / 2
+    const color = trackColor(row)
+    const first = row.id === 'character' ? start : row.frames[0]
+    const last = row.id === 'character' ? end : row.frames.at(-1)
+    if (first !== undefined && last !== undefined) {
+      ctx.fillStyle = color
+      ctx.globalAlpha = row.id === 'character' ? 0.8 : 0.28
+      ctx.beginPath()
+      ctx.roundRect(
+        x(first) - 2,
+        top + 5,
+        Math.max(4, x(last) - x(first) + 4),
+        TRACK_HEIGHT - 10,
+        4,
+      )
+      ctx.fill()
+      ctx.globalAlpha = 1
+    }
+    ctx.fillStyle = row.id === 'character' ? '#44356d' : color
     let previousX = -1
     ctx.beginPath()
     for (const f of row.frames) {
@@ -905,7 +1002,10 @@ function draw(
     const selected =
       row.id === 'character'
         ? rows.length === 1 && selectedJoints.size > 0
-        : !row.contacts && row.joint !== null && selectedJoints.has(row.joint)
+        : !row.contacts &&
+          row.joint !== null &&
+          selectedJoints.has(row.joint) &&
+          (!row.property || row.property === curveProperty)
     const selectedRange = range?.rowId === row.id ? range : null
     if (selected) {
       ctx.save()
@@ -959,7 +1059,7 @@ function draw(
   const frameLabel = String(frame)
   const badgeWidth = Math.ceil(ctx.measureText(frameLabel).width) + 8
   const badgeLeft = Math.max(0, Math.min(px - badgeWidth / 2, width - badgeWidth))
-  ctx.fillStyle = '#fa4c4d'
+  ctx.fillStyle = '#383344'
   ctx.fillRect(px, RULER, 1, height - RULER)
   ctx.beginPath()
   ctx.roundRect(badgeLeft, 2, badgeWidth, 16, 3)

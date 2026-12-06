@@ -41,7 +41,7 @@ export interface OpenedFile {
 export interface OpenedProject {
   path: string
   doc: DilemmaDocument
-  sources: OpenedFile[]
+  sources: (OpenedFile | null)[]
 }
 
 export interface DilemmaBridge {

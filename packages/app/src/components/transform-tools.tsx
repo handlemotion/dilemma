@@ -82,6 +82,13 @@ export function CreateTools() {
         blocked={blocked}
         onClick={() => addPrimitive('sphere')}
       />
+      <ToolButton
+        label="Add Camera"
+        tip="Add Camera from View"
+        icon="camera"
+        blocked={blocked}
+        onClick={() => addPrimitive('camera')}
+      />
     </div>
   )
 }

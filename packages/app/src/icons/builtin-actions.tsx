@@ -76,6 +76,28 @@ const glyphs = {
       />
     </>
   ),
+  // Drawn to match the Central line set: 24px grid, 1.5 stroke, rounded corners.
+  camera: (
+    <>
+      <rect
+        x="2.75"
+        y="6.75"
+        width="12.5"
+        height="10.5"
+        rx="3"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M15.25 10.5L19.9 7.92C20.5 7.6 21.25 8.03 21.25 8.72V15.28C21.25 15.97 20.5 16.4 19.9 16.08L15.25 13.5"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </>
+  ),
   move: (
     <path
       d="M9.00003 5.24955L9.87871 4.37087C11.0503 3.19929 12.9498 3.19929 14.1214 4.37087L15 5.24955M5.25003 8.99955L4.37136 9.87822C3.19978 11.0498 3.19978 12.9493 4.37136 14.1209L5.25003 14.9995M18.75 8.99955L19.6287 9.87822C20.8003 11.0498 20.8003 12.9493 19.6287 14.1209L18.75 14.9995M15 18.7495L14.1214 19.6282C12.9498 20.7998 11.0503 20.7998 9.87871 19.6282L9.00003 18.7495"

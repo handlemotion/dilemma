@@ -1,47 +1,10 @@
 import { Menu } from '@base-ui/react/menu'
-import type { CameraDrag } from '@dilemma/view'
-import { Fragment, useRef, type ReactNode } from 'react'
-import { notify } from './viewport-notice.tsx'
+import { Fragment, type ReactNode } from 'react'
 import { COMPOSITION_GRIDS, SHADING_MODES, useUi, type ViewportSettings } from '../ui-store.ts'
 
 // Artwork © David & Storm GbR – Iconists. Licensed under https://iconists.co/license.
 // Glyphs from @central-icons-react/round-outlined-radius-3-stroke-1.5@1.2.39.
 const glyphs = {
-  pan: (
-    <path
-      d="M15.75 7.75V6.75C15.75 5.64543 16.6454 4.75 17.75 4.75C18.8546 4.75 19.75 5.64543 19.75 6.75V10.75M19.75 11.25V14.0792C19.75 18.0395 16.5395 21.25 12.5792 21.25C9.91687 21.25 7.47366 19.775 6.23368 17.419L3.25 11.75L4.00061 10.8117C4.69063 9.94921 5.94921 9.80937 6.81174 10.4994L7.75 11.25V10.25M7.75 10V5.75C7.75 4.64543 8.64543 3.75 9.75 3.75C10.8546 3.75 11.75 4.64543 11.75 5.75V10.25M11.75 7.75V4.75C11.75 3.64543 12.6454 2.75 13.75 2.75C14.8546 2.75 15.75 3.64543 15.75 4.75V11"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  ),
-  orbit: (
-    <>
-      <path
-        d="M10.5 13.5L13.25 16.25L10.5 19"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M13 16.25H12C6.33908 16.25 1.75 13.8995 1.75 11C1.75 8.10051 6.33908 5.75 12 5.75C17.6609 5.75 22.25 8.10051 22.25 11C22.25 12.8075 20.4667 14.4016 17.7521 15.346"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
-    </>
-  ),
-  frame: (
-    <path
-      d="M3.75 8V6.75C3.75 5.09315 5.09315 3.75 6.75 3.75H8M3.75 16V17.25C3.75 18.9069 5.09315 20.25 6.75 20.25H8M16 3.75H17.25C18.9069 3.75 20.25 5.09315 20.25 6.75V8M20.25 16V17.25C20.25 18.9069 18.9069 20.25 17.25 20.25H16M10.75 15.25H13.25C14.3546 15.25 15.25 14.3546 15.25 13.25V10.75C15.25 9.64543 14.3546 8.75 13.25 8.75H10.75C9.64543 8.75 8.75 9.64543 8.75 10.75V13.25C8.75 14.3546 9.64543 15.25 10.75 15.25Z"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  ),
   lock: (
     <>
       <path
@@ -106,86 +69,9 @@ const glyphs = {
 
 const cameraActionClass = 'shell-icon shell-toggle size-6 rounded-sm @max-[340px]:size-5'
 
-const CAMERA_LOCKED = 'Unlock the camera first'
-
-function notifyLocked() {
-  notify(CAMERA_LOCKED)
-}
-
 const menuItemClass = 'shell-menu-item selection-tint gap-1.5'
 
-type CameraMove = (deltaX: number, deltaY: number) => void
-
-interface ViewportActionsProps {
-  onFrame(): void
-  beginCameraDrag(action: CameraDrag): CameraMove | null
-}
-
-const cameraArrowKeys: Partial<Record<string, [number, number]>> = {
-  ArrowLeft: [-12, 0],
-  ArrowRight: [12, 0],
-  ArrowUp: [0, -12],
-  ArrowDown: [0, 12],
-}
-
-function CameraDragButton({
-  action,
-  label,
-  locked,
-  beginCameraDrag,
-}: {
-  action: CameraDrag
-  label: string
-  locked: boolean
-  beginCameraDrag: ViewportActionsProps['beginCameraDrag']
-}) {
-  const drag = useRef<{ pointer: number; x: number; y: number; move: CameraMove } | null>(null)
-  return (
-    <button
-      type="button"
-      className={`${cameraActionClass} touch-none ${locked ? '' : 'cursor-grab active:cursor-grabbing'}`}
-      aria-label={label}
-      aria-description="Drag this button, or use the arrow keys when focused."
-      title={locked ? CAMERA_LOCKED : `Drag to ${label.toLowerCase()}`}
-      onPointerDown={(event) => {
-        if (!event.isPrimary || event.button !== 0 || drag.current) return
-        if (locked) return notifyLocked()
-        const move = beginCameraDrag(action)
-        if (!move) return
-        event.currentTarget.setPointerCapture(event.pointerId)
-        drag.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY, move }
-      }}
-      onPointerMove={(event) => {
-        const current = drag.current
-        if (!current || current.pointer !== event.pointerId) return
-        current.move(event.clientX - current.x, event.clientY - current.y)
-        current.x = event.clientX
-        current.y = event.clientY
-      }}
-      onLostPointerCapture={(event) => {
-        if (drag.current?.pointer === event.pointerId) drag.current = null
-      }}
-      onKeyDown={(event) => {
-        if (event.key === 'Escape' && drag.current) {
-          event.stopPropagation()
-          event.currentTarget.releasePointerCapture(drag.current.pointer)
-          drag.current = null
-          return
-        }
-        const delta = cameraArrowKeys[event.key]
-        if (!delta || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
-        event.preventDefault()
-        event.stopPropagation()
-        if (locked) return notifyLocked()
-        beginCameraDrag(action)?.(...delta)
-      }}
-    >
-      <Glyph name={action === 'pan' ? 'pan' : 'orbit'} />
-    </button>
-  )
-}
-
-export function ViewportActions({ onFrame, beginCameraDrag }: ViewportActionsProps) {
+export function ViewportActions() {
   const settings = useUi((s) => s.viewportSettings)
   const setSettings = useUi((s) => s.setViewportSettings)
   return (
@@ -195,28 +81,6 @@ export function ViewportActions({ onFrame, beginCameraDrag }: ViewportActionsPro
       data-animation-tools
       className="viewport-actions flex shrink-0 items-center gap-0.5 @max-[340px]:gap-0"
     >
-      <CameraDragButton
-        action="pan"
-        label="Pan camera"
-        locked={settings.cameraLocked}
-        beginCameraDrag={beginCameraDrag}
-      />
-      <CameraDragButton
-        action="turn"
-        label="Orbit camera"
-        locked={settings.cameraLocked}
-        beginCameraDrag={beginCameraDrag}
-      />
-      <button
-        type="button"
-        className={cameraActionClass}
-        aria-label="Frame selection"
-        aria-keyshortcuts="F"
-        title={settings.cameraLocked ? CAMERA_LOCKED : 'Frame selection (F)'}
-        onClick={settings.cameraLocked ? notifyLocked : onFrame}
-      >
-        <Glyph name="frame" />
-      </button>
       <button
         type="button"
         className={cameraActionClass}

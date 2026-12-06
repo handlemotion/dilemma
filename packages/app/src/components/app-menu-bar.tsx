@@ -1,11 +1,16 @@
 import { Menu } from '@base-ui/react/menu'
 import { Menubar } from '@base-ui/react/menubar'
 import type { ReactNode } from 'react'
+import { isCamera } from '@dilemma/core'
 import type { MenuAction } from '../../electron/ipc.ts'
+import { addPrimitive } from '../actions.ts'
 import { bridge } from '../bridge.ts'
 import { editor, useEditorState } from '../editor.ts'
 import { Icon } from '../icons/central.tsx'
 import { useUi } from '../ui-store.ts'
+
+/** The radio value of the free view in the View menu. Cameras use their object ids. */
+const PERSPECTIVE = 'perspective'
 
 const itemClass = 'shell-menu-item selection-tint justify-between gap-6'
 const separatorClass = 'shell-menu-separator'
@@ -18,6 +23,9 @@ export function AppMenuBar({ run }: { run(action: MenuAction): void }) {
   const playing = useUi((s) => s.playing)
   const loop = useUi((s) => s.loopPlayback)
   const animatedOnly = useUi((s) => s.animatedPropertiesOnly)
+  const viewCamera = useUi((s) => s.viewportSettings.viewCamera)
+  const cameras = doc.characters.filter(isCamera)
+  const view = cameras.some(({ id }) => id === viewCamera) ? viewCamera! : PERSPECTIVE
   const canDeleteKeys = useUi((state) =>
     state.timelineMode === 'curves' && state.curveTarget
       ? state.curveSelection.length > 0
@@ -96,6 +104,37 @@ export function AppMenuBar({ run }: { run(action: MenuAction): void }) {
           disabled={!canRedo && !poseRedo}
           onClick={() => run('redo')}
         />
+      </AppMenu>
+      <AppMenu title="View">
+        <Menu.RadioGroup
+          aria-label="Look through"
+          value={view}
+          onValueChange={(id: string) =>
+            useUi.getState().setViewportSettings({ viewCamera: id === PERSPECTIVE ? null : id })
+          }
+        >
+          {[{ id: PERSPECTIVE, name: 'Perspective' }, ...cameras].map(({ id, name }) => (
+            <Menu.RadioItem
+              key={id}
+              value={id}
+              className={itemClass}
+              data-tinted={view === id || undefined}
+              closeOnClick
+            >
+              <span className="max-w-48 truncate">{name}</span>
+              <Menu.RadioItemIndicator aria-hidden="true" className="text-accent">
+                ✓
+              </Menu.RadioItemIndicator>
+            </Menu.RadioItem>
+          ))}
+        </Menu.RadioGroup>
+        <Menu.Separator className={separatorClass} />
+        <Command
+          label="New Camera from View"
+          disabled={Boolean(loading)}
+          onClick={() => addPrimitive('camera')}
+        />
+        <Command label="Frame Selection" shortcut="F" onClick={() => run('frame')} />
       </AppMenu>
       <AppMenu title="Timeline">
         <Command

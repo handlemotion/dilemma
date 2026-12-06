@@ -2,7 +2,7 @@ import { debugLog } from '../debug-log.ts'
 import { chainJoints, RIG_ROLES, type JointRef } from '@dilemma/core'
 import { Viewport, type RigSetupPreview } from '@dilemma/view'
 import { useCallback, useEffect, useRef } from 'react'
-import { beginTransform, selectJoints } from '../animation.ts'
+import { beginTransform, moveCamera, selectJoints } from '../animation.ts'
 import { editor, useEditorState } from '../editor.ts'
 import { beginPathEdit, pathEdit, sampleMotionPaths, type PathEditStart } from '../motion-path.ts'
 import { navigationOf, usePreferences } from '../preferences.ts'
@@ -165,6 +165,10 @@ export function ViewportPanel() {
         const label = drag.start.part === 'key' ? 'Move Path Key' : 'Shape Path Tangent'
         editor.run(curveEditCommand(drag.start.clipId, [drag.edit], label))
       },
+      cameraMove: moveCamera,
+      cameraMoveStart() {
+        useUi.getState().setPlaying(false)
+      },
     })
     current = viewport
     view.current = viewport
@@ -208,6 +212,9 @@ export function ViewportPanel() {
       return index === null ? state : { ...state, ...editor.revision(index) }
     }
     const offEditor = editor.subscribe((state) => {
+      const { viewCamera } = useUi.getState().viewportSettings
+      if (viewCamera && !state.doc.characters.some(({ id }) => id === viewCamera))
+        useUi.getState().setViewportSettings({ viewCamera: null })
       if (
         showPaths() &&
         (state.doc !== previous.doc ||

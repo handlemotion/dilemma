@@ -59,20 +59,20 @@ it('renders the dock tabs, the viewport header, the workspace toolbar and the ti
     }
     const viewport = markup.slice(markup.indexOf('<main'), markup.indexOf('</main>'))
     expect(viewport).toContain('aria-label="Application menu"')
-    for (const label of ['File', 'Edit', 'Timeline']) {
+    for (const label of ['File', 'Edit', 'View', 'Timeline']) {
       expect(viewport).toContain(`>${label}</button>`)
     }
     for (const label of [
       'Move viewport',
-      'Pan camera',
-      'Orbit camera',
-      'Frame selection',
       'Lock camera',
       'Camera focus',
       'Viewport guides',
       'Shading mode',
     ])
       expect(viewport).toContain(`aria-label="${label}"`)
+    // The view moves by hand in the viewport, so the bar has no pan, orbit or frame buttons.
+    for (const label of ['Pan camera', 'Orbit camera', 'Frame selection'])
+      expect(viewport).not.toContain(`aria-label="${label}"`)
     expect(toolbar).not.toContain('aria-label="Camera controls"')
     expect(markup.slice(toolbarEnd)).toContain('aria-label="Playback"')
   } finally {

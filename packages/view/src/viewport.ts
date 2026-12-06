@@ -1,5 +1,6 @@
 import {
   controlKind,
+  isCamera,
   selectedControl,
   sceneClip,
   type Character,
@@ -8,6 +9,8 @@ import {
   type EditorState,
   type JointRef,
   type PoseKey,
+  type Quat,
+  type Vec3,
 } from '@dilemma/core'
 import {
   compileClip,
@@ -25,17 +28,20 @@ import {
 import {
   Box3,
   BoxGeometry,
+  BufferGeometry,
+  Float32BufferAttribute,
   Group,
+  LineBasicMaterial,
+  LineSegments,
+  MathUtils,
+  Matrix4,
+  Quaternion,
   Mesh,
   Color,
   DirectionalLight,
   GridHelper,
   HemisphereLight,
   Light,
-  LineBasicMaterial,
-  LineSegments,
-  BufferGeometry,
-  Float32BufferAttribute,
   Spherical,
   MeshBasicMaterial,
   MeshStandardMaterial,
@@ -57,8 +63,8 @@ import {
 } from './motion-path.ts'
 import { MeshPicker } from './picking.ts'
 import { PoseControls } from './pose-controls.ts'
-import { SelectionOutline } from './selection-outline.ts'
-import { framingSphere, Rig, type CameraDrag, type NavigationPreferences } from './rig.ts'
+import { SELECTION_COLOR, SelectionOutline } from './selection-outline.ts'
+import { framingSphere, Rig, type NavigationPreferences } from './rig.ts'
 import { TransformGizmo, type TransformEvents, type TransformMode } from './transform-gizmo.ts'
 import { TranslateDrag } from './translate-drag.ts'
 
@@ -82,6 +88,10 @@ export interface ViewportEvents extends TransformEvents {
    */
   pathDrag(delta: [number, number, number], free: boolean): void
   pathDragEnd(commit: boolean): void
+  /** The view moved the camera it looks through. The camera's joint is a root, so this is its local transform. */
+  cameraMove(characterId: string, translation: Vec3, rotation: Quat, frame: number): void
+  /** The view started moving the camera it looks through; playback should stop here. */
+  cameraMoveStart(characterId: string): void
 }
 
 export interface ViewportMarquee {
@@ -107,6 +117,8 @@ export interface RigSetupSpace {
 
 export interface ViewportDisplay {
   cameraLocked: boolean
+  /** The scene camera the viewport looks through, or null for the free perspective view. */
+  viewCamera: string | null
   floorGrid: boolean
   shading: 'materials' | 'clay' | 'wireframe'
   skeletonInPose: boolean
@@ -161,6 +173,8 @@ interface Entry {
   overlay: JointOverlay
   picker: MeshPicker
   controls: PoseControls
+  /** A camera, drawn as the lines of its view cone. */
+  frustum: LineSegments | null
 }
 
 const PICK_RADIUS_PX = 12
@@ -171,6 +185,13 @@ const FIND_MARGIN = 1.3
 const BONE_RADIUS_PX = 6
 const DRAG_THRESHOLD_PX = 4
 const RIG_OVERVIEW_TURN = Math.PI / 12
+/** The vertical field of view of the free view and of every scene camera, in degrees. */
+const FIELD_OF_VIEW = 35
+/** How long the view rests before its move is written to the camera it looks through. */
+const PILOT_SETTLE_MS = 200
+/** How far out a camera's drawn frustum reaches, in meters, and its width over height. */
+const FRUSTUM_DEPTH = 0.8
+const FRUSTUM_ASPECT = 16 / 9
 
 /**
  * Draws the solved pose of the current editor state and turns clicks into
@@ -184,7 +205,23 @@ export class Viewport {
   private propGeometry = new BoxGeometry(0.075, 0.11, 0.075)
   private propMaterial = new MeshStandardMaterial({ color: '#d0985b', roughness: 0.75 })
   private propClip: Clip | null = null
-  private camera = new PerspectiveCamera(35, 1, 0.01, 1000)
+  private camera = new PerspectiveCamera(FIELD_OF_VIEW, 1, 0.01, 1000)
+  private frustumGeometry = cameraLines()
+  private frustumMaterial = new LineBasicMaterial({
+    color: '#c3c7d0',
+    transparent: true,
+    opacity: 0.8,
+  })
+  private frustumSelected = new LineBasicMaterial({ color: SELECTION_COLOR })
+  private viewCameraId: string | null = null
+  /** The camera looked through right now: the one asked for, while it exists and no rig setup is open. */
+  private viewing: string | null = null
+  private perspectiveView: { position: Vector3; target: Vector3 } | null = null
+  /** A move of the view, while looking through a camera, that the camera hasn't taken yet. */
+  private pilot: { last: number; position: Vector3; rotation: Quaternion; frame: number } | null =
+    null
+  private viewMatrix = new Matrix4()
+  private viewScale = new Vector3()
   private grid = new GridHelper(10, 20, '#595a60', '#44454a')
   private motionPaths: MotionPaths
   private pathPointer: PathPointer | null = null
@@ -234,7 +271,14 @@ export class Viewport {
     this.grid.material.allowOverride = false
     this.scene.add(this.grid, this.motionPaths.group, this.props)
 
-    this.rig = new Rig(this.camera, canvas, () => this.selectionCenter())
+    this.frustumMaterial.allowOverride = false
+    this.frustumSelected.allowOverride = false
+    this.rig = new Rig(
+      this.camera,
+      canvas,
+      () => this.selectionCenter(),
+      () => this.beginPilot(),
+    )
     this.gizmo = new TransformGizmo(this.scene, this.camera, canvas, events)
     canvas.addEventListener('pointerdown', this.onPointerDown)
     canvas.addEventListener('pointermove', this.onPointerMove)
@@ -284,6 +328,9 @@ export class Viewport {
     this.motionPaths.dispose()
     this.propGeometry.dispose()
     this.propMaterial.dispose()
+    this.frustumGeometry.dispose()
+    this.frustumMaterial.dispose()
+    this.frustumSelected.dispose()
     this.clay.dispose()
     this.wireframe.dispose()
     this.renderer.dispose()
@@ -294,25 +341,20 @@ export class Viewport {
     this.rig.setPreferences(preferences)
   }
 
-  beginCameraDrag(action: CameraDrag): ((deltaX: number, deltaY: number) => void) | null {
-    if (this.selectionPointer || this.gizmo.dragging) return null
-    const drag = this.rig.beginShortcutDrag(action)
-    return (
-      drag &&
-      ((deltaX, deltaY) => {
-        drag(deltaX, deltaY)
-        this.invalidate()
-      })
-    )
-  }
-
-  setDisplay({ cameraLocked, floorGrid, shading, skeletonInPose }: ViewportDisplay): void {
+  setDisplay({
+    cameraLocked,
+    floorGrid,
+    shading,
+    skeletonInPose,
+    viewCamera,
+  }: ViewportDisplay): void {
     this.invalidate()
     this.skeletonInPose = skeletonInPose
     const lockChanged = cameraLocked !== this.cameraLocked
     this.cameraLocked = cameraLocked
-    // Locking holds the shot's camera; around it, the work view stays free.
-    this.rig.setLocked(cameraLocked && !this.inset)
+    this.viewCameraId = viewCamera
+    this.syncViewCamera()
+    this.applyRigLock()
     if (lockChanged && this.setupPreview && this.setupSpace) this.frameRigSetup()
     this.grid.visible = floorGrid
     this.scene.overrideMaterial =
@@ -323,6 +365,7 @@ export class Viewport {
   setLocked(ids: ReadonlySet<string>): void {
     this.invalidate()
     this.locked = ids
+    this.applyRigLock()
     if (this.state) this.paintSelection(this.state)
   }
 
@@ -354,6 +397,8 @@ export class Viewport {
     }
     if (canvas) {
       this.cancelTransform('camera inset opened')
+      // The inset takes the shot from this view; the work view around it is the free one.
+      this.syncViewCamera(null)
       const position = controls.getPosition(new Vector3())
       const target = controls.getTarget(new Vector3())
       const camera = new PerspectiveCamera(
@@ -399,7 +444,7 @@ export class Viewport {
     this.scene.remove(inset.frustum)
     inset.frustum.geometry.dispose()
     ;(inset.frustum.material as LineBasicMaterial).dispose()
-    this.rig.setLocked(this.cameraLocked)
+    this.applyRigLock()
     const { position, target } = inset.home
     void controls.setLookAt(
       position.x,
@@ -410,6 +455,7 @@ export class Viewport {
       target.z,
       this.animateCamera,
     )
+    this.syncViewCamera()
   }
 
   /** Stop a motion path drag, keeping what moved unless `commit` is false. */
@@ -472,6 +518,7 @@ export class Viewport {
       this.cancelSelection()
     }
     this.setupPreview = preview
+    if (preview) this.syncViewCamera()
     if (Boolean(preview) !== Boolean(previous) && this.state) this.paintSelection(this.state)
     this.canvas.style.cursor = preview?.picking ? 'crosshair' : ''
     this.updateGizmo()
@@ -507,6 +554,7 @@ export class Viewport {
     ) {
       this.frameRigSetup()
     }
+    if (!preview) this.syncViewCamera()
   }
 
   setRigSetupSpace(space: RigSetupSpace): void {
@@ -609,7 +657,7 @@ export class Viewport {
       return
     }
     const points: Vector3[] = []
-    const selected = this.state?.selection.joints ?? []
+    const selected = this.selectedJoints()
     if (!selected.length) {
       const bounds = this.objectBounds()
       if (!bounds.isEmpty()) points.push(bounds.min, bounds.max)
@@ -639,7 +687,17 @@ export class Viewport {
     const sphere =
       points.length === 1 ? new Sphere(points[0], JOINT_FRAME_RADIUS) : framingSphere(points)
     sphere.radius = Math.max(JOINT_FRAME_RADIUS, sphere.radius * FIND_MARGIN)
+    // Through a camera, framing moves that camera.
+    this.beginPilot()
     this.rig.frame(sphere)
+  }
+
+  /** Where the view is and which way it looks, for putting a new camera there. */
+  viewTransform(): { translation: Vec3; rotation: Quat } {
+    return {
+      translation: this.camera.position.toArray(),
+      rotation: this.camera.quaternion.toArray(),
+    }
   }
 
   private sync(state: EditorState, autoFrame = true): void {
@@ -677,12 +735,21 @@ export class Viewport {
       const radius = jointRadius(pose, skeleton)
       const overlay = new JointOverlay(skeleton, radius)
       const controls = new PoseControls(character.id, skeleton)
+      const frustum = isCamera(character)
+        ? new LineSegments(this.frustumGeometry, this.frustumMaterial)
+        : null
+      if (frustum) {
+        frustum.matrixAutoUpdate = false
+        frustum.matrixWorldAutoUpdate = false
+        this.scene.add(frustum)
+      }
       for (const bone of assets.bones) {
         bone.matrixAutoUpdate = false
         bone.matrixWorldAutoUpdate = false
       }
       this.scene.add(assets.root, overlay.group, controls.group)
-      this.outline.add(assets.root, assets.bones)
+      // A camera is only lines: it shows it's picked by turning orange, not by an outline.
+      if (!frustum) this.outline.add(assets.root, assets.bones)
       const picker = new MeshPicker(assets.root, assets.bones)
       const entry: Entry = {
         character,
@@ -692,6 +759,7 @@ export class Viewport {
         overlay,
         picker,
         controls,
+        frustum,
         clip: null,
       }
       const take = sceneClip(state, character.id)
@@ -699,7 +767,8 @@ export class Viewport {
       this.entries.set(character.id, entry)
       added.push(entry)
     }
-    for (const entry of this.entries.values()) entry.assets.root.visible = !entry.character.hidden
+    this.syncViewCamera()
+    this.applyVisibility()
     this.paintSelection(state)
     if (!autoFrame) return
     if (
@@ -707,12 +776,18 @@ export class Viewport {
       added.some(({ character }) => character.id === this.setupPreview?.characterId)
     )
       this.frameRigSetup()
-    else if (added.length > 0 && this.entries.size === added.length) this.frameSelection()
+    else {
+      // A camera added to an empty scene leaves the view where it is.
+      const objects = [...this.entries.values()].filter(({ character }) => !isCamera(character))
+      if (objects.length > 0 && objects.every((entry) => added.includes(entry)))
+        this.frameSelection()
+    }
   }
 
   private remove(entry: Entry): void {
     this.scene.remove(entry.assets.root, entry.overlay.group, entry.controls.group)
-    this.outline.remove(entry.assets.root)
+    if (entry.frustum) this.scene.remove(entry.frustum)
+    if (!entry.frustum) this.outline.remove(entry.assets.root)
     entry.controls.dispose()
     entry.overlay.dispose()
     entry.picker.dispose()
@@ -729,9 +804,13 @@ export class Viewport {
       const control = this.selectedPoseControl(entry)?.control
       // A picked object outlines all of its skin, the way its joints would together.
       const whole = state.selection.objects.includes(entry.character.id)
+      if (entry.frustum) {
+        entry.frustum.material = whole || set.size ? this.frustumSelected : this.frustumMaterial
+        continue
+      }
       this.outline.select(
         entry.assets.root,
-        this.setupPreview || entry.character.hidden
+        this.setupPreview || entry.character.hidden || entry.character.id === this.viewing
           ? new Set()
           : whole
             ? new Set(entry.character.skeleton.joints.keys())
@@ -744,12 +823,20 @@ export class Viewport {
     this.raf = 0
     const start = performance.now()
     let moving = false
-    if (!this.gizmo.dragging && !this.selectionPointer?.direct) {
+    this.syncViewCamera()
+    // Through a camera the view follows the camera, until the hand moves it.
+    const following = this.viewing !== null && !this.pilot
+    if (!this.gizmo.dragging && !this.selectionPointer?.direct && !following) {
       moving = this.rig.update((start - this.last) / 1000)
+      if (this.pilot) {
+        if (moving || this.rig.active) this.pilot.last = start
+        else if (start - this.pilot.last > PILOT_SETTLE_MS) this.commitPilot()
+      }
     }
     this.camera.updateMatrixWorld()
     this.last = start
     this.solveAll()
+    this.followViewCamera()
     this.showObjects(true)
     if (this.inset) {
       // The inset sees the shot; the work view around it shows the paths alone.
@@ -764,7 +851,11 @@ export class Viewport {
     this.stats.fps = this.frameTimes.length
     // Keep drawing while the camera eases or a drag is under way. A frame that continues an
     // animation keeps `last` at this frame's start, so the camera's step includes render time.
-    if (!this.raf && (moving || this.rig.active || this.gizmo.dragging || this.selectionPointer))
+    // A move through a camera waits for the view to rest, so keep drawing until it's written.
+    if (
+      !this.raf &&
+      (moving || this.rig.active || this.gizmo.dragging || this.selectionPointer || this.pilot)
+    )
       this.raf = requestAnimationFrame(this.tick)
   }
 
@@ -792,6 +883,7 @@ export class Viewport {
           solvePose(entry.skeleton, entry.clip, frame, entry.pose)
           this.placeBones(entry)
         }
+        this.followViewCamera()
         this.renderer.render(this.scene, this.camera)
         context.drawImage(
           this.canvas,
@@ -809,6 +901,7 @@ export class Viewport {
     } finally {
       for (const child of hidden) child.visible = true
       this.solveAll()
+      this.followViewCamera()
       this.renderer.render(this.scene, this.camera)
       this.outline.render(this.renderer, this.camera)
     }
@@ -888,6 +981,119 @@ export class Viewport {
       bone.matrixWorld.fromArray(w, i * WORLD_STRIDE)
       bone.matrixWorldNeedsUpdate = false
     })
+    entry.frustum?.matrixWorld.fromArray(w, 0)
+  }
+
+  private lookThrough(): Entry | null {
+    if (!this.viewCameraId || this.setupPreview || this.inset) return null
+    const entry = this.entries.get(this.viewCameraId)
+    return entry && isCamera(entry.character) ? entry : null
+  }
+
+  /** Go into or out of a camera's view, keeping the free view to come back to. */
+  private syncViewCamera(next = this.lookThrough()?.character.id ?? null): void {
+    if (next === this.viewing) return
+    if (this.pilot) this.commitPilot()
+    const controls = this.rig.controls
+    if (!this.viewing) {
+      this.perspectiveView = {
+        position: controls.getPosition(new Vector3()),
+        target: controls.getTarget(new Vector3()),
+      }
+    } else if (!next && this.perspectiveView) {
+      const { position: p, target: t } = this.perspectiveView
+      this.perspectiveView = null
+      void controls.setLookAt(p.x, p.y, p.z, t.x, t.y, t.z, false)
+    }
+    this.viewing = next
+    this.invalidate()
+    this.cancelTransform('view camera changed')
+    this.applyRigLock()
+    this.applyVisibility()
+    if (this.state) this.paintSelection(this.state)
+    this.updateGizmo()
+  }
+
+  /** Put the view where the camera it looks through is on this frame. */
+  private followViewCamera(): void {
+    const entry = this.viewing && !this.pilot ? this.entries.get(this.viewing) : undefined
+    if (!entry) return
+    this.viewMatrix.fromArray(entry.pose.world, 0)
+    this.viewMatrix.decompose(this.camera.position, this.camera.quaternion, this.viewScale)
+    this.camera.updateMatrixWorld()
+  }
+
+  /** The hand started moving the view. Through a camera, the camera goes with it. */
+  private beginPilot(): void {
+    if (!this.viewing) return
+    this.invalidate()
+    if (this.pilot) {
+      this.pilot.last = performance.now()
+      return
+    }
+    const position = this.camera.position.clone()
+    const forward = new Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion)
+    const target = forward
+      .clone()
+      .multiplyScalar(this.focusDistance(position, forward))
+      .add(position)
+    // The controls turn about a point ahead of the camera and keep it upright.
+    void this.rig.controls.setLookAt(
+      position.x,
+      position.y,
+      position.z,
+      target.x,
+      target.y,
+      target.z,
+      false,
+    )
+    this.pilot = {
+      last: performance.now(),
+      position,
+      rotation: this.camera.quaternion.clone(),
+      frame: this.state?.playhead.frame ?? 0,
+    }
+    this.events.cameraMoveStart(this.viewing)
+  }
+
+  private commitPilot(): void {
+    const pilot = this.pilot
+    const id = this.viewing
+    this.pilot = null
+    if (!pilot || !id) return
+    const { position, quaternion } = this.camera
+    if (
+      position.distanceToSquared(pilot.position) < 1e-12 &&
+      1 - Math.abs(quaternion.dot(pilot.rotation)) < 1e-12
+    )
+      return
+    this.events.cameraMove(id, position.toArray(), quaternion.toArray(), pilot.frame)
+  }
+
+  /** How far ahead of a camera to turn about: as far as the middle of what's in the scene. */
+  private focusDistance(position: Vector3, forward: Vector3): number {
+    const bounds = new Box3()
+    for (const { character, assets } of this.entries.values()) {
+      if (!isCamera(character) && !character.hidden) bounds.expandByObject(assets.root)
+    }
+    const along = bounds.isEmpty() ? 5 : bounds.getCenter(new Vector3()).sub(position).dot(forward)
+    return MathUtils.clamp(along, 1, 50)
+  }
+
+  /** Locking holds the shot's camera; around an inset, the work view stays free. */
+  private applyRigLock(): void {
+    this.rig.setLocked(
+      (this.cameraLocked && !this.inset) ||
+        (this.viewing !== null && this.locked.has(this.viewing)),
+    )
+  }
+
+  private applyVisibility(): void {
+    for (const entry of this.entries.values()) {
+      const shown = !entry.character.hidden && entry.character.id !== this.viewing
+      entry.assets.root.visible = shown
+      if (entry.frustum) entry.frustum.visible = shown
+    }
   }
 
   private solveAll(): void {
@@ -941,7 +1147,11 @@ export class Viewport {
 
   /** A hidden or locked object ignores the pointer: no joints, controls, gizmo or picks. */
   private interactive(entry: Entry): boolean {
-    return !entry.character.hidden && !this.locked.has(entry.character.id)
+    return (
+      !entry.character.hidden &&
+      !this.locked.has(entry.character.id) &&
+      entry.character.id !== this.viewing
+    )
   }
 
   private showJointOverlay(entry: Entry): boolean {
@@ -1280,24 +1490,36 @@ export class Viewport {
     return best?.ref ?? null
   }
 
-  /** The meshes of the selected objects, or of every object when none is selected. */
+  /**
+   * The meshes of the selected objects, or of every object but the cameras when none is
+   * selected. Never the camera the view looks through: the view can't frame itself.
+   */
   private objectBounds(): Box3 {
-    const picked = this.state?.selection.objects ?? []
+    const picked = (this.state?.selection.objects ?? []).filter((id) => id !== this.viewing)
     const bounds = new Box3()
     for (const { assets, character } of this.entries.values()) {
-      if (!picked.length || picked.includes(character.id)) bounds.expandByObject(assets.root, true)
+      if (picked.length ? picked.includes(character.id) : !isCamera(character))
+        bounds.expandByObject(assets.root, true)
     }
     return bounds
+  }
+
+  /** The selected joints, less the camera the view looks through. */
+  private selectedJoints(): JointRef[] {
+    const selected = this.state?.selection.joints ?? []
+    return this.viewing
+      ? selected.filter(({ characterId }) => characterId !== this.viewing)
+      : selected
   }
 
   /** The middle of the selected joints or objects, for the view to turn about. */
   private selectionCenter(): Vector3 | null {
     if (this.setupPreview) return null
-    if (this.state?.selection.objects.length) {
+    if (this.state?.selection.objects.some((id) => id !== this.viewing)) {
       const bounds = this.objectBounds()
       return bounds.isEmpty() ? null : bounds.getCenter(new Vector3())
     }
-    const selected = this.state?.selection.joints ?? []
+    const selected = this.selectedJoints()
     if (selected.length === 0) return null
     const center = new Vector3()
     let count = 0
@@ -1404,4 +1626,31 @@ function outlinedJoints(
     if (parent >= 0 && covered.has(parent) && !owned.has(joint)) covered.add(joint)
   }
   return covered
+}
+
+/**
+ * A camera drawn as its view alone: lines from the lens out to a 16:9 frame, with a triangle on
+ * top for up. It has no surface, so it never hides what it looks at.
+ */
+function cameraLines(): BufferGeometry {
+  const z = -FRUSTUM_DEPTH
+  const h = FRUSTUM_DEPTH * Math.tan(MathUtils.degToRad(FIELD_OF_VIEW) / 2)
+  const w = h * FRUSTUM_ASPECT
+  const corners = [
+    [-w, -h, z],
+    [w, -h, z],
+    [w, h, z],
+    [-w, h, z],
+  ] as const
+  const points: number[] = []
+  corners.forEach((corner, i) => {
+    points.push(0, 0, 0, ...corner, ...corner, ...corners[(i + 1) % 4]!)
+  })
+  const top = h * 1.15
+  const peak = h * 1.55
+  const half = w * 0.35
+  points.push(-half, top, z, half, top, z, half, top, z, 0, peak, z, 0, peak, z, -half, top, z)
+  const geometry = new BufferGeometry()
+  geometry.setAttribute('position', new Float32BufferAttribute(points, 3))
+  return geometry
 }

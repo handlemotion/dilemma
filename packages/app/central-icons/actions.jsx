@@ -26,6 +26,7 @@ import { IconScissors2 } from '@central-icons-react/round-outlined-radius-3-stro
 import { IconSplit } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconSplit'
 import { IconSquareBehindSquare2 } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconSquareBehindSquare2'
 import { IconTrashCanSimple } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconTrashCanSimple'
+import { ActionIcon as BuiltinIcon } from '../src/icons/builtin-actions.tsx'
 
 const glyphs = {
   undo: IconArrowUndoUp,
@@ -62,5 +63,7 @@ const glyphs = {
 /** @type {typeof import('../src/icons/builtin-actions.tsx').ActionIcon} */
 export function ActionIcon({ name, size = 20 }) {
   const Glyph = glyphs[name]
+  // Glyphs the licensed set has no match for keep the built-in drawing.
+  if (!Glyph) return <BuiltinIcon name={name} size={size} />
   return <Glyph size={size} ariaHidden focusable="false" />
 }

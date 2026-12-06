@@ -3,6 +3,11 @@ import {
   groupCommands,
   removeCharacter,
   primitiveShape,
+  isCamera,
+  evaluatedTracks,
+  setJointRest,
+  type Quat,
+  type Vec3,
   type Command,
   addTransformLayer,
   removeTransformLayer,
@@ -1259,7 +1264,83 @@ export function beginTransform(joint: JointRef) {
         )
         return
       }
+      if (
+        character &&
+        isCamera(character) &&
+        key.channel !== 'control' &&
+        key.channel !== 'ikTarget'
+      ) {
+        // Keys in a lower layer would hide a new rest: key the edit into the current layer.
+        if (cameraAnimates(sceneClip(editor.getState(), character.id), key.channel)) {
+          runKey(
+            character.id,
+            draft.frame,
+            [{ joint: joint.joint, key }],
+            [],
+            describeEdit(character, joint, key.channel, draft.frame),
+          )
+        } else restCamera(character, [{ joint: joint.joint, key }])
+        return
+      }
       stageTransforms([{ joint, key }])
     },
   }
+}
+
+/**
+ * Put a camera where the view moved it. Animated, it keys both channels on its own take at the
+ * playhead; otherwise the move becomes where it rests, so it stays put on every frame.
+ */
+export function moveCamera(
+  characterId: string,
+  translation: Vec3,
+  rotation: Quat,
+  frame = keyFrame(),
+): void {
+  const state = editor.getState()
+  const character = findCharacter(state.doc, characterId)
+  if (!character || !isCamera(character)) return
+  useUi.getState().setPlaying(false)
+  const keys: JointKey[] = [
+    { joint: 0, key: { channel: 'translations', value: translation } },
+    { joint: 0, key: { channel: 'rotations', value: rotation } },
+  ]
+  const clip = sceneClip(state, characterId)
+  const animated =
+    useUi.getState().autoKey || keys.some(({ key }) => cameraAnimates(clip, key.channel))
+  if (!animated) {
+    restCamera(character, keys)
+    return
+  }
+  editor.run(
+    setTransformKeys(
+      clip ?? blankClip(characterId),
+      frame,
+      keys,
+      [],
+      `Move ${character.name} at frame ${frame}`,
+      clip && editingLayer(clip)?.id,
+    ),
+  )
+}
+
+/** Whether any layer that plays keys this channel of a camera, so its rest would be hidden. */
+function cameraAnimates(clip: Clip | undefined, channel: TransformChannel): boolean {
+  return Boolean(
+    clip &&
+    evaluatedTracks(clip).some((track) => track.joint === 0 && channelHasKeys(track[channel])),
+  )
+}
+
+/** A camera has no pose to fall back on: a move it doesn't key becomes where it rests. */
+function restCamera(character: Character, edits: readonly JointKey[]): void {
+  const joint = character.skeleton.joints[0]
+  if (!joint) return
+  const rest = { ...joint.rest }
+  for (const { key } of edits) {
+    if (key.channel === 'translations') rest.translation = key.value
+    else if (key.channel === 'rotations') rest.rotation = key.value
+    else rest.scale = key.value
+  }
+  editor.run(setJointRest(character.id, 0, rest, `Move ${character.name}`))
 }

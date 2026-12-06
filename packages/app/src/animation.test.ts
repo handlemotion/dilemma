@@ -25,6 +25,7 @@ import {
   toggleObjectHidden,
   toggleAxisKey,
   toggleLayers,
+  moveCamera,
 } from './animation.ts'
 import { timelineRows } from './components/timeline-tracks.ts'
 import { editor, stepEditHistory } from './editor.ts'
@@ -563,3 +564,57 @@ it('deletes the objects picked in the outliner or the timeline', () => {
 const rest = (): Transform => ({ translation: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] })
 
 const picks = () => [useUi.getState().activeTimelineRow, useUi.getState().timelineRange]
+
+it('keeps an unkeyed camera move as its rest and keys an animated camera at the move start', () => {
+  const cameraRest = {
+    translation: [0, 1, 5],
+    rotation: [0, 0, 0, 1],
+    scale: [1, 1, 1],
+  } as Transform
+  const camera: Character = {
+    id: 'cam',
+    name: 'Camera',
+    source: { uri: 'primitive:camera' },
+    skeleton: { joints: [{ id: 'object', name: 'Object', parent: -1, rest: cameraRest }] },
+  }
+  const take = { id: 'take', name: 'Camera', characterId: 'cam', fps: 30, start: 0, end: 60 }
+  editor.load({ ...emptyDocument(), characters: [camera], clips: [{ ...take, tracks: [] }] })
+  moveCamera('cam', [1, 2, 3], [0, 0, 0, 1], 0)
+  expect(editor.getState().doc.characters[0]?.skeleton.joints[0]?.rest.translation).toEqual([
+    1, 2, 3,
+  ])
+  editor.undo()
+  expect(editor.getState().doc.characters[0]).toEqual(camera)
+
+  // Keys in a lower layer, an empty layer on top: the move keys, the rest stays.
+  editor.load({
+    ...emptyDocument(),
+    characters: [camera],
+    clips: [
+      {
+        ...take,
+        tracks: [],
+        layers: [
+          {
+            id: 'base',
+            name: 'Base',
+            muted: false,
+            tracks: [{ joint: 0, translations: { frames: [0], values: [0, 1, 5] } }],
+          },
+          { id: 'top', name: 'Top', muted: false, tracks: [] },
+        ],
+      },
+    ],
+  })
+  editor.setPlayhead({ clipId: 'take', frame: 9 })
+  moveCamera('cam', [4, 5, 6], [0, 0, 0, 1], 3)
+  const { doc } = editor.getState()
+  expect(doc.characters[0]?.skeleton.joints[0]?.rest).toEqual(cameraRest)
+  const top = doc.clips[0]?.layers?.find(({ id }) => id === 'top')
+  const keyed = axisCurves(top?.tracks[0]?.translations, 'translations')
+  expect(keyed.map((axis) => axis.map(({ frame, value }) => [frame, value]))).toEqual([
+    [[3, 4]],
+    [[3, 5]],
+    [[3, 6]],
+  ])
+})

@@ -16,6 +16,7 @@ import {
   setEffectorPin,
   setRig,
   setCharacterHidden,
+  setJointRest,
   setLimbTargetKey,
   setRotationKey,
   setSceneTiming,
@@ -23,7 +24,14 @@ import {
   setTransformKeys,
 } from './commands.ts'
 import type { Contact } from './contact.ts'
-import { DOCUMENT_VERSION, emptyDocument, type Character, type Clip } from './document.ts'
+import {
+  DOCUMENT_VERSION,
+  emptyDocument,
+  isCamera,
+  primitiveShape,
+  type Character,
+  type Clip,
+} from './document.ts'
 import { Editor } from './editor.ts'
 import { DocumentVersionError, migrate } from './migrate.ts'
 import { buildRig } from './rig.ts'
@@ -593,5 +601,32 @@ describe('retimeSpan', () => {
     expect([...retimeSpan([0, 1, 2, 10], 'end', 5)!.values()]).toEqual([0, 1, 2, 5])
     expect([...retimeSpan([0, 8, 9, 10], 'end', 3)!.values()]).toEqual([0, 1, 2, 3])
     expect(retimeSpan([0, 8, 9, 10], 'end', 2)).toBeUndefined()
+  })
+})
+
+describe('cameras', () => {
+  it('are built-in objects that look down -Z', () => {
+    expect(primitiveShape('primitive:camera')).toBe('camera')
+    expect(isCamera({ source: { uri: 'primitive:camera' } })).toBe(true)
+    expect(isCamera({ source: { uri: 'primitive:cube' } })).toBe(false)
+  })
+
+  it('keep a move without keys as their rest, and undo it', () => {
+    const editor = new Editor()
+    editor.run(addCharacter(character('cam', 1)))
+    const before = editor.getState().doc
+    const rest = {
+      translation: [1, 2, 3] as [number, number, number],
+      rotation: [0, Math.SQRT1_2, 0, Math.SQRT1_2] as [number, number, number, number],
+      scale: [1, 1, 1] as [number, number, number],
+    }
+    editor.run(setJointRest('cam', 0, rest, 'Move camera'))
+    expect(editor.getState().doc.characters[0]?.skeleton.joints[0]?.rest).toEqual(rest)
+    editor.undo()
+    expect(editor.getState().doc).toEqual(before)
+    expect(() => editor.run(setJointRest('cam', 4, rest))).toThrow()
+    expect(() =>
+      editor.run(setJointRest('cam', 0, { ...rest, translation: [Number.NaN, 0, 0] })),
+    ).toThrow()
   })
 })

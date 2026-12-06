@@ -603,6 +603,116 @@ export function deleteClipKeys(
   )
 }
 
+/**
+ * Move the keys between `start` and `end` by `delta` frames. A moved key replaces a key it
+ * lands on, and the clip grows to hold the moved keys when they stay inside the scene.
+ */
+export function moveClipKeys(
+  id: string,
+  joints: number[],
+  start: number,
+  end: number,
+  delta: number,
+  {
+    channels = TRANSFORM_CHANNELS,
+    layerId,
+    limb = false,
+    controls = [],
+  }: {
+    layerId?: string | undefined
+    channels?: readonly TransformChannel[]
+    limb?: boolean
+    controls?: readonly ControlId[]
+  } = {},
+): Command {
+  const jointSet = new Set(joints)
+  return editClip(
+    id,
+    'Move keys',
+    (source, doc) => {
+      if (!source) throw new Error(`No clip ${id}.`)
+      if (!Number.isInteger(delta)) throw new Error('Move keys by whole frames.')
+      const clip = includeSceneFrames(source, doc.sceneTiming, start + delta, end + delta)
+      const move = <T extends KeyChannel>(channel: T, stride: number) =>
+        shiftRange(channel, stride, start, end, delta, clip.start, clip.end)
+      const tracks = clip.tracks.map((track): JointTrack => {
+        if (!jointSet.has(track.joint)) return track
+        const next = { ...track }
+        for (const name of channels) {
+          const channel = track[name]
+          if (channel) next[name] = move(channel, name === 'rotations' ? 4 : 3)
+        }
+        return next
+      })
+      const next = { ...clip, tracks }
+      if (limb && clip.limb) next.limb = { ...clip.limb, targets: move(clip.limb.targets, 3) }
+      if (controls.length && clip.controls) {
+        next.controls = { ...clip.controls }
+        for (const control of controls) {
+          const channel = next.controls[control]
+          if (channel)
+            next.controls[control] = move(channel, controlKind(control) === 'rotation' ? 4 : 3)
+        }
+      }
+      return next
+    },
+    undefined,
+    layerId,
+  )
+}
+
+/** Move one axis' keys between `start` and `end` by `delta`; a moved key replaces one it lands on. */
+export function shiftCurveKeys(
+  keys: readonly CurveKey[],
+  start: number,
+  end: number,
+  delta: number,
+): CurveKey[] {
+  const inside = (frame: number) => frame >= start && frame <= end
+  const moved = keys
+    .filter(({ frame }) => inside(frame))
+    .map((key) => ({ ...key, frame: key.frame + delta }))
+  const landed = new Set(moved.map(({ frame }) => frame))
+  return [...keys.filter(({ frame }) => !inside(frame) && !landed.has(frame)), ...moved].toSorted(
+    (a, b) => a.frame - b.frame,
+  )
+}
+
+function shiftRange<T extends KeyChannel>(
+  channel: T,
+  stride: number,
+  start: number,
+  end: number,
+  delta: number,
+  first: number,
+  last: number,
+): T {
+  const fits = (frame: number) =>
+    frame < start || frame > end || (frame + delta >= first && frame + delta <= last)
+  if (channel.curves) {
+    if (!channel.curves.every((keys) => keys.every(({ frame }) => fits(frame))))
+      throw new Error('Keys must stay inside the scene.')
+    return {
+      curves: channel.curves.map((keys) => shiftCurveKeys(keys, start, end, delta)) as AxisCurves,
+    } as T
+  }
+  const { frames, values } = channel
+  if (!frames.every(fits)) throw new Error('Keys must stay inside the scene.')
+  const entries = frames.map((frame, index) => ({
+    frame: frame >= start && frame <= end ? frame + delta : frame,
+    moved: frame >= start && frame <= end,
+    values: values.slice(index * stride, (index + 1) * stride),
+  }))
+  const landed = new Set(entries.filter(({ moved }) => moved).map(({ frame }) => frame))
+  const kept = entries
+    .filter(({ moved, frame }) => moved || !landed.has(frame))
+    .toSorted((a, b) => a.frame - b.frame)
+  return {
+    frames: kept.map(({ frame }) => frame),
+    values: kept.flatMap((entry) => entry.values),
+  } as T
+}
+
 export function deleteRotationKeys(
   id: string,
   joints: number[],

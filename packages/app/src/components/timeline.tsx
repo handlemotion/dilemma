@@ -21,6 +21,7 @@ import {
 } from 'react'
 import {
   layerPick,
+  moveSelectedKeys,
   selectLayerHeader,
   selectLayer,
   toggleLayers,
@@ -117,6 +118,15 @@ type Drag = { pointer: number; anchor: number } & (
       clip: Clip
     }
   | { mode: 'scrub' }
+  | {
+      mode: 'keys'
+      rowId: TimelineRowId
+      /** The key under the press, and how far the selected keys have been dragged from it. */
+      from: number
+      delta: number
+      /** Whether the key was already selected, so a click without a drag keeps the selection. */
+      held: boolean
+    }
   | { mode: 'contact'; action: ContactDragMode; contact: Contact; edge: number }
   | { mode: 'start' | 'end' | 'move'; workStart: number; workEnd: number }
 )
@@ -407,6 +417,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
         trackList.current?.scrollTop ?? 0,
         selected?.id,
         preview,
+        drag?.mode === 'keys' ? drag.delta : 0,
       )
     }
     paint.current()
@@ -578,6 +589,14 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
         : 'end'
     }
     return pointer > x(workStart) && pointer < x(workEnd) ? 'move' : 'scrub'
+  }
+
+  /** Select one key, the way a click on it does. */
+  function selectKey(row: TimelineRow, key: number) {
+    const ui = useUi.getState()
+    if (!row.layer && !row.owner) activateRow(row.id)
+    ui.setTimelineRange({ clipId, rowId: row.id, anchor: key, edge: key })
+    if (row.layer) ui.setActiveTimelineRow(null)
   }
 
   function activateRow(rowId: TimelineRowId) {
@@ -1156,6 +1175,13 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                   useUi.getState().setSelectedContact(null)
                   if (row.id === 'ik') useUi.getState().setCurveProperty('ikTarget')
                   activateRow(row.id)
+                  // Picking a property picks every key on it, ready to move or delete.
+                  const first = row.frames[0]
+                  const last = row.frames.at(-1)
+                  if (clipId && first !== undefined && last !== undefined)
+                    useUi
+                      .getState()
+                      .setTimelineRange({ clipId, rowId: row.id, anchor: first, edge: last })
                   if (joint === null) return
                   selectJoints([
                     {
@@ -1188,7 +1214,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
             id="timeline-frames"
             aria-label="Timeline frames"
             aria-description={`Frame ${frame}.${rangeDescription}${contactDescription} Drag a layer edge grip to move its outer key. Drag across rows and frames to select keys. Pinch, or scroll with Alt held, to zoom; scroll sideways or with Shift held to pan; press equals or minus to zoom in or out. Backspace or Delete removes selected keys. Use arrows to seek, Shift and arrows to select, comma and period to jump between keys, B to set the work area start, or N to set its end.`}
-            className="block h-full min-h-0 w-full touch-none cursor-crosshair bg-timeline outline-none"
+            className="block h-full min-h-0 w-full touch-none cursor-default bg-timeline outline-none"
             onKeyDown={(e) => handleTimelineKey(e, keyboardRow.id)}
             onPointerDown={(e) => {
               if (e.button !== 0 || !e.isPrimary) return
@@ -1230,6 +1256,37 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                 return
               }
               useUi.getState().setSelectedContact(null)
+              const key =
+                mode === 'select' && row ? keyAt(row, e.clientX, e.clientY, rect) : undefined
+              if (row && key !== undefined) {
+                const current = useUi.getState().timelineRange
+                const held = Boolean(
+                  current &&
+                  current.clipId === clipId &&
+                  key >= Math.min(current.anchor, current.edge) &&
+                  key <= Math.max(current.anchor, current.edge) &&
+                  (current.marquee?.rows ?? [current.rowId]).some(
+                    (id) =>
+                      id === row.id ||
+                      id === 'character' ||
+                      (row.owner !== undefined && id === `layer:${row.owner}`),
+                  ),
+                )
+                if (!held) selectKey(row, key)
+                gesture.current = {
+                  pointer,
+                  anchor: key,
+                  mode: 'keys',
+                  rowId: row.id,
+                  from: key,
+                  delta: 0,
+                  held,
+                }
+                e.currentTarget.style.cursor = cursorFor('keys', true)
+                e.currentTarget.setPointerCapture(pointer)
+                paint.current?.()
+                return
+              }
               if (mode === 'select') {
                 gesture.current = {
                   pointer,
@@ -1268,6 +1325,10 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                   e.currentTarget.style.cursor = 'ew-resize'
                   return
                 }
+                if (row && keyAt(row, e.clientX, e.clientY, rect) !== undefined) {
+                  e.currentTarget.style.cursor = cursorFor('keys')
+                  return
+                }
                 const hit = contactHit(row, e.clientX, rect)
                 e.currentTarget.style.cursor = cursorFor(
                   hit?.action ?? modeAt(e.clientX, e.clientY, rect),
@@ -1294,6 +1355,17 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                 case 'scrub':
                   seek(edge)
                   break
+                case 'keys': {
+                  const held = useUi.getState().timelineRange
+                  const low = held ? Math.min(held.anchor, held.edge) : drag.from
+                  const high = held ? Math.max(held.anchor, held.edge) : drag.from
+                  const delta = Math.max(start - low, Math.min(end - high, edge - drag.from))
+                  if (delta !== drag.delta) {
+                    drag.delta = delta
+                    paint.current?.()
+                  }
+                  break
+                }
                 case 'start':
                   setWorkArea({ start: Math.min(edge, drag.workEnd), end: drag.workEnd })
                   break
@@ -1316,6 +1388,19 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
               if (drag.mode === 'start' || drag.mode === 'end' || drag.mode === 'move') {
                 const area = useUi.getState().workArea
                 if (area) commitWorkArea(area)
+                return
+              }
+              if (drag.mode === 'keys') {
+                gesture.current = null
+                if (drag.delta) {
+                  moveSelectedKeys(drag.delta)
+                  seek(drag.from + drag.delta)
+                } else {
+                  const row = rows.find((item) => item.id === drag.rowId)
+                  if (row && drag.held) selectKey(row, drag.from)
+                  seek(drag.from)
+                }
+                paint.current?.()
                 return
               }
               if (drag.mode === 'span') {
@@ -1445,8 +1530,8 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
 
 function cursorFor(mode: string, dragging = false): string {
   if (mode === 'start' || mode === 'end') return 'ew-resize'
-  if (mode === 'move') return dragging ? 'grabbing' : 'grab'
-  return mode === 'scrub' ? 'ew-resize' : 'crosshair'
+  if (mode === 'move' || mode === 'keys') return dragging ? 'grabbing' : 'grab'
+  return mode === 'scrub' ? 'ew-resize' : 'default'
 }
 
 function draw(
@@ -1464,6 +1549,8 @@ function draw(
   scrollTop: number,
   selectedContactId: string | undefined,
   preview: Contact | undefined,
+  /** Frames the selected keys are being dragged by. */
+  keyShift: number,
 ): void {
   const dpr = window.devicePixelRatio
   const width = el.clientWidth
@@ -1624,8 +1711,8 @@ function draw(
     }
     const selectedRange = !range?.marquee && range?.rowId === row.id ? range : null
     if (selectedRange && selectedRange.anchor !== selectedRange.edge) {
-      const left = x(Math.min(selectedRange.anchor, selectedRange.edge))
-      const right = x(Math.max(selectedRange.anchor, selectedRange.edge))
+      const left = x(Math.min(selectedRange.anchor, selectedRange.edge) + keyShift)
+      const right = x(Math.max(selectedRange.anchor, selectedRange.edge) + keyShift)
       const span = Math.max(1, right - left)
       ctx.save()
       ctx.fillStyle = blue
@@ -1653,8 +1740,8 @@ function draw(
       // A layer bar marks its first and last keys with its grips, and an open layer lists its keys below.
       if (!selected && (row.open || (hasGrips && (f === first || f === last)))) continue
       const path = selected ? selectedKeys : idleKeys
-      const radius = selected ? keySize + 1 : keySize
-      const cx = x(f)
+      const radius = selected ? keySize + 0.5 : keySize
+      const cx = x(selected ? f + keyShift : f)
       path.moveTo(cx, mid - radius)
       path.lineTo(cx + radius, mid)
       path.lineTo(cx, mid + radius)
@@ -1671,9 +1758,6 @@ function draw(
     ctx.strokeStyle = row.layer ? 'rgba(29, 17, 66, 0.35)' : 'rgba(0,0,0,0.45)'
     ctx.lineWidth = 1
     ctx.stroke(idleKeys)
-    ctx.strokeStyle = '#18202b'
-    ctx.lineWidth = 5
-    ctx.stroke(selectedKeys)
     ctx.fill(selectedKeys)
     ctx.globalCompositeOperation = 'multiply'
     ctx.globalAlpha = selectionOpacity
@@ -1681,7 +1765,7 @@ function draw(
     ctx.fill(selectedKeys)
     ctx.globalAlpha = 1
     ctx.globalCompositeOperation = 'source-over'
-    ctx.lineWidth = 2.5
+    ctx.lineWidth = 1.5
     /* oxlint-enable unicorn/no-array-fill-with-reference-type */
     ctx.strokeStyle = '#40a7ff'
     ctx.stroke(selectedKeys)

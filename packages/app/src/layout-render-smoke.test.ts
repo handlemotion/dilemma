@@ -60,7 +60,7 @@ it('renders the dock tabs, the viewport header, the workspace toolbar and the ti
       'Tween',
       'Hold Pose',
       'Motion Paths',
-      'Motion Paths with Camera View',
+      'Motion Paths Only',
     ]) {
       expect(animation).toContain(`aria-label="${label}"`)
       expect(toolbar).not.toContain(`aria-label="${label}"`)

@@ -1,5 +1,4 @@
 import type { JointRef } from '@dilemma/core'
-import { WORLD_STRIDE } from '@dilemma/solve'
 import {
   BufferAttribute,
   BufferGeometry,
@@ -19,12 +18,16 @@ import { LineMaterial } from 'three/addons/lines/LineMaterial.js'
 /** Which part of a key on a motion path: the key itself or one of its tangent handles. */
 export type MotionPathPart = 'key' | 'in' | 'out'
 
+type Point = readonly [number, number, number]
+
 /** A key on a motion path, with its handles, all in world space. */
 export interface MotionPathKey {
   frame: number
-  position: readonly [number, number, number]
-  in?: readonly [number, number, number] | undefined
-  out?: readonly [number, number, number] | undefined
+  position: Point
+  in?: Point | undefined
+  out?: Point | undefined
+  /** The sides whose segment curves. A straight side's handle shows only on a hovered key. */
+  curved?: { in: boolean; out: boolean } | undefined
 }
 
 /** One joint's path over a frame range, sampled by the app. */
@@ -34,8 +37,6 @@ export interface MotionPathData {
   end: number
   /** The path, as xyz triples. */
   points: Float32Array
-  /** One position per whole frame, for spacing ticks. Empty when frames would crowd. */
-  frames: Float32Array
   keys: readonly MotionPathKey[]
   /** Keys and handles can be dragged. */
   editable: boolean
@@ -54,20 +55,16 @@ export interface MotionPathHit extends MotionPathTarget {
   distance: number
 }
 
-const PATH_COLOR = '#c6cad3'
-const KEY_COLOR = '#3d9bff'
-const HANDLE_COLOR = '#3d9bff'
-const TICK_COLOR = '#9da2ad'
-const CURRENT_COLOR = '#fa4c4d'
-const KEY_SIZE = 9
-const HANDLE_SIZE = 7
-const TICK_SIZE = 3
-const CURRENT_SIZE = 8
-const PICK_RADIUS = 8
+const PATH_COLOR = '#9a9fa9'
+const ARM_COLOR = '#7c818b'
+const POINT_COLOR = '#4aa3ff'
+const KEY_SIZE = 7
+const HANDLE_SIZE = 5
+const PICK_RADIUS = 7
 
-const SHAPE = { ring: 0, square: 1, dot: 2 } as const
+const SHAPE = { ring: 0, square: 1 } as const
 
-/** Round rings, square outlines and dots in screen pixels, filled when hovered or held. */
+/** Hollow rings and squares a pixel thick in screen space, filled when hovered or held. */
 function markerMaterial(pixelRatio: number): ShaderMaterial {
   return new ShaderMaterial({
     uniforms: { pixelRatio: { value: pixelRatio } },
@@ -76,15 +73,12 @@ function markerMaterial(pixelRatio: number): ShaderMaterial {
       attribute float size;
       attribute float shape;
       attribute float fill;
-      attribute vec3 color;
       varying float vShape;
       varying float vFill;
       varying float vSize;
-      varying vec3 vColor;
       void main() {
         vShape = shape;
         vFill = fill;
-        vColor = color;
         vSize = size * pixelRatio;
         gl_PointSize = vSize + 2.0 * pixelRatio;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
@@ -92,22 +86,19 @@ function markerMaterial(pixelRatio: number): ShaderMaterial {
     `,
     fragmentShader: /* glsl */ `
       uniform float pixelRatio;
+      uniform vec3 color;
       varying float vShape;
       varying float vFill;
       varying float vSize;
-      varying vec3 vColor;
       void main() {
         vec2 p = (gl_PointCoord - 0.5) * (vSize + 2.0 * pixelRatio);
         float radius = vSize * 0.5;
-        float d = vShape > 0.5 && vShape < 1.5 ? max(abs(p.x), abs(p.y)) : length(p);
+        float d = vShape > 0.5 ? max(abs(p.x), abs(p.y)) : length(p);
         float outer = 1.0 - smoothstep(radius - 0.5, radius + 0.5, d);
-        if (outer <= 0.0) discard;
-        float stroke = 1.25 * pixelRatio;
-        float inner = 1.0 - smoothstep(radius - stroke - 0.5, radius - stroke + 0.5, d);
-        float solid = vShape > 1.5 ? 1.0 : vFill;
-        vec3 core = mix(vec3(0.11, 0.115, 0.13), vColor, solid);
-        float alpha = mix(outer, outer * mix(0.55, 1.0, solid), inner);
-        gl_FragColor = vec4(mix(vColor, core, inner), alpha);
+        float inner = 1.0 - smoothstep(radius - pixelRatio - 0.5, radius - pixelRatio + 0.5, d);
+        float alpha = max(outer - inner, inner * vFill);
+        if (alpha <= 0.0) discard;
+        gl_FragColor = vec4(color, alpha);
       }
     `,
     transparent: true,
@@ -122,7 +113,8 @@ interface Marker extends MotionPathTarget {
   point: Vector3
   shape: number
   size: number
-  color: string
+  /** A straight side's handle, shown only while its key is hovered or held. */
+  optional: boolean
 }
 
 const sameTarget = (a: MotionPathTarget | null, b: MotionPathTarget | null) =>
@@ -133,9 +125,15 @@ const sameTarget = (a: MotionPathTarget | null, b: MotionPathTarget | null) =>
   a.joint.characterId === b.joint.characterId &&
   a.joint.joint === b.joint.joint
 
+const sameKey = (a: MotionPathTarget | null, b: MotionPathTarget) =>
+  !!a &&
+  a.frame === b.frame &&
+  a.joint.characterId === b.joint.characterId &&
+  a.joint.joint === b.joint.joint
+
 /**
- * Draws motion paths: the path itself, a tick per frame for spacing, each key as a ring
- * and each tangent handle as a square on a thin arm. Picks keys and handles in screen space.
+ * Draws motion paths the way a vector tool draws a Bézier: a thin line, each key as a small
+ * ring on it and each tangent handle as a small square on a thin arm. Picks them in screen space.
  */
 export class MotionPaths {
   readonly group = new Group()
@@ -143,9 +141,8 @@ export class MotionPaths {
   /** Screen-space, since WebGL draws plain lines one pixel wide whatever their width. */
   private lineMaterial = new LineMaterial({
     color: PATH_COLOR,
-    linewidth: 2,
+    linewidth: 1.25,
     transparent: true,
-    opacity: 0.85,
     depthTest: false,
     depthWrite: false,
     allowOverride: false,
@@ -153,17 +150,14 @@ export class MotionPaths {
   private arms = new LineSegments(
     new BufferGeometry(),
     new LineBasicMaterial({
-      color: HANDLE_COLOR,
-      transparent: true,
-      opacity: 0.6,
+      color: ARM_COLOR,
       depthTest: false,
       depthWrite: false,
       allowOverride: false,
     }),
   )
-  private ticks: Points
   private markers: Points
-  private current: Points
+  private markerMaterial: ShaderMaterial
   private markerList: Marker[] = []
   private paths: readonly MotionPathData[] = []
   private hovered: MotionPathTarget | null = null
@@ -171,22 +165,15 @@ export class MotionPaths {
 
   constructor(pixelRatio: number) {
     this.group.visible = false
-    this.ticks = new Points(new BufferGeometry(), markerMaterial(pixelRatio))
-    this.markers = new Points(new BufferGeometry(), markerMaterial(pixelRatio))
-    this.current = new Points(new BufferGeometry(), markerMaterial(pixelRatio))
-    for (const object of [this.ticks, this.markers, this.current, this.arms]) {
-      object.frustumCulled = false
-    }
+    this.markerMaterial = markerMaterial(pixelRatio)
+    this.markerMaterial.uniforms.color = { value: rgb(POINT_COLOR) }
+    this.markers = new Points(new BufferGeometry(), this.markerMaterial)
+    this.markers.frustumCulled = false
+    this.arms.frustumCulled = false
     this.lines.renderOrder = 3
     this.arms.renderOrder = 4
-    this.ticks.renderOrder = 4
-    this.current.renderOrder = 5
     this.markers.renderOrder = 6
-    this.group.add(this.lines, this.arms, this.ticks, this.current, this.markers)
-  }
-
-  get visible(): boolean {
-    return this.group.visible
+    this.group.add(this.lines, this.arms, this.markers)
   }
 
   setData(paths: readonly MotionPathData[]): void {
@@ -204,37 +191,22 @@ export class MotionPaths {
       line.renderOrder = 3
       this.lines.add(line)
     }
-    // One playhead dot per path, sized to nothing while the playhead is outside its range.
-    this.setPoints(
-      this.current,
-      paths.map(() => ({
-        point: new Vector3(),
-        shape: SHAPE.dot,
-        size: 0,
-        color: CURRENT_COLOR,
-        fill: 1,
-      })),
-    )
-    const ticks = paths.flatMap((path) => Array.from(path.frames))
-    this.setPoints(
-      this.ticks,
-      Array.from({ length: ticks.length / 3 }, (_, i) => ({
-        point: new Vector3(ticks[i * 3], ticks[i * 3 + 1], ticks[i * 3 + 2]),
-        shape: SHAPE.dot,
-        size: TICK_SIZE,
-        color: TICK_COLOR,
-        fill: 1,
-      })),
-    )
     const markers: Marker[] = []
-    const arms: number[] = []
     for (const path of paths) {
       for (const key of path.keys) {
-        const position = new Vector3(...key.position)
+        markers.push({
+          joint: path.joint,
+          frame: key.frame,
+          part: 'key',
+          point: new Vector3(...key.position),
+          shape: SHAPE.ring,
+          size: KEY_SIZE,
+          optional: false,
+        })
+        if (!path.editable) continue
         for (const part of ['in', 'out'] as const) {
           const handle = key[part]
-          if (!handle || !path.editable) continue
-          arms.push(...key.position, ...handle)
+          if (!handle) continue
           markers.push({
             joint: path.joint,
             frame: key.frame,
@@ -242,55 +214,26 @@ export class MotionPaths {
             point: new Vector3(...handle),
             shape: SHAPE.square,
             size: HANDLE_SIZE,
-            color: HANDLE_COLOR,
+            optional: !(key.curved?.[part] ?? true),
           })
         }
-        markers.push({
-          joint: path.joint,
-          frame: key.frame,
-          part: 'key',
-          point: position,
-          shape: SHAPE.ring,
-          size: KEY_SIZE,
-          color: KEY_COLOR,
-        })
       }
     }
-    this.arms.geometry.dispose()
-    this.arms.geometry = new BufferGeometry()
-    if (arms.length)
-      this.arms.geometry.setAttribute('position', new BufferAttribute(new Float32Array(arms), 3))
-    this.arms.visible = arms.length > 0
     this.markerList = markers
-    this.paintMarkers()
+    this.paint()
   }
 
-  /** Fill the hovered and held key or handle. */
+  /** Fill the hovered and held key or handle, and show a hovered key's straight handles. */
   setHighlight(hovered: MotionPathTarget | null, held: MotionPathTarget | null): void {
     const same = (a: MotionPathTarget | null, b: MotionPathTarget | null) =>
       a === b || sameTarget(a, b)
     if (same(hovered, this.hovered) && same(held, this.held)) return
     this.hovered = hovered
     this.held = held
-    this.paintMarkers()
+    this.paint()
   }
 
-  /** Mark where each of a character's paths is at the playhead, from its solved world matrices. */
-  setFrame(characterId: string, frame: number, world: ArrayLike<number>): void {
-    const position = this.current.geometry.getAttribute('position') as BufferAttribute | undefined
-    const size = this.current.geometry.getAttribute('size') as BufferAttribute | undefined
-    if (!position || !size) return
-    this.paths.forEach(({ joint, start, end }, i) => {
-      if (joint.characterId !== characterId) return
-      const offset = joint.joint * WORLD_STRIDE + 12
-      position.setXYZ(i, world[offset]!, world[offset + 1]!, world[offset + 2]!)
-      size.setX(i, frame >= start && frame <= end ? CURRENT_SIZE : 0)
-    })
-    position.needsUpdate = true
-    size.needsUpdate = true
-  }
-
-  /** The nearest key or handle within reach of the pointer, handles first on a tie. */
+  /** The nearest shown key or handle within reach of the pointer, handles first on a tie. */
   pick(
     x: number,
     y: number,
@@ -303,6 +246,7 @@ export class MotionPaths {
     let best: MotionPathHit | null = null
     const p = new Vector3()
     for (const marker of this.markerList) {
+      if (!this.shown(marker)) continue
       if (!this.paths.find(({ joint }) => sameJoint(joint, marker.joint))?.editable) continue
       if (!accept(marker.joint)) continue
       p.copy(marker.point).project(camera)
@@ -326,48 +270,54 @@ export class MotionPaths {
   dispose(): void {
     for (const line of this.lines.children as Line2[]) line.geometry.dispose()
     this.lineMaterial.dispose()
-    for (const object of [this.arms, this.ticks, this.markers, this.current]) {
-      object.geometry.dispose()
-      ;(object.material as ShaderMaterial).dispose()
+    this.arms.geometry.dispose()
+    ;(this.arms.material as LineBasicMaterial).dispose()
+    this.markers.geometry.dispose()
+    this.markerMaterial.dispose()
+  }
+
+  /** Curved handles always show; a straight one only while its key is hovered or held. */
+  private shown(marker: Marker): boolean {
+    return !marker.optional || sameKey(this.hovered, marker) || sameKey(this.held, marker)
+  }
+
+  private paint(): void {
+    const shown = this.markerList.filter((marker) => this.shown(marker))
+    const arms: number[] = []
+    for (const marker of shown) {
+      if (marker.part === 'key') continue
+      const key = this.markerList.find((other) => other.part === 'key' && sameKey(other, marker))
+      if (key) arms.push(...key.point.toArray(), ...marker.point.toArray())
     }
-  }
-
-  private paintMarkers(): void {
-    this.setPoints(
-      this.markers,
-      this.markerList.map((marker) => {
-        const active = sameTarget(marker, this.held) || sameTarget(marker, this.hovered)
-        return { ...marker, fill: active ? 1 : 0, size: marker.size + (active ? 2 : 0) }
-      }),
+    this.arms.geometry.dispose()
+    this.arms.geometry = new BufferGeometry()
+    if (arms.length)
+      this.arms.geometry.setAttribute('position', new BufferAttribute(new Float32Array(arms), 3))
+    this.arms.visible = arms.length > 0
+    // Rings draw over handles, so a key stays readable where its handle sits on it.
+    const ordered = shown.toSorted(
+      (a, b) => (a.part === 'key' ? 1 : 0) - (b.part === 'key' ? 1 : 0),
     )
-  }
-
-  private setPoints(
-    object: Points,
-    points: { point: Vector3; shape: number; size: number; color: string; fill: number }[],
-  ): void {
-    object.geometry.dispose()
-    const geometry = new BufferGeometry()
-    const n = points.length
+    const n = ordered.length
     const position = new Float32Array(n * 3)
-    const color = new Float32Array(n * 3)
     const size = new Float32Array(n)
     const shape = new Float32Array(n)
     const fill = new Float32Array(n)
-    points.forEach((entry, i) => {
-      entry.point.toArray(position, i * 3)
-      color.set(rgb(entry.color), i * 3)
-      size[i] = entry.size
-      shape[i] = entry.shape
-      fill[i] = entry.fill
+    ordered.forEach((marker, i) => {
+      const active = sameTarget(marker, this.held) || sameTarget(marker, this.hovered)
+      marker.point.toArray(position, i * 3)
+      size[i] = marker.size + (active ? 2 : 0)
+      shape[i] = marker.shape
+      fill[i] = active ? 1 : 0
     })
+    this.markers.geometry.dispose()
+    const geometry = new BufferGeometry()
     geometry.setAttribute('position', new BufferAttribute(position, 3))
-    geometry.setAttribute('color', new BufferAttribute(color, 3))
     geometry.setAttribute('size', new BufferAttribute(size, 1))
     geometry.setAttribute('shape', new BufferAttribute(shape, 1))
     geometry.setAttribute('fill', new BufferAttribute(fill, 1))
-    object.geometry = geometry
-    object.visible = n > 0
+    this.markers.geometry = geometry
+    this.markers.visible = n > 0
   }
 }
 
@@ -375,8 +325,8 @@ function sameJoint(a: JointRef, b: JointRef): boolean {
   return a.characterId === b.characterId && a.joint === b.joint
 }
 
+/** In display space: the markers are flat screen-space UI, drawn without color management. */
 function rgb(hex: string): [number, number, number] {
   const value = Number.parseInt(hex.slice(1), 16)
-  // Colors stay in display space: the markers are drawn as flat screen-space UI.
   return [((value >> 16) & 255) / 255, ((value >> 8) & 255) / 255, (value & 255) / 255]
 }

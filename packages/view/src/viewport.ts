@@ -335,11 +335,6 @@ export class Viewport {
   setMotionPaths(paths: readonly MotionPathData[]): void {
     this.invalidate()
     this.motionPaths.setData(paths)
-    if (this.state) {
-      for (const entry of this.entries.values()) {
-        this.motionPaths.setFrame(entry.character.id, this.state.playhead.frame, entry.pose.world)
-      }
-    }
   }
 
   /**
@@ -755,9 +750,14 @@ export class Viewport {
     this.camera.updateMatrixWorld()
     this.last = start
     this.solveAll()
-    if (this.inset) this.renderInset(this.inset)
+    this.showObjects(true)
+    if (this.inset) {
+      // The inset sees the shot; the work view around it shows the paths alone.
+      this.renderInset(this.inset)
+      this.showObjects(false)
+    }
     this.renderer.render(this.scene, this.camera)
-    this.outline.render(this.renderer, this.camera)
+    if (!this.inset) this.outline.render(this.renderer, this.camera)
     this.stats.frameMs = performance.now() - start
     this.frameTimes.push(now)
     while (this.frameTimes.length > 0 && now - this.frameTimes[0]! > 1000) this.frameTimes.shift()
@@ -783,6 +783,7 @@ export class Viewport {
     const aspect = width / height
     const cropWidth = Math.min(sourceWidth, sourceHeight * aspect)
     const cropHeight = cropWidth / aspect
+    this.showObjects(true)
     const hidden = this.hideOverlays(true)
     const stills: string[] = []
     try {
@@ -812,6 +813,12 @@ export class Viewport {
       this.outline.render(this.renderer, this.camera)
     }
     return stills
+  }
+
+  /** Show or hide every object's meshes, leaving hidden objects hidden. */
+  private showObjects(shown: boolean): void {
+    for (const entry of this.entries.values())
+      entry.assets.root.visible = shown && !entry.character.hidden
   }
 
   /** Hide everything a final frame leaves out, returning what to show again. */
@@ -893,20 +900,19 @@ export class Viewport {
         entry.pose,
         this.transformPreviews.get(entry.character.id),
       )
-      this.motionPaths.setFrame(entry.character.id, playhead?.frame ?? 0, entry.pose.world)
       this.placeBones(entry)
       const preview =
         this.setupPreview?.characterId === entry.character.id ? this.setupPreview : null
       entry.overlay.update(
         entry.pose,
-        this.showJointOverlay(entry) && this.interactive(entry),
+        this.showJointOverlay(entry) && this.interactive(entry) && !this.inset,
         preview?.highlightedJoints,
         this.camera,
         this.canvas.clientHeight,
       )
       entry.controls.update(
         entry.pose,
-        !this.setupPreview && this.interactive(entry),
+        !this.setupPreview && this.interactive(entry) && !this.inset,
         this.selectedPoseControl(entry)?.control,
         this.camera,
         this.canvas.clientHeight,
@@ -1012,6 +1018,13 @@ export class Viewport {
         this.motionPaths.setHighlight(pathHit, pathHit)
       }
       this.canvas.setPointerCapture(event.pointerId)
+      return
+    }
+    if (this.inset) {
+      // With the objects out of view, only the paths and the gizmo take the pointer, and a
+      // click on empty space keeps the selection whose paths are shown.
+      if (canTransform && this.gizmo.grabHandle(event))
+        this.canvas.setPointerCapture(event.pointerId)
       return
     }
     const hit = this.pickControl(x, y) ?? this.pickSkeleton(x, y)

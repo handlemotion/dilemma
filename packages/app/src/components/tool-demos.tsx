@@ -23,7 +23,7 @@ export const toolDemoText: Record<ToolDemoName, string> = {
   holdPose: 'Copies the previous key to the playhead, so the pose holds until then.',
   pinEffector: 'Keeps the hand or foot planted while you move the body.',
   motionTrails:
-    'Draws the selected object’s path over the Preview range, a tick per frame. Drag a key or its handles to reshape the motion.',
+    'Draws the selected object’s path over the Preview range. Drag a key or its handles to reshape the motion.',
   splitShot: 'Cuts the shot at the playhead into two shots.',
   deleteShot: 'Removes the shot, and the shots after it close the gap.',
 }

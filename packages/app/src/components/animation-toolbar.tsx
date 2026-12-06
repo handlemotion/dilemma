@@ -271,10 +271,10 @@ export function MotionDisplayTools() {
         onClick={() => toggle('object')}
       />
       <ToolButton
-        label="Motion Paths with Camera View"
+        label="Motion Paths Only"
         hint={
           hint ??
-          'Works on the paths from a pulled-back view, with the shot’s camera inset at the top left'
+          'Hides the objects to show their paths alone, with the shot through its camera at the top left'
         }
         icon="motionPathView"
         pressed={mode === 'camera' && !rigSetup}

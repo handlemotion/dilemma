@@ -35,8 +35,6 @@ import { resolveWorkArea, useUi } from './ui-store.ts'
 const MAX_PATHS = 8
 /** Joint solves spent sampling one character's paths. */
 const SOLVE_BUDGET = 60_000
-/** Frame ticks stop past this many frames, where they would only crowd the path. */
-const MAX_TICKS = 600
 /** The step, in frames, for one-sided slopes at a key. */
 const EPSILON = 1 / 64
 
@@ -199,15 +197,6 @@ export function sampleMotionPaths(
         lines[j]!.set(pose.world.subarray(o, o + 3), i * 3)
       })
     }
-    const tickFrames = span <= MAX_TICKS && span * skeleton.count <= SOLVE_BUDGET ? span + 1 : 0
-    const ticks = group.map(() => new Float32Array(tickFrames * 3))
-    for (let i = 0; i < tickFrames; i++) {
-      solvePose(skeleton, compiled, start + i, pose)
-      group.forEach(({ joint }, j) => {
-        const o = joint.joint * WORLD_STRIDE + 12
-        ticks[j]!.set(pose.world.subarray(o, o + 3), i * 3)
-      })
-    }
     group.forEach((source, j) => {
       const { joint } = source
       const control = selectedControl(character.skeleton, character.rig, joint)
@@ -242,14 +231,29 @@ export function sampleMotionPaths(
           const world = transform(linear, offset)
           return [position[0] + world[0], position[1] + world[1], position[2] + world[2]] as const
         }
-        return [{ ...key, in: handle(all[index - 1]), out: handle(all[index + 1]) }]
+        // A side curves when any axis leaves (or reaches) this key on a Bézier segment.
+        const curvedSide = (side: 'in' | 'out') =>
+          curves.some((axis) => {
+            const at = axis.findIndex((entry) => entry.frame === frame)
+            const from = side === 'out' ? axis[at] : axis[at - 1]
+            return (
+              at >= 0 && from?.interpolation === 'bezier' && !!axis[at + (side === 'out' ? 1 : -1)]
+            )
+          })
+        return [
+          {
+            ...key,
+            in: handle(all[index - 1]),
+            out: handle(all[index + 1]),
+            curved: { in: curvedSide('in'), out: curvedSide('out') },
+          },
+        ]
       })
       paths.push({
         joint,
         start,
         end,
         points: lines[j]!,
-        frames: ticks[j]!,
         keys,
         editable: Boolean(curves),
       })

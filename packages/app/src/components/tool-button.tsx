@@ -1,5 +1,6 @@
 import { Tooltip } from '@base-ui/react/tooltip'
 import type { ReactElement, ReactNode } from 'react'
+import { notify } from './viewport-notice.tsx'
 import { ActionIcon, type ActionIconName } from '../icons/action.tsx'
 import { ToolDemo, toolDemoText, type ToolDemoName } from './tool-demos.tsx'
 
@@ -82,6 +83,7 @@ export function ToolButton({
   icon,
   pressed,
   disabled = false,
+  blocked,
   onClick,
 }: {
   label: string
@@ -95,11 +97,14 @@ export function ToolButton({
   demo?: ToolDemoName
   icon: ActionIconName
   pressed?: boolean
+  /** Only for tools that are not built yet. A real tool that cannot run now says why with `blocked`. */
   disabled?: boolean
+  /** Why the tool cannot run right now. It stays clickable and a click shows this over the viewport. */
+  blocked?: string | undefined
   onClick?(): void
 }) {
   return (
-    <ToolTip label={tip} hint={hint} shortcut={shortcut} badge={badge} demo={demo}>
+    <ToolTip label={tip} hint={hint ?? blocked} shortcut={shortcut} badge={badge} demo={demo}>
       <button
         type="button"
         className={
@@ -111,7 +116,7 @@ export function ToolButton({
         aria-pressed={pressed}
         aria-keyshortcuts={keys}
         disabled={disabled}
-        onClick={onClick}
+        onClick={blocked ? () => notify(blocked) : onClick}
       >
         <ActionIcon name={icon} />
       </button>

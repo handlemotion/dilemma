@@ -19,6 +19,7 @@
   --color-primary: #0c8ce9;
   --color-primary-hover: #087bce;
   --color-action-history: #6340e8;
+  --color-notice: #e0a100;
   --timeline-row-highlight: rgb(255 255 255 / 6%);
   --timeline-row-hover: rgb(255 255 255 / 7%);
   --selection-tint-opacity: 0.18;
@@ -204,8 +205,8 @@ body {
     outline-offset: -2px;
   }
 
-  .tween-dial[aria-disabled] {
-    @apply cursor-default opacity-50;
+  .tween-dial[data-blocked] {
+    @apply cursor-default;
   }
 
   .tween-dial:focus-visible {
@@ -430,6 +431,38 @@ body {
 
 .rig-viewport {
   container: rig-viewport / inline-size;
+}
+
+/* Why a tool could not run: Sonner's toaster, held inside the viewport, showing a yellow note. */
+.viewport-toaster[data-sonner-toaster] {
+  position: absolute !important;
+  z-index: 20 !important;
+}
+
+.viewport-toaster [data-sonner-toast] {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+}
+
+.viewport-notice {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 4px 10px 4px 8px;
+  border-radius: 7px;
+  background: var(--color-notice);
+  color: white;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+.viewport-notice-icon {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
 }
 
 .rig-guide {

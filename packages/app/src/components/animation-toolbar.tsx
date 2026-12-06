@@ -1,11 +1,12 @@
 import { useMemo, useRef } from 'react'
 import type { MenuAction } from '../../electron/ipc.ts'
 import { keySelection, resetSelection, resetTarget } from '../animation.ts'
-import { useEditorState } from '../editor.ts'
+import { editor, useEditorState } from '../editor.ts'
 import { motionPathSources } from '../motion-path.ts'
 import { endTween, previewTween, tweenTarget } from '../tween.ts'
-import { useUi } from '../ui-store.ts'
+import { busyReason, useUi } from '../ui-store.ts'
 import { ToolButton, ToolTip } from './tool-button.tsx'
+import { notify } from './viewport-notice.tsx'
 
 const poseActions = [
   { label: 'Copy Pose', icon: 'copyPose' },
@@ -17,8 +18,10 @@ const poseActions = [
 const COMING_SOON = 'Coming soon'
 
 function useBusy() {
-  return useUi((s) => Boolean(s.rigSetup || s.transformDraft))
+  return useUi(busyReason)
 }
+
+const NEEDS_JOINT = 'Select a joint or control first'
 
 export function KeyTools({ run }: { run(action: MenuAction): void }) {
   const { doc, selection } = useEditorState()
@@ -27,18 +30,16 @@ export function KeyTools({ run }: { run(action: MenuAction): void }) {
     <div role="group" aria-label="Keys">
       <ToolButton
         label="Add Animation Layer"
-        hint={doc.characters.length ? undefined : 'Import a character first'}
         demo="addLayer"
         icon="newClip"
-        disabled={!doc.characters.length}
+        blocked={doc.characters.length ? undefined : 'Import a character first'}
         onClick={() => run('newLayer')}
       />
       <ToolButton
         label="Set Key"
         shortcut="S"
-        hint={selection.joints.length ? undefined : 'Select a joint or control'}
         icon="setKey"
-        disabled={busy || !selection.joints.length}
+        blocked={busy ?? (selection.joints.length ? undefined : NEEDS_JOINT)}
         onClick={keySelection}
       />
       <ToolButton label="Hold Pose" badge="Soon" demo="holdPose" icon="holdPose" disabled />
@@ -83,7 +84,10 @@ export function TweenTools() {
   const drag = useUi((s) => s.tweenDrag)
   const setDrag = useUi((s) => s.setTweenDrag)
   const gesture = useRef<{ pointer: number; x: number; rect: DOMRect } | null>(null)
-  const disabled = !target && drag === null
+  const blocked =
+    target || drag !== null
+      ? undefined
+      : (busy ?? 'Select a control or property with keys on both sides of the playhead')
   const value = drag ?? 0
   const resting = target?.bias === undefined ? 0 : toDial(target.bias)
   const shown = drag ?? resting
@@ -126,9 +130,8 @@ export function TweenTools() {
       >
         <div
           role="slider"
-          tabIndex={disabled ? -1 : 0}
+          tabIndex={0}
           aria-label="Tween"
-          aria-disabled={disabled || undefined}
           aria-orientation="horizontal"
           aria-valuemin={-DIAL_OVERSHOOT}
           aria-valuemax={DIAL_OVERSHOOT}
@@ -136,8 +139,10 @@ export function TweenTools() {
           aria-valuetext={`${percent} percent of the way from the previous key to the next`}
           className="tween-dial"
           data-dragging={drag !== null || undefined}
+          data-blocked={blocked ? '' : undefined}
           onPointerDown={(event) => {
-            if (disabled || event.button !== 0) return
+            if (event.button !== 0) return
+            if (blocked) return notify(blocked)
             // No focus on a press, so the keyboard focus ring stays for the keyboard.
             event.preventDefault()
             event.currentTarget.setPointerCapture(event.pointerId)
@@ -160,7 +165,6 @@ export function TweenTools() {
           onPointerCancel={release}
           onLostPointerCapture={() => gesture.current && release()}
           onKeyDown={(event) => {
-            if (disabled) return
             const step = event.shiftKey ? 25 : 5
             const moves: Record<string, number> = {
               ArrowLeft: resting - step,
@@ -173,6 +177,7 @@ export function TweenTools() {
             const next = moves[event.key]
             if (next === undefined) return
             event.preventDefault()
+            if (blocked) return notify(blocked)
             nudge(next)
           }}
         >
@@ -237,14 +242,14 @@ export function PoseTools() {
 export function ResetTools() {
   const state = useEditorState()
   const busy = useBusy()
-  const canReset = !busy && !!resetTarget(state)
+  const blocked = busy ?? (resetTarget(state) ? undefined : NEEDS_JOINT)
   return (
     <div role="group" aria-label="Reset">
       <ToolButton
         label="Reset Transforms"
-        hint={canReset ? 'Clears position, rotation and scale' : 'Select a joint or control'}
+        hint={blocked ? undefined : 'Clears position, rotation and scale'}
         icon="resetTransforms"
-        disabled={!canReset}
+        blocked={blocked}
         onClick={resetSelection}
       />
     </div>
@@ -258,29 +263,41 @@ export function MotionDisplayTools() {
   const canShow = motionPathSources(state).length > 0
   const toggle = (next: 'object' | 'camera') =>
     useUi.getState().setMotionPaths(mode === next ? 'off' : next)
-  const hint = canShow || mode !== 'off' ? undefined : 'Select an object or joint with animation'
+  const blocked = (next: 'object' | 'camera') =>
+    rigSetup
+      ? 'Finish rig setup first'
+      : canShow || mode === next
+        ? undefined
+        : 'Select an object or joint with animation'
   return (
     <div role="group" aria-label="Motion display">
       <ToolButton
         label="Motion Paths"
-        hint={hint}
         demo="motionTrails"
         icon="motionTrails"
         pressed={mode === 'object' && !rigSetup}
-        disabled={rigSetup || (!canShow && mode !== 'object')}
+        blocked={blocked('object')}
         onClick={() => toggle('object')}
       />
       <ToolButton
         label="Motion Paths Only"
         hint={
-          hint ??
+          blocked('camera') ??
           'Hides the objects to show their paths alone, with the shot through its camera at the top left'
         }
         icon="motionPathView"
         pressed={mode === 'camera' && !rigSetup}
-        disabled={rigSetup || (!canShow && mode !== 'camera')}
+        blocked={blocked('camera')}
         onClick={() => toggle('camera')}
       />
     </div>
+  )
+}
+
+/** Why Set Key cannot run now, for the S shortcut. */
+export function setKeyBlocked(): string | undefined {
+  return (
+    busyReason(useUi.getState()) ??
+    (editor.getState().selection.joints.length ? undefined : NEEDS_JOINT)
   )
 }

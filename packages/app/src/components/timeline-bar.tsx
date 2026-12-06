@@ -102,29 +102,29 @@ function EditTools() {
         label="Split Shot"
         shortcut="⌘B"
         keys="Meta+B"
-        hint={canSplit ? 'Cut the shot at the playhead' : 'Move the playhead inside a shot'}
+        hint={canSplit ? 'Cut the shot at the playhead' : undefined}
         demo="splitShot"
         icon="splitShot"
-        disabled={!canSplit}
+        blocked={canSplit ? undefined : 'Move the playhead inside a shot'}
         onClick={splitAtPlayhead}
       />
       <ToolButton
         label="Delete Shot"
         shortcut="⌫"
         keys="Delete"
-        hint={hasSelection ? 'The shots after it close the gap' : 'Select a shot'}
+        hint={hasSelection ? 'The shots after it close the gap' : undefined}
         demo="deleteShot"
         icon="deleteShot"
-        disabled={!hasSelection}
+        blocked={hasSelection ? undefined : 'Select a shot first'}
         onClick={deleteSelectedShot}
       />
       <ToolButton
         label="Open Shot"
         shortcut="↵"
         keys="Enter"
-        hint={hasSelection ? 'Animate inside the selected shot' : 'Select a shot'}
+        hint={hasSelection ? 'Animate inside the selected shot' : undefined}
         icon="openShot"
-        disabled={!hasSelection}
+        blocked={hasSelection ? undefined : 'Select a shot first'}
         onClick={() => selected && openShot(selected)}
       />
     </div>

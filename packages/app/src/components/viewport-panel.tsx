@@ -10,6 +10,7 @@ import { chainsStep, pickRigJoint, rigSetupSteps } from '../rig-setup.ts'
 import { useUi, type RigSetupDraft } from '../ui-store.ts'
 import { curveEditCommand, type ChannelEdit } from './curve-channels.ts'
 import { RigSetupGuide } from './rig-review.tsx'
+import { ViewportToaster } from './viewport-notice.tsx'
 import { ViewportGuides } from './viewport-tools.tsx'
 
 let current: Viewport | null = null
@@ -309,6 +310,7 @@ export function ViewportPanel() {
           <canvas ref={inset} className="block size-full" />
         </figure>
       )}
+      <ViewportToaster />
       {setupCharacter && setup && (
         <RigSetupGuide
           key={setupCharacter.id}

@@ -12,26 +12,10 @@ const glyphs = {
     </>
   ),
   move: (
-    <>
-      <path d="M10 2l2.5 4.5h-5L10 2Zm8 8-4.5 2.5v-5L18 10Zm-8 8-2.5-4.5h5L10 18ZM2 10l4.5-2.5v5L2 10Z" />
-      <circle cx="10" cy="10" r="1.5" />
-    </>
+    <path d="M10 2.5v15M2.5 10h15M7.5 5 10 2.5 12.5 5M7.5 15l2.5 2.5 2.5-2.5M5 7.5 2.5 10 5 12.5M15 7.5l2.5 2.5-2.5 2.5" />
   ),
-  rotate: (
-    <>
-      <path d="M15 5a7 7 0 1 0 2 6M15 2v3h-3" />
-      <circle cx="10" cy="10" r="1.5" />
-    </>
-  ),
-  scale: (
-    <>
-      <path d="M5 4v11h11M5 15l10-10" />
-      <rect x="3.5" y="2.5" width="3" height="3" rx="0.5" />
-      <rect x="3.5" y="13.5" width="3" height="3" rx="0.5" />
-      <rect x="13.5" y="3.5" width="3" height="3" rx="0.5" />
-      <rect x="14.5" y="13.5" width="3" height="3" rx="0.5" />
-    </>
-  ),
+  rotate: <path d="M16 7a6.5 6.5 0 1 0 .4 5M16 3v4h-4" />,
+  scale: <path d="m3.5 16.5 13-13M3.5 11.5v5h5M11.5 3.5h5v5" />,
   pose: (
     <>
       <path d="m4.5 14.5 5-9 6 5" />
@@ -166,7 +150,7 @@ export function ActionIcon({ name, size = 20 }: { name: ActionIconName; size?: n
       viewBox="0 0 20 20"
       fill="none"
       stroke="currentColor"
-      strokeWidth={1.5}
+      strokeWidth={1}
       strokeLinecap="round"
       strokeLinejoin="round"
     >

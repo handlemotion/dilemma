@@ -8,7 +8,7 @@ importers:
 
   .:
     devDependencies:
-      '@central-icons-react/round-outlined-radius-3-stroke-1.5':
+      '@central-icons-react/round-outlined-radius-3-stroke-1':
         specifier: 1.2.39
         version: 1.2.39(react@19.3.1)
       react:
@@ -17,8 +17,8 @@ importers:
 
 packages:
 
-  '@central-icons-react/round-outlined-radius-3-stroke-1.5@1.2.39':
-    resolution: {integrity: sha512-B2DDXVVkRVoBNqeS96XOni85G/GC+rHH9lPxMZ9X+1FaNbxES/1hkWGOrg0Pc00knyjZw2yNvTAaMT3oooYr4A==}
+  '@central-icons-react/round-outlined-radius-3-stroke-1@1.2.39':
+    resolution: {integrity: sha512-SPGzmjylchplASEdVv6S+NqJ6NLXo3f9dxh/rADV5SK8HHlk/TneFLjHw0thsAMLULGbcHlN6AKIfAsj6Ry2lw==}
     peerDependencies:
       react: '>=16.6.0 <20'
 
@@ -28,7 +28,7 @@ packages:
 
 snapshots:
 
-  '@central-icons-react/round-outlined-radius-3-stroke-1.5@1.2.39(react@19.3.1)':
+  '@central-icons-react/round-outlined-radius-3-stroke-1@1.2.39(react@19.3.1)':
     dependencies:
       react: 19.3.1
 

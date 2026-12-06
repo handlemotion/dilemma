@@ -3,63 +3,59 @@ import { Icon3dSphere } from '@central-icons-react/round-outlined-radius-3-strok
 import { IconAddKeyframe } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconAddKeyframe'
 import { IconAnimatePath } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconAnimatePath'
 import { IconArrowOutOfBox } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconArrowOutOfBox'
+import { IconArrowRedoDown } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconArrowRedoDown'
 import { IconArrowRotateClockwise } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconArrowRotateClockwise'
-import { IconArrowShareLeft } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconArrowShareLeft'
-import { IconArrowShareRight } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconArrowShareRight'
+import { IconArrowUndoUp } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconArrowUndoUp'
 import { IconArrowsAllSides } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconArrowsAllSides'
-import { IconBezier } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconBezier'
-import { IconBezierRemove } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconBezierRemove'
-import { IconBranch } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconBranch'
-import { IconClapboard } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconClapboard'
-import { IconClipboard } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconClipboard'
-import { IconEraser } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconEraser'
-import { IconExpand } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconExpand'
+import { IconBezierCurves } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconBezierCurves'
+import { IconBranchSimple } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconBranchSimple'
+import { IconClipboard2 } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconClipboard2'
+import { IconCrossSmall } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconCrossSmall'
+import { IconEnter } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconEnter'
+import { IconEraserSimple } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconEraserSimple'
+import { IconExpand45 } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconExpand45'
+import { IconExpandSimple } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconExpandSimple'
 import { IconFootsteps } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconFootsteps'
 import { IconGlobe } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconGlobe'
 import { IconKeyframe } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconKeyframe'
-import { IconPin } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconPin'
-import { IconRecKeyframe2 } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconRecKeyframe2'
+import { IconLayersTwo } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconLayersTwo'
+import { IconPin2 } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconPin2'
+import { IconPlusSmall } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconPlusSmall'
 import { IconRemoveKeyframe } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconRemoveKeyframe'
-import { IconExpand45 } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconExpand45'
+import { IconScissors2 } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconScissors2'
 import { IconSplit } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconSplit'
 import { IconSquareBehindSquare2 } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconSquareBehindSquare2'
-import { IconEnter } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconEnter'
-import { IconScissors1 } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconScissors1'
-import { IconTrashCan } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconTrashCan'
-import { IconUserAddRight } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconUserAddRight'
+import { IconTrashCanSimple } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconTrashCanSimple'
 
 const glyphs = {
-  undo: IconArrowShareLeft,
-  redo: IconArrowShareRight,
+  undo: IconArrowUndoUp,
+  redo: IconArrowRedoDown,
   cube: Icon3dBoxTop,
   sphere: Icon3dSphere,
   move: IconArrowsAllSides,
   rotate: IconArrowRotateClockwise,
   scale: IconExpand45,
-  pose: IconBezier,
-  pinEffector: IconPin,
-  importCharacter: IconUserAddRight,
-  newClip: IconClapboard,
-  rigMapping: IconBranch,
+  pinEffector: IconPin2,
+  newClip: IconLayersTwo,
+  rigMapping: IconBranchSimple,
   exportAnimation: IconArrowOutOfBox,
   setKey: IconAddKeyframe,
   deleteKey: IconRemoveKeyframe,
-  fitCurves: IconExpand,
-  resetTransforms: IconEraser,
+  holdPose: IconKeyframe,
+  fitCurves: IconExpandSimple,
+  resetTransforms: IconEraserSimple,
   mirrorPose: IconSplit,
   copyPose: IconSquareBehindSquare2,
-  pastePose: IconClipboard,
+  pastePose: IconClipboard2,
   matchWorld: IconGlobe,
-  tween: IconRecKeyframe2,
-  holdPose: IconKeyframe,
   addContact: IconFootsteps,
-  removeContact: IconBezierRemove,
-  addChain: IconBranch,
-  removeChain: IconTrashCan,
+  removeContact: IconCrossSmall,
+  addChain: IconPlusSmall,
+  removeChain: IconTrashCanSimple,
   motionTrails: IconAnimatePath,
-  motionPathView: IconSquareBehindSquare2,
-  splitShot: IconScissors1,
-  deleteShot: IconTrashCan,
+  motionPathView: IconBezierCurves,
+  splitShot: IconScissors2,
+  deleteShot: IconTrashCanSimple,
   openShot: IconEnter,
 }
 

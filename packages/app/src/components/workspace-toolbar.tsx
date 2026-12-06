@@ -16,7 +16,7 @@ export function WorkspaceToolbar({ run }: { run(action: MenuAction): void }) {
     >
       <ToolTipGroup>
         <TransformTools />
-        <CreateTools run={run} />
+        <CreateTools />
         <HistoryTools run={run} />
         <ExportTools run={run} />
       </ToolTipGroup>

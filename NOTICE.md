@@ -48,6 +48,6 @@ The skinned characters the import tests use come from the Khronos glTF Sample As
 
 ## Central Icons
 
-The workspace toolbar imports the outlined React components directly. The interface also embeds selected Central Icons from `@central-icons-react/round-outlined-radius-3-stroke-1.5` and `@central-icons-react/round-filled-radius-1-stroke-1.5`, both version `1.2.39`. The glyphs in `packages/app/src/icons/` are copyright © David & Storm GbR – Iconists and are covered by the [Iconists license](https://iconists.co/license).
+The workspace toolbar imports the outlined React components directly. The interface also embeds selected Central Icons from `@central-icons-react/round-outlined-radius-3-stroke-1.5` and `@central-icons-react/round-filled-radius-1-stroke-1.5`, both version `1.2.39`. The glyphs in `packages/app/src/icons/` and the camera control glyphs in `packages/app/src/components/viewport-tools.tsx` are copyright © David & Storm GbR – Iconists and are covered by the [Iconists license](https://iconists.co/license).
 
 The desktop package includes this notice and the Pierre Trees license and notice at `licenses/pierre-trees/`.

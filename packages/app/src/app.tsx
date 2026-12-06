@@ -13,7 +13,9 @@ import {
   newAnimationLayer,
 } from './animation.ts'
 import { bridge } from './bridge.ts'
+import { setKeyBlocked } from './components/animation-toolbar.tsx'
 import { AppMenuBar } from './components/app-menu-bar.tsx'
+import { notify } from './components/viewport-notice.tsx'
 import { Inspector } from './components/inspector.tsx'
 import { Outliner } from './components/outliner.tsx'
 import {
@@ -490,8 +492,11 @@ function useShortcuts(run: (action: MenuAction) => void): void {
           !viewport?.cancelSelection()
         )
           selectJoints([])
-      } else if (e.key.toLowerCase() === 's' && !mod && !e.altKey && !e.repeat) keySelection()
-      else if (e.key.toLowerCase() === 'u' && !mod && !e.altKey && !e.repeat)
+      } else if (e.key.toLowerCase() === 's' && !mod && !e.altKey && !e.repeat) {
+        const blocked = setKeyBlocked()
+        if (blocked) notify(blocked)
+        else keySelection()
+      } else if (e.key.toLowerCase() === 'u' && !mod && !e.altKey && !e.repeat)
         toggleAnimatedProperties()
       else if (
         (e.key === 'Delete' || e.key === 'Backspace') &&

@@ -402,6 +402,13 @@ export const useUi = create<UiState>((set) => ({
   setFps: (fps) => set({ fps }),
 }))
 
+/** Why a tool cannot run while another edit is in progress, or nothing when it can. */
+export function busyReason(ui: { rigSetup: unknown; transformDraft: unknown }): string | undefined {
+  if (ui.rigSetup) return 'Finish rig setup first'
+  if (ui.transformDraft) return 'Finish the transform first'
+  return undefined
+}
+
 export interface LayerSelection {
   clipId: string
   ids: readonly string[]

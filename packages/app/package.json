@@ -22,6 +22,9 @@
     "package:release": "pnpm run build && electron-builder --mac dmg --arm64 --x64 --publish never --config.directories.output=release/distribution",
     "install-app": "pnpm run package && node scripts/install-app.mjs"
   },
+  "dependencies": {
+    "sonner": "^2.0.8"
+  },
   "devDependencies": {
     "@base-ui/react": "^1.9.0",
     "@dilemma/core": "workspace:*",

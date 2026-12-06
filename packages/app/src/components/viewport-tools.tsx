@@ -1,6 +1,7 @@
 import { Menu } from '@base-ui/react/menu'
 import type { CameraDrag } from '@dilemma/view'
 import { Fragment, useRef, type ReactNode } from 'react'
+import { notify } from './viewport-notice.tsx'
 import { COMPOSITION_GRIDS, SHADING_MODES, useUi, type ViewportSettings } from '../ui-store.ts'
 
 const glyphs = {
@@ -16,8 +17,13 @@ const glyphs = {
   check: 'm5 12 4 4L19 6',
 }
 
-const cameraActionClass =
-  'shell-icon shell-toggle size-6 rounded-sm disabled:opacity-50 @max-[340px]:size-5'
+const cameraActionClass = 'shell-icon shell-toggle size-6 rounded-sm @max-[340px]:size-5'
+
+const CAMERA_LOCKED = 'Unlock the camera first'
+
+function notifyLocked() {
+  notify(CAMERA_LOCKED)
+}
 
 const menuItemClass =
   'selection-tint relative isolate flex cursor-default items-center gap-1.5 rounded-sm px-2 py-1 text-ink outline-none data-highlighted:bg-control data-disabled:opacity-50'
@@ -39,25 +45,25 @@ const cameraArrowKeys: Partial<Record<string, [number, number]>> = {
 function CameraDragButton({
   action,
   label,
-  disabled,
+  locked,
   beginCameraDrag,
 }: {
   action: CameraDrag
   label: string
-  disabled: boolean
+  locked: boolean
   beginCameraDrag: ViewportActionsProps['beginCameraDrag']
 }) {
   const drag = useRef<{ pointer: number; x: number; y: number; move: CameraMove } | null>(null)
   return (
     <button
       type="button"
-      className={`${cameraActionClass} touch-none enabled:cursor-grab enabled:active:cursor-grabbing`}
+      className={`${cameraActionClass} touch-none ${locked ? '' : 'cursor-grab active:cursor-grabbing'}`}
       aria-label={label}
       aria-description="Drag this button, or use the arrow keys when focused."
-      title={`Drag to ${label.toLowerCase()}`}
-      disabled={disabled}
+      title={locked ? CAMERA_LOCKED : `Drag to ${label.toLowerCase()}`}
       onPointerDown={(event) => {
         if (!event.isPrimary || event.button !== 0 || drag.current) return
+        if (locked) return notifyLocked()
         const move = beginCameraDrag(action)
         if (!move) return
         event.currentTarget.setPointerCapture(event.pointerId)
@@ -84,6 +90,7 @@ function CameraDragButton({
         if (!delta || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
         event.preventDefault()
         event.stopPropagation()
+        if (locked) return notifyLocked()
         beginCameraDrag(action)?.(...delta)
       }}
     >
@@ -105,13 +112,13 @@ export function ViewportActions({ onFrame, beginCameraDrag }: ViewportActionsPro
       <CameraDragButton
         action="pan"
         label="Pan camera"
-        disabled={settings.cameraLocked}
+        locked={settings.cameraLocked}
         beginCameraDrag={beginCameraDrag}
       />
       <CameraDragButton
         action="turn"
         label="Orbit camera"
-        disabled={settings.cameraLocked}
+        locked={settings.cameraLocked}
         beginCameraDrag={beginCameraDrag}
       />
       <button
@@ -119,9 +126,8 @@ export function ViewportActions({ onFrame, beginCameraDrag }: ViewportActionsPro
         className={cameraActionClass}
         aria-label="Frame selection"
         aria-keyshortcuts="F"
-        title="Frame selection (F)"
-        disabled={settings.cameraLocked}
-        onClick={onFrame}
+        title={settings.cameraLocked ? CAMERA_LOCKED : 'Frame selection (F)'}
+        onClick={settings.cameraLocked ? notifyLocked : onFrame}
       >
         <Glyph name="frame" />
       </button>

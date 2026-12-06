@@ -48,7 +48,7 @@ export function RigReviewTool() {
       label={label}
       icon="rigMapping"
       pressed={setupId === character.id}
-      disabled={Boolean(loading)}
+      blocked={loading ? 'Wait for the import to finish' : undefined}
       onClick={() => openRigSetup(character)}
     />
   )

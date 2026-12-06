@@ -6,7 +6,7 @@ import { addEffectorContact, pinSelection, toggleEffectorPin } from '../animatio
 import { bridge } from '../bridge.ts'
 import { useEditorState } from '../editor.ts'
 import { ActionIcon, type ActionIconName } from '../icons/action.tsx'
-import { useUi } from '../ui-store.ts'
+import { busyReason, useUi } from '../ui-store.ts'
 import { RigReviewTool } from './rig-review.tsx'
 import { ToolButton, ToolTip } from './tool-button.tsx'
 
@@ -43,25 +43,22 @@ export function TransformTools() {
 
 export function EffectorTools() {
   const pin = useEditorState(() => pinSelection())
-  const drafting = useUi((s) => Boolean(s.transformDraft || s.rigSetup))
-  const needsEffector = pin ? undefined : 'Select a hand or foot'
+  const blocked = useUi(busyReason) ?? (pin ? undefined : 'Select a hand or foot first')
   return (
     <div role="group" aria-label="Effectors">
       <ToolButton
         label="Pin Effector"
         tip={pin?.pinned ? 'Unpin Effector' : 'Pin Effector'}
-        hint={needsEffector}
         demo="pinEffector"
         icon="pinEffector"
         pressed={Boolean(pin?.pinned)}
-        disabled={!pin || drafting}
+        blocked={blocked}
         onClick={toggleEffectorPin}
       />
       <ToolButton
         label="Add Contact"
-        hint={needsEffector}
         icon="addContact"
-        disabled={!pin || drafting}
+        blocked={blocked}
         onClick={addEffectorContact}
       />
     </div>
@@ -69,26 +66,26 @@ export function EffectorTools() {
 }
 
 export function CreateTools({ run }: { run(action: MenuAction): void }) {
-  const loading = useUi((s) => Boolean(s.loading))
+  const blocked = useUi((s) => (s.loading ? IMPORTING : undefined))
   return (
     <div role="group" aria-label="Create object" data-object-tools>
       <ToolButton
         label="Import Character"
         icon="importCharacter"
-        disabled={loading}
+        blocked={blocked}
         onClick={() => run('open')}
       />
       <RigReviewTool />
       <ToolButton
         label="Add Cube"
         icon="cube"
-        disabled={loading}
+        blocked={blocked}
         onClick={() => addPrimitive('cube')}
       />
       <ToolButton
         label="Add Sphere"
         icon="sphere"
-        disabled={loading}
+        blocked={blocked}
         onClick={() => addPrimitive('sphere')}
       />
     </div>
@@ -107,7 +104,7 @@ export function HistoryTools({ run }: { run(action: MenuAction): void }) {
         shortcut={mac ? '⌘Z' : 'Ctrl+Z'}
         keys={mac ? 'Meta+Z' : 'Control+Z'}
         icon="undo"
-        disabled={!canUndo && !poseUndo}
+        blocked={canUndo || poseUndo ? undefined : 'Nothing to undo'}
         onClick={() => run('undo')}
       />
       <ToolButton
@@ -115,7 +112,7 @@ export function HistoryTools({ run }: { run(action: MenuAction): void }) {
         shortcut={mac ? '⇧⌘Z' : 'Ctrl+Shift+Z'}
         keys={mac ? 'Meta+Shift+Z' : 'Control+Shift+Z'}
         icon="redo"
-        disabled={!canRedo && !poseRedo}
+        blocked={canRedo || poseRedo ? undefined : 'Nothing to redo'}
         onClick={() => run('redo')}
       />
     </div>
@@ -125,19 +122,24 @@ export function HistoryTools({ run }: { run(action: MenuAction): void }) {
 export function ExportTools({ run }: { run(action: MenuAction): void }) {
   const { playhead } = useEditorState()
   const loading = useUi((s) => s.loading)
-  const disabled = !bridge || !playhead.clipId || Boolean(loading)
+  const blocked = !bridge
+    ? 'Export runs in the desktop app'
+    : loading
+      ? IMPORTING
+      : !playhead.clipId
+        ? 'Open a clip to export'
+        : undefined
+  if (blocked)
+    return (
+      <div role="group" aria-label="Export">
+        <ToolButton label="Export Animation" icon="exportAnimation" blocked={blocked} />
+      </div>
+    )
   return (
     <div role="group" aria-label="Export">
       <Menu.Root>
-        <ToolTip
-          label="Export Animation"
-          hint={!playhead.clipId ? 'Open a clip to export' : undefined}
-        >
-          <Menu.Trigger
-            className="shell-icon shell-rail-icon"
-            aria-label="Export Animation"
-            disabled={disabled}
-          >
+        <ToolTip label="Export Animation">
+          <Menu.Trigger className="shell-icon shell-rail-icon" aria-label="Export Animation">
             <ActionIcon name="exportAnimation" />
           </Menu.Trigger>
         </ToolTip>
@@ -157,6 +159,8 @@ export function ExportTools({ run }: { run(action: MenuAction): void }) {
     </div>
   )
 }
+
+const IMPORTING = 'Wait for the import to finish'
 
 const exportItem =
   'cursor-default rounded-sm px-2 py-1.5 text-ink outline-none data-highlighted:bg-control'

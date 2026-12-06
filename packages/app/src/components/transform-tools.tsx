@@ -2,7 +2,6 @@ import { Menu } from '@base-ui/react/menu'
 import type { ReactNode } from 'react'
 import { pinSelection, toggleEffectorPin } from '../animation.ts'
 import { bridge } from '../bridge.ts'
-import { CompositionSettings } from './composition-settings.tsx'
 import { RigReviewTool } from './rig-review.tsx'
 import type { TransformMode } from '@dilemma/view'
 import type { MenuAction } from '../../electron/ipc.ts'
@@ -60,7 +59,6 @@ export function ProjectTools({ run }: { run(action: MenuAction): void }) {
           run={() => run('newClip')}
         />
         <RigReviewTool />
-        <CompositionSettings />
       </div>
       <div role="group" aria-label="Export">
         <Menu.Root>

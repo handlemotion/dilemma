@@ -85,7 +85,7 @@ describe('timeline tracks', () => {
     expect(rows.find(({ id }) => id === 'joint:wrist')?.joint).toBe(3)
   })
 
-  it('shows primitive keys directly and groups only explicitly layered keys', () => {
+  it('lists one layer straight under its object and groups layers once there are two', () => {
     const cube = {
       ...character,
       source: { uri: 'primitive:cube' },
@@ -96,7 +96,16 @@ describe('timeline tracks', () => {
     expect(rowShape(timelineRows(cube, primitiveClip))).toEqual(transform(1))
     const named = { id: 'custom', name: 'Animation', base: false, muted: false, tracks }
     const layered = { ...primitiveClip, tracks: [], layers: [named] }
-    expect(rowShape(timelineRows(cube, layered))).toEqual([['Animation', 1, 1], ...transform(2)])
+    expect(rowShape(timelineRows(cube, layered))).toEqual(transform(1))
+    const muted = { ...layered, layers: [{ ...named, muted: true }] }
+    expect(rowShape(timelineRows(cube, muted))).toEqual([['Animation', 1, 1], ...transform(2)])
+    const second = { ...named, id: 'second', name: 'Second' }
+    expect(rowShape(timelineRows(cube, { ...layered, layers: [named, second] }))).toEqual([
+      ['Second', 1, 1],
+      ...transform(2),
+      ['Animation', 1, 1],
+      ...transform(2),
+    ])
     const animated = timelineRows(cube, primitiveClip, { animatedOnly: true }).slice(1)
     expect(animated.map((row) => row.name)).toEqual(['Scale X', 'Scale Z'])
   })

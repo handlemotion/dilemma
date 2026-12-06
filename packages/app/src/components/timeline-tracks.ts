@@ -159,7 +159,10 @@ export function timelineRows(
   }
   const palette = ['#8745e8', '#4089e5', '#ce584a', '#29937d', '#bc8519']
   const primitive = primitiveShape(character.source.uri)
+  // An object with one layer lists its properties straight under it; layers show once there
+  // are two. A muted sole layer keeps its row, which holds its only unmute control.
   const isGrouped = (layer: TransformLayer) =>
+    ((clip.layers?.length ?? 0) > 1 || layer.muted) &&
     !layer.base &&
     !(
       primitive &&
@@ -397,7 +400,8 @@ export function trackColor(row: TimelineRow): string {
   if (row.color) return row.color
   if (row.layer) return row.layer.muted ? '#9093a2' : '#8745e8'
   if (row.contacts) return '#159c81'
-  if (row.id === 'character') return '#518ff1'
+  // Objects head their rows in neutral grey, so their color never reads as a layer's.
+  if (row.id === 'character') return '#a3a5ad'
   if (row.property === 'rotations' || row.control) return '#ec6860'
   if (row.property === 'scales' || row.id === 'ik') return '#edaa12'
   return '#4289e9'

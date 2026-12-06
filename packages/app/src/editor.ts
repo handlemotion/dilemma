@@ -76,7 +76,12 @@ export function stepEditHistory(direction: 'undo' | 'redo'): boolean {
   const undo = direction === 'undo'
   const stack = undo ? ui.poseUndo : ui.poseRedo
   const pose = stack.at(-1)
-  if (!pose) return undo ? editor.undo() : editor.redo()
+  if (!pose) {
+    const stepped = undo ? editor.undo() : editor.redo()
+    // A key selection is a frame span: after the keys move back it would cover the wrong ones.
+    if (stepped) ui.setTimelineRange(null)
+    return stepped
+  }
   useUi.setState({
     unkeyedTransforms: pose,
     poseUndo: undo ? stack.slice(0, -1) : [...ui.poseUndo, ui.unkeyedTransforms],

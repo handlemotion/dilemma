@@ -139,6 +139,8 @@ export interface ActEnv<S> {
 export function createAct<S>(signal: AbortSignal, env: ActEnv<S>): Act<S> {
   const { rootRef, cursorRef, pos, hovered, kindRef, keysRef, dragging, autoUsed, autoRef, scaleRef, speed, layout, cursor, resolve, place, remeasure, ripple, setState, setKind, setKeys, setLastKeys } = env
   const entering = bezier('enter')
+// Dilemma: hand travel on the kit's travel curve (motion.md), a soft arrival rather than a symmetric ease
+const travel = bezier([0.45, 0, 0.1, 1])
   const check = () => {
     if (signal.aborted) throw new Stopped()
   }
@@ -360,7 +362,7 @@ export function createAct<S>(signal: AbortSignal, env: ActEnv<S>): Act<S> {
       hover(chain(hovered.current).find((n) => dest.includes(n)) ?? null)
       // A hand travels in a shallow arc, quicker over short hops
       const ms = opts?.duration ?? clamp(260 + dist * 0.9, 300, 650)
-      const curve = easeInOutCubic
+      const curve = travel
       const bow = Math.min(dist * 0.08, 24)
       const nx = -(end.y - from.y) / dist
       const ny = (end.x - from.x) / dist
@@ -615,7 +617,7 @@ export function createAct<S>(signal: AbortSignal, env: ActEnv<S>): Act<S> {
           // speed until it lifts, still moving: what it threw carries on at
           // that speed and eases off. A finger that slows before it lifts
           // makes the throw jolt; one that eases out early reads as a pause
-          const e = finger ? fingerEase(t) : easeInOutCubic(t)
+          const e = finger ? fingerEase(t) : travel(t)
           const lift = Math.sin(Math.PI * e) * bow
           // The drop: y arrives early, x mostly late (a curve through (from.x, end.y))
           const ey = lines ? 1 - (1 - e) * (1 - e) : e

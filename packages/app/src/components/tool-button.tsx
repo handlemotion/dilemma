@@ -22,12 +22,15 @@ export function ToolTip({
   label,
   hint,
   shortcut,
+  badge,
   demo,
   children,
 }: {
   label: string
   hint?: string | undefined
   shortcut?: string | undefined
+  /** A short tag where the shortcut goes, such as Soon for a tool that is not ready. */
+  badge?: string | undefined
   demo?: ToolDemoName | undefined
   children: ReactElement
 }) {
@@ -52,6 +55,7 @@ export function ToolTip({
             <span className="tool-tip-label">
               {label}
               {shortcut && <kbd className="tool-tip-key">{shortcut}</kbd>}
+              {badge && <span className="tool-tip-key">{badge}</span>}
             </span>
             {demo ? (
               <span className="tool-tip-text">{toolDemoText[demo]}</span>
@@ -71,6 +75,7 @@ export function ToolButton({
   hint,
   shortcut,
   keys = shortcut?.length === 1 ? shortcut : undefined,
+  badge,
   demo,
   icon,
   pressed,
@@ -84,6 +89,7 @@ export function ToolButton({
   /** The aria-keyshortcuts value, when `shortcut` is not already a single key. */
   keys?: string
   /** A short recording shown in the tooltip, for tools that are easier shown than told. */
+  badge?: string
   demo?: ToolDemoName
   icon: ActionIconName
   pressed?: boolean
@@ -91,7 +97,7 @@ export function ToolButton({
   onClick?(): void
 }) {
   return (
-    <ToolTip label={tip} hint={hint} shortcut={shortcut} demo={demo}>
+    <ToolTip label={tip} hint={hint} shortcut={shortcut} badge={badge} demo={demo}>
       <button
         type="button"
         className={

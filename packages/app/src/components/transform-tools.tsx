@@ -9,20 +9,18 @@ import { ActionIcon, type ActionIconName } from '../icons/action.tsx'
 import { useUi } from '../ui-store.ts'
 import { RigReviewTool } from './rig-review.tsx'
 import { ToolButton, ToolTip } from './tool-button.tsx'
-import type { ToolDemoName } from './tool-demos.tsx'
 
 interface TransformTool {
   mode: TransformMode
   label: string
   shortcut: string
   icon: ActionIconName
-  demo: ToolDemoName
 }
 
 export const transformTools = [
-  { mode: 'translate', label: 'Move', shortcut: 'w', icon: 'move', demo: 'move' },
-  { mode: 'rotate', label: 'Rotate', shortcut: 'e', icon: 'rotate', demo: 'rotate' },
-  { mode: 'scale', label: 'Scale', shortcut: 'r', icon: 'scale', demo: 'scale' },
+  { mode: 'translate', label: 'Move', shortcut: 'w', icon: 'move' },
+  { mode: 'rotate', label: 'Rotate', shortcut: 'e', icon: 'rotate' },
+  { mode: 'scale', label: 'Scale', shortcut: 'r', icon: 'scale' },
 ] as const satisfies readonly TransformTool[]
 
 export function TransformTools() {
@@ -35,7 +33,6 @@ export function TransformTools() {
           label={tool.label}
           shortcut={tool.shortcut.toUpperCase()}
           icon={tool.icon}
-          demo={tool.demo}
           pressed={mode === tool.mode}
           onClick={() => useUi.getState().setTransformMode(tool.mode)}
         />

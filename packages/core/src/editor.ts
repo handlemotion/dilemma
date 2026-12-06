@@ -66,13 +66,14 @@ export class Editor {
     return () => this.listeners.delete(listener)
   }
 
-  run(command: Command): void {
+  run(command: Command, playhead = this.state.playhead): void {
     const { doc } = command.apply(this.state.doc)
     const { current, steps } = this.state.history
     this.revisions.length = current + 1
     this.commit(
       {
         doc,
+        playhead,
         history: { steps: [...steps.slice(0, current), command.label], current: current + 1 },
       },
       true,
@@ -141,7 +142,7 @@ export class Editor {
       if (!clip) {
         next.playhead = firstPlayhead(next.doc)
       } else {
-        const frame = Math.min(clip.end, Math.max(clip.start, next.playhead.frame))
+        const frame = Math.min(clip.end, Math.max(clip.start, Math.round(next.playhead.frame)))
         if (frame !== next.playhead.frame) next.playhead = { clipId: clip.id, frame }
       }
     }

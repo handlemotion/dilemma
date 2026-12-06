@@ -1,20 +1,20 @@
+import { Popover } from '@base-ui/react/popover'
+import { Slider } from '@base-ui/react/slider'
+import { useEffect, useMemo, useState } from 'react'
 import type { MenuAction } from '../../electron/ipc.ts'
 import { keySelection, resetSelection, resetTarget } from '../animation.ts'
 import { useEditorState } from '../editor.ts'
+import { ActionIcon } from '../icons/action.tsx'
 import { motionTrailTarget } from '../motion-trail.ts'
+import { endTween, previewTween, tweenTarget } from '../tween.ts'
 import { useUi } from '../ui-store.ts'
-import { ToolButton } from './tool-button.tsx'
+import { ToolButton, ToolTip } from './tool-button.tsx'
 
 const poseActions = [
   { label: 'Copy Pose', icon: 'copyPose' },
   { label: 'Paste Pose', icon: 'pastePose' },
   { label: 'Mirror', icon: 'mirrorPose' },
   { label: 'Match World Transform', icon: 'matchWorld' },
-] as const
-
-const timingActions = [
-  { label: 'Tween', icon: 'tween', demo: 'tween' },
-  { label: 'Hold Pose', icon: 'holdPose', demo: 'holdPose' },
 ] as const
 
 const COMING_SOON = 'Coming soon'
@@ -44,10 +44,142 @@ export function KeyTools({ run }: { run(action: MenuAction): void }) {
         disabled={busy || !selection.joints.length}
         onClick={keySelection}
       />
-      {timingActions.map(({ label, icon, demo }) => (
-        <ToolButton key={icon} label={label} badge="Soon" demo={demo} icon={icon} disabled />
-      ))}
+      <TweenTool />
+      <ToolButton label="Hold Pose" badge="Soon" demo="holdPose" icon="holdPose" disabled />
     </div>
+  )
+}
+
+const TWEEN_TICKS = [0, 25, 50, 75, 100] as const
+
+/**
+ * Tween opens a slider that keys an in-between at the playhead, from the previous key to the
+ * next. It works on what is picked: curves in the graph, a property or control row in the
+ * timeline, or the joints and controls selected in the outliner or viewport.
+ */
+function TweenTool() {
+  const state = useEditorState()
+  const busy = useBusy()
+  const mode = useUi((s) => s.timelineMode)
+  const curveTarget = useUi((s) => s.curveTarget)
+  const curveSelection = useUi((s) => s.curveSelection)
+  const range = useUi((s) => s.timelineRange)
+  const row = useUi((s) => s.activeTimelineRow)
+  const layer = useUi((s) => s.selectedLayer)
+  const animatedOnly = useUi((s) => s.animatedPropertiesOnly)
+  const target = useMemo(
+    () => (busy ? undefined : tweenTarget(state, useUi.getState())),
+    // The ui fields are listed so the target follows them; tweenTarget reads them from the store.
+    [state, busy, mode, curveTarget, curveSelection, range, row, layer, animatedOnly],
+  )
+  const [open, setOpen] = useState(false)
+  const [percent, setPercent] = useState(50)
+  const shown = open && !!target
+  const frame = target?.frame
+  const startBias = target?.bias
+  // Each frame opens at the in-between it already holds, or halfway.
+  useEffect(() => {
+    if (shown) setPercent(Math.round((startBias ?? 0.5) * 100))
+  }, [shown, frame])
+
+  const where =
+    target?.source === 'curves'
+      ? 'Graph curves'
+      : target?.source === 'timeline'
+        ? 'Timeline selection'
+        : 'Selected in the viewport and outliner'
+
+  return (
+    <Popover.Root
+      open={shown}
+      onOpenChange={(next) => {
+        if (!next) endTween()
+        setOpen(next)
+      }}
+    >
+      <ToolTip
+        label="Tween"
+        demo="tween"
+        hint={
+          target
+            ? undefined
+            : 'Select a control, or a property in the timeline, with keys before and after the playhead'
+        }
+      >
+        <Popover.Trigger
+          render={
+            <button
+              type="button"
+              className="shell-icon shell-rail-icon shell-toggle"
+              aria-label="Tween"
+              aria-pressed={shown}
+              disabled={!target}
+            />
+          }
+        >
+          <ActionIcon name="tween" />
+        </Popover.Trigger>
+      </ToolTip>
+      <Popover.Portal>
+        <Popover.Positioner side="bottom" align="start" sideOffset={6} className="z-50">
+          <Popover.Popup className="tween-popup">
+            {target && (
+              <>
+                <Popover.Title className="flex items-baseline gap-3">
+                  <span
+                    className="min-w-0 flex-1 truncate font-medium text-ink"
+                    title={target.name}
+                  >
+                    {target.name}
+                  </span>
+                  <span className="shrink-0 text-faint tabular-nums">Frame {target.frame}</span>
+                </Popover.Title>
+                <Popover.Description className="mt-0.5 text-faint">{where}</Popover.Description>
+                <Slider.Root
+                  className="mt-3"
+                  value={percent}
+                  min={0}
+                  max={100}
+                  step={1}
+                  largeStep={25}
+                  onValueChange={(value) => {
+                    setPercent(value)
+                    previewTween(value / 100)
+                  }}
+                  onValueCommitted={endTween}
+                >
+                  <Slider.Control className="tween-slider">
+                    <Slider.Track className="tween-track">
+                      {TWEEN_TICKS.map((tick) => (
+                        <span
+                          key={tick}
+                          aria-hidden="true"
+                          className="tween-tick"
+                          style={{ left: tick + '%' }}
+                        />
+                      ))}
+                      <Slider.Indicator className="tween-indicator" />
+                      <Slider.Thumb
+                        className="tween-thumb"
+                        aria-label={'Tween ' + target.name}
+                        getAriaValueText={(value) =>
+                          value + ' percent of the way from the previous key to the next'
+                        }
+                      />
+                    </Slider.Track>
+                  </Slider.Control>
+                </Slider.Root>
+                <div className="mt-1.5 flex items-center justify-between text-faint">
+                  <span>Previous key</span>
+                  <span className="text-ink tabular-nums">{percent}%</span>
+                  <span>Next key</span>
+                </div>
+              </>
+            )}
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
   )
 }
 

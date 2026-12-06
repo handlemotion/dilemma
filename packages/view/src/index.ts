@@ -9,6 +9,7 @@ export {
   type Scrolling,
 } from './rig.ts'
 export type { TransformMode } from './transform-gizmo.ts'
+export type { OnionSkin } from './onion-skin.ts'
 export type {
   MotionPathData,
   MotionPathKey,

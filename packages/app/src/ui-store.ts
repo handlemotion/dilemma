@@ -50,6 +50,16 @@ export function toolProperty(mode: TransformMode): KeyProperty {
 
 export type MotionPathMode = 'off' | 'object' | 'camera'
 
+export interface OnionSkinSettings {
+  shown: boolean
+  /** Ghosts on each side of the playhead. */
+  count: number
+  /** Ghost every frame, or the neighboring keys. */
+  at: 'frames' | 'keys'
+}
+
+export const ONION_SKIN_COUNTS = [1, 2, 3] as const
+
 export const PLAYBACK_SPEEDS = [0.25, 0.5, 1, 1.5, 2] as const
 
 type PlaybackSpeed = (typeof PLAYBACK_SPEEDS)[number]
@@ -222,6 +232,9 @@ interface UiState {
   /** Motion paths drawn on the objects, or around the shot's camera with its view inset. */
   motionPaths: MotionPathMode
   setMotionPaths(mode: MotionPathMode): void
+  /** Ghosts of the animated object's pose before and after the playhead, hidden while playing. */
+  onionSkin: OnionSkinSettings
+  setOnionSkin(settings: Partial<OnionSkinSettings>): void
   /** The Tween dial while it is dragged, from -100 (the previous key) to 100 (the next). */
   tweenDrag: number | null
   setTweenDrag(value: number | null): void
@@ -357,6 +370,8 @@ export const useUi = create<UiState>((set) => ({
   setAutoKey: (autoKey) => set({ autoKey }),
   motionPaths: 'off',
   setMotionPaths: (motionPaths) => set({ motionPaths }),
+  onionSkin: { shown: false, count: 2, at: 'frames' },
+  setOnionSkin: (settings) => set((s) => ({ onionSkin: { ...s.onionSkin, ...settings } })),
   tweenDrag: null,
   setTweenDrag: (tweenDrag) => set({ tweenDrag }),
   unkeyedTransforms: [],

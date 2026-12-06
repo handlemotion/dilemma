@@ -61,6 +61,7 @@ import {
   type MotionPathHit,
   type MotionPathTarget,
 } from './motion-path.ts'
+import { OnionSkins, type OnionSkin } from './onion-skin.ts'
 import { MeshPicker } from './picking.ts'
 import { PoseControls } from './pose-controls.ts'
 import { SELECTION_COLOR, SelectionOutline } from './selection-outline.ts'
@@ -224,6 +225,8 @@ export class Viewport {
   private viewScale = new Vector3()
   private grid = new GridHelper(10, 20, '#595a60', '#44454a')
   private motionPaths: MotionPaths
+  private onionSkins = new OnionSkins()
+  private onionData: readonly OnionSkin[] = []
   private pathPointer: PathPointer | null = null
   private inset: CameraInset | null = null
   private outline = new SelectionOutline()
@@ -269,7 +272,7 @@ export class Viewport {
     key.position.set(3, 6, 4)
     this.scene.add(key)
     this.grid.material.allowOverride = false
-    this.scene.add(this.grid, this.motionPaths.group, this.props)
+    this.scene.add(this.grid, this.motionPaths.group, this.onionSkins.group, this.props)
 
     this.frustumMaterial.allowOverride = false
     this.frustumSelected.allowOverride = false
@@ -326,6 +329,7 @@ export class Viewport {
     this.setCameraInset(null)
     this.grid.dispose()
     this.motionPaths.dispose()
+    this.onionSkins.dispose()
     this.propGeometry.dispose()
     this.propMaterial.dispose()
     this.frustumGeometry.dispose()
@@ -378,6 +382,20 @@ export class Viewport {
   setMotionPaths(paths: readonly MotionPathData[]): void {
     this.invalidate()
     this.motionPaths.setData(paths)
+  }
+
+  /** Draw these solved poses as ghosts of their characters' meshes. An empty list clears them. */
+  setOnionSkins(skins: readonly OnionSkin[]): void {
+    this.invalidate()
+    this.onionData = skins
+    this.placeOnionSkins()
+  }
+
+  private placeOnionSkins(): void {
+    this.onionSkins.set(this.onionData, (id) => {
+      const entry = this.entries.get(id)
+      return entry && !entry.character.hidden && id !== this.viewing ? entry.assets : undefined
+    })
   }
 
   /**
@@ -769,6 +787,7 @@ export class Viewport {
     }
     this.syncViewCamera()
     this.applyVisibility()
+    this.placeOnionSkins()
     this.paintSelection(state)
     if (!autoFrame) return
     if (
@@ -838,6 +857,9 @@ export class Viewport {
     this.solveAll()
     this.followViewCamera()
     this.showObjects(true)
+    // Around the inset the work view shows paths alone, so the ghosts go with the objects.
+    this.onionSkins.group.visible = !this.inset
+    this.onionSkins.update()
     if (this.inset) {
       // The inset sees the shot; the work view around it shows the paths alone.
       this.renderInset(this.inset)

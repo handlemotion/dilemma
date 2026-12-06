@@ -30,8 +30,9 @@ import {
   type EffectorPin,
   axisCurves,
   deleteClipKeys,
-  moveClipKeys,
-  shiftCurveKeys,
+  retimeClipKeys,
+  retimeCurveKeys,
+  type KeyRetime,
   findCharacter,
   keyFrames,
   keyChannel,
@@ -982,24 +983,35 @@ export function deleteKeys(): boolean {
   return true
 }
 
-/** Move the keys selected in the keys timeline by `delta` frames. They stay selected. */
-export function moveSelectedKeys(delta: number): boolean {
+/**
+ * Move or scale the keys selected in the keys timeline: the selected keys spanning `retime.from`
+ * land on `retime.to`. They stay selected.
+ */
+export function retimeSelectedKeys(retime: KeyRetime): boolean {
   const ui = useUi.getState()
   const clip = activeClip()
   const range = ui.timelineRange
-  if (!delta || !clip || range?.clipId !== clip.id) return false
+  const [c, d] = retime.to
+  if ((retime.from[0] === c && retime.from[1] === d) || !clip || range?.clipId !== clip.id)
+    return false
   const character = findCharacter(editor.getState().doc, clip.characterId)
   if (!character) return false
-  const commands = rangeKeyCommands(clip, character, range, delta)
+  const commands = rangeKeyCommands(clip, character, range, retime)
   if (!commands.length) return false
   ui.setPlaying(false)
   try {
-    editor.run(groupCommands('Move keys', commands))
+    editor.run(
+      groupCommands(
+        retime.from[1] - retime.from[0] === d - c ? 'Move keys' : 'Scale keys',
+        commands,
+      ),
+    )
   } catch (error) {
     ui.setError(error instanceof Error ? error.message : String(error))
     return false
   }
-  ui.setTimelineRange({ ...range, anchor: range.anchor + delta, edge: range.edge + delta })
+  // The selection now spans the retimed keys.
+  ui.setTimelineRange({ ...range, anchor: c, edge: d })
   return true
 }
 
@@ -1008,7 +1020,7 @@ function rangeKeyCommands(
   clip: Clip,
   character: Character,
   range: NonNullable<ReturnType<typeof useUi.getState>['timelineRange']>,
-  move?: number,
+  retime?: KeyRetime,
 ): Command[] {
   const ids = new Set(range.marquee?.rows ?? [range.rowId])
   const start = Math.min(range.anchor, range.edge)
@@ -1028,7 +1040,7 @@ function rangeKeyCommands(
     )
       continue
     commands.push(
-      move === undefined
+      retime === undefined
         ? deleteClipKeys(
             clip.id,
             layer.tracks.map((t) => t.joint),
@@ -1036,12 +1048,12 @@ function rangeKeyCommands(
             end,
             { layerId: layer.id },
           )
-        : moveClipKeys(
+        : retimeClipKeys(
             clip.id,
             layer.tracks.map((t) => t.joint),
             start,
             end,
-            move,
+            retime,
             { layerId: layer.id },
           ),
     )
@@ -1070,18 +1082,18 @@ function rangeKeyCommands(
         ] as AxisCurves,
       }
       group.curves[row.axis] =
-        move === undefined
+        retime === undefined
           ? group.curves[row.axis].filter((k) => k.frame < start || k.frame > end)
-          : shiftCurveKeys(group.curves[row.axis], start, end, move)
+          : retimeCurveKeys(group.curves[row.axis], start, end, retime)
       groups.set(id, group)
       continue
     }
     const target = keyDeletion(clip, { ...range, rowId: row.id })
     if (target)
       commands.push(
-        move === undefined
+        retime === undefined
           ? deleteClipKeys(clip.id, target.joints, start, end, target)
-          : moveClipKeys(clip.id, target.joints, start, end, move, target),
+          : retimeClipKeys(clip.id, target.joints, start, end, retime, target),
       )
   }
   for (const group of groups.values()) {
@@ -1091,7 +1103,7 @@ function rangeKeyCommands(
         group.joint,
         group.property,
         group.curves,
-        move === undefined ? 'Delete axis keys' : 'Move axis keys',
+        retime === undefined ? 'Delete axis keys' : 'Retime axis keys',
         group.owner,
       ),
     )

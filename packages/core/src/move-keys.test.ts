@@ -4,6 +4,7 @@ import {
   moveClipKeys,
   setAxisCurves,
   setTransformKey,
+  retimeClipKeys,
   shiftCurveKeys,
 } from './commands.ts'
 import { emptyDocument, type Character, type Clip } from './document.ts'
@@ -62,4 +63,45 @@ it('moves curve keys with their tangents', () => {
   expect(keys.map((key) => key.frame)).toEqual([0, 16])
   expect(keys[1]!.tangent?.outDx).toBe(2)
   expect(shiftCurveKeys(keys, 0, 0, 16).map((key) => key.frame)).toEqual([16])
+})
+
+it('scales key spacing towards a pivot, merging keys that land together', () => {
+  const editor = new Editor(emptyDocument())
+  editor.run(addCharacter(character, [clip]))
+  for (const frame of [0, 10, 11, 20])
+    editor.run(setTransformKey('c', 0, frame, { channel: 'translations', value: [frame, 0, 0] }))
+  editor.run(retimeClipKeys('c', [0], 0, 20, { from: [0, 20], to: [0, 10] }))
+  const track = editor.getState().doc.clips[0]!.tracks[0]!
+  expect(track.translations?.frames).toEqual([0, 5, 6, 10])
+  editor.run(retimeClipKeys('c', [0], 0, 10, { from: [0, 10], to: [0, 1] }))
+  expect(editor.getState().doc.clips[0]!.tracks[0]!.translations?.frames).toEqual([0, 1])
+  expect(() => editor.run(retimeClipKeys('c', [0], 0, 1, { from: [0, 1], to: [1, 0] }))).toThrow(
+    'in order',
+  )
+})
+
+it('stretches bezier tangents when scaling curve keys', () => {
+  const editor = new Editor(emptyDocument())
+  editor.run(addCharacter(character, [clip]))
+  editor.run(
+    setAxisCurves('c', 0, 'scales', [
+      [],
+      [
+        {
+          frame: 0,
+          value: 1,
+          interpolation: 'bezier',
+          tangent: { mode: 'free', inDx: -2, inDy: 0, outDx: 4, outDy: 1 },
+        },
+        { frame: 10, value: 2, interpolation: 'linear' },
+      ],
+      [],
+    ]),
+  )
+  editor.run(
+    retimeClipKeys('c', [0], 0, 10, { from: [0, 10], to: [0, 20] }, { channels: ['scales'] }),
+  )
+  const keys = editor.getState().doc.clips[0]!.tracks[0]!.scales!.curves![1]
+  expect(keys.map((key) => key.frame)).toEqual([0, 20])
+  expect(keys[0]!.tangent).toMatchObject({ inDx: -4, outDx: 8, outDy: 1 })
 })

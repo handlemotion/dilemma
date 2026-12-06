@@ -623,6 +623,20 @@ export function deleteClipKeys(
   )
 }
 
+/** A linear retime of key frames: `from` maps onto `to`. A zero-length `from` shifts. */
+export interface KeyRetime {
+  from: readonly [number, number]
+  to: readonly [number, number]
+}
+
+export function retimeFrame(frame: number, { from: [a, b], to: [c, d] }: KeyRetime): number {
+  return b === a ? frame + (c - a) : Math.round(c + ((frame - a) * (d - c)) / (b - a))
+}
+
+function retimeScale({ from: [a, b], to: [c, d] }: KeyRetime): number {
+  return b === a ? 1 : (d - c) / (b - a)
+}
+
 /**
  * Move the keys between `start` and `end` by `delta` frames. A moved key replaces a key it
  * lands on, and the clip grows to hold the moved keys when they stay inside the scene.
@@ -633,45 +647,66 @@ export function moveClipKeys(
   start: number,
   end: number,
   delta: number,
-  {
-    channels = TRANSFORM_CHANNELS,
-    layerId,
-    limb = false,
-    controls = [],
-  }: {
-    layerId?: string | undefined
-    channels?: readonly TransformChannel[]
-    limb?: boolean
-    controls?: readonly ControlId[]
-  } = {},
+  options: KeyEditOptions = {},
+): Command {
+  return retimeClipKeys(
+    id,
+    joints,
+    start,
+    end,
+    { from: [start, end], to: [start + delta, end + delta] },
+    options,
+  )
+}
+
+interface KeyEditOptions {
+  layerId?: string | undefined
+  channels?: readonly TransformChannel[]
+  limb?: boolean
+  controls?: readonly ControlId[]
+}
+
+/**
+ * Retime the keys between `start` and `end`: move them, or scale their spacing. Keys that land
+ * on one frame keep the later one, a retimed key replaces an unselected key it lands on, and
+ * bezier tangents stretch with the spacing.
+ */
+export function retimeClipKeys(
+  id: string,
+  joints: number[],
+  start: number,
+  end: number,
+  retime: KeyRetime,
+  { channels = TRANSFORM_CHANNELS, layerId, limb = false, controls = [] }: KeyEditOptions = {},
 ): Command {
   const jointSet = new Set(joints)
+  const scale = retimeScale(retime)
   return editClip(
     id,
-    'Move keys',
+    scale === 1 ? 'Move keys' : 'Scale keys',
     (source, doc) => {
       if (!source) throw new Error(`No clip ${id}.`)
-      if (!Number.isInteger(delta)) throw new Error('Move keys by whole frames.')
+      const [c, d] = retime.to
+      if (![...retime.from, c, d].every(Number.isInteger) || c > d || scale <= 0)
+        throw new Error('Retime keys onto whole frames, in order.')
       // Grow the clip to the keys that move, not to the selection box around them.
       let first = Infinity
       let last = -Infinity
       const note = (channel: KeyChannel | undefined) => {
         for (const frame of keyFrames(channel)) {
           if (frame < start || frame > end) continue
-          first = Math.min(first, frame)
-          last = Math.max(last, frame)
+          first = Math.min(first, retimeFrame(frame, retime))
+          last = Math.max(last, retimeFrame(frame, retime))
         }
       }
       for (const track of source.tracks)
         if (jointSet.has(track.joint)) for (const name of channels) note(track[name])
       if (limb) note(source.limb?.targets)
       for (const control of controls) note(source.controls?.[control])
-      const clip =
-        first <= last
-          ? includeSceneFrames(source, doc.sceneTiming, first + delta, last + delta)
-          : source
+      const clip = first <= last ? includeSceneFrames(source, doc.sceneTiming, first, last) : source
+      if (first < clip.start || last > clip.end) throw new Error('Keys must stay inside the scene.')
       const move = <T extends KeyChannel>(channel: T, stride: number) =>
-        shiftRange(channel, stride, start, end, delta, clip.start, clip.end)
+        retimeRange(channel, stride, start, end, retime)
       const tracks = clip.tracks.map((track): JointTrack => {
         if (!jointSet.has(track.joint)) return track
         const next = { ...track }
@@ -705,48 +740,60 @@ export function shiftCurveKeys(
   end: number,
   delta: number,
 ): CurveKey[] {
-  const inside = (frame: number) => frame >= start && frame <= end
-  const moved = keys
-    .filter(({ frame }) => inside(frame))
-    .map((key) => ({ ...key, frame: key.frame + delta }))
-  const landed = new Set(moved.map(({ frame }) => frame))
-  return [...keys.filter(({ frame }) => !inside(frame) && !landed.has(frame)), ...moved].toSorted(
-    (a, b) => a.frame - b.frame,
-  )
+  return retimeCurveKeys(keys, start, end, { from: [start, end], to: [start + delta, end + delta] })
 }
 
-function shiftRange<T extends KeyChannel>(
+/** Retime one axis' keys between `start` and `end`, stretching bezier tangents with them. */
+export function retimeCurveKeys(
+  keys: readonly CurveKey[],
+  start: number,
+  end: number,
+  retime: KeyRetime,
+): CurveKey[] {
+  const scale = retimeScale(retime)
+  const inside = (frame: number) => frame >= start && frame <= end
+  const moved = new Map<number, CurveKey>()
+  for (const key of keys) {
+    if (!inside(key.frame)) continue
+    const frame = retimeFrame(key.frame, retime)
+    const tangent =
+      key.tangent && scale !== 1
+        ? { ...key.tangent, inDx: key.tangent.inDx * scale, outDx: key.tangent.outDx * scale }
+        : key.tangent
+    moved.set(frame, { ...key, frame, ...(tangent && { tangent }) })
+  }
+  return [
+    ...keys.filter(({ frame }) => !inside(frame) && !moved.has(frame)),
+    ...moved.values(),
+  ].toSorted((a, b) => a.frame - b.frame)
+}
+
+function retimeRange<T extends KeyChannel>(
   channel: T,
   stride: number,
   start: number,
   end: number,
-  delta: number,
-  first: number,
-  last: number,
+  retime: KeyRetime,
 ): T {
-  const fits = (frame: number) =>
-    frame < start || frame > end || (frame + delta >= first && frame + delta <= last)
-  if (channel.curves) {
-    if (!channel.curves.every((keys) => keys.every(({ frame }) => fits(frame))))
-      throw new Error('Keys must stay inside the scene.')
+  if (channel.curves)
     return {
-      curves: channel.curves.map((keys) => shiftCurveKeys(keys, start, end, delta)) as AxisCurves,
+      curves: channel.curves.map((keys) => retimeCurveKeys(keys, start, end, retime)) as AxisCurves,
     } as T
-  }
   const { frames, values } = channel
-  if (!frames.every(fits)) throw new Error('Keys must stay inside the scene.')
-  const entries = frames.map((frame, index) => ({
-    frame: frame >= start && frame <= end ? frame + delta : frame,
-    moved: frame >= start && frame <= end,
-    values: values.slice(index * stride, (index + 1) * stride),
-  }))
-  const landed = new Set(entries.filter(({ moved }) => moved).map(({ frame }) => frame))
-  const kept = entries
-    .filter(({ moved, frame }) => moved || !landed.has(frame))
-    .toSorted((a, b) => a.frame - b.frame)
+  const moved = new Map<number, number[]>()
+  const kept: { frame: number; values: number[] }[] = []
+  frames.forEach((frame, index) => {
+    const entry = values.slice(index * stride, (index + 1) * stride)
+    if (frame >= start && frame <= end) moved.set(retimeFrame(frame, retime), entry)
+    else kept.push({ frame, values: entry })
+  })
+  const merged = [
+    ...kept.filter(({ frame }) => !moved.has(frame)),
+    ...[...moved].map(([frame, entry]) => ({ frame, values: entry })),
+  ].toSorted((a, b) => a.frame - b.frame)
   return {
-    frames: kept.map(({ frame }) => frame),
-    values: kept.flatMap((entry) => entry.values),
+    frames: merged.map(({ frame }) => frame),
+    values: merged.flatMap((entry) => entry.values),
   } as T
 }
 

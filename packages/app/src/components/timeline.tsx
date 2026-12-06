@@ -1,6 +1,8 @@
 import {
   moveTransformEdge,
   retimeSpan,
+  retimeFrame,
+  type KeyRetime,
   renameTransformLayer,
   CONTROL_LABELS,
   CURVE_AXES,
@@ -22,7 +24,7 @@ import {
 } from 'react'
 import {
   layerPick,
-  moveSelectedKeys,
+  retimeSelectedKeys,
   selectLayerHeader,
   selectLayer,
   toggleLayers,
@@ -88,6 +90,12 @@ import {
 const PAD = 6
 const LAYER_OVERHANG = 5
 const GRIP_WIDTH = 3
+/** Where a row's chevron or key toggle sits: one indent step per level below the object. */
+function rowIndent(depth: number) {
+  return 8 + Math.min(10, depth) * 16
+}
+/** The move-and-scale bracket over the selected keys, at the top of the keys area. */
+const BRACKET_HEIGHT = 7
 const LAYER_BAR_HEIGHT = 20
 const CONTACT_BAR_HEIGHT = 14
 const MIN_GRIP_SPAN = 24
@@ -123,6 +131,14 @@ type Drag = { pointer: number; anchor: number } & (
       clip: Clip
     }
   | { mode: 'scrub' }
+  | {
+      mode: 'bracket'
+      /** Which part of the bracket was pressed: an end scales, the middle moves. */
+      part: 'start' | 'end' | 'move'
+      low: number
+      high: number
+      to: [number, number]
+    }
   | {
       mode: 'keys'
       rowId: TimelineRowId
@@ -441,7 +457,8 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
         trackList.current?.scrollTop ?? 0,
         selected?.id,
         preview,
-        drag?.mode === 'keys' ? drag.delta : 0,
+        dragRetime(drag),
+        bracketSpan(drag),
       )
     }
     paint.current()
@@ -642,12 +659,55 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
     return low <= high ? [low, high] : undefined
   }
 
+  /** Commit a bracket drag: the selected keys move, or scale from the end that stayed put. */
+  function finishBracket(drag: Extract<Drag, { mode: 'bracket' }>) {
+    if (gesture.current !== drag) return
+    gesture.current = null
+    retimeSelectedKeys({ from: [drag.low, drag.high], to: drag.to })
+    paint.current?.()
+  }
+
+  /** Which part of the move-and-scale bracket is under the pointer. */
+  function bracketHit(clientX: number, clientY: number, rect: DOMRect) {
+    const span = selectedKeySpan(useUi.getState().timelineRange)
+    if (!span || span[1] <= span[0]) return undefined
+    const y = clientY - rect.top
+    if (y < HEADER || y > HEADER + BRACKET_HEIGHT + 4) return undefined
+    const scale = scaleFor(rect.width)
+    const px = clientX - rect.left
+    const left = PAD + (span[0] - viewStart) * scale - 5
+    const right = PAD + (span[1] - viewStart) * scale + 5
+    if (px < left - 4 || px > right + 4) return undefined
+    if (px <= left + 7) return 'start' as const
+    if (px >= right - 7) return 'end' as const
+    return 'move' as const
+  }
+
+  /** Where the keys being dragged will land, for the preview. */
+  function dragRetime(drag: Drag | null): KeyRetime | null {
+    if (drag?.mode === 'keys' && drag.delta)
+      return { from: [drag.low, drag.high], to: [drag.low + drag.delta, drag.high + drag.delta] }
+    if (drag?.mode === 'bracket') return { from: [drag.low, drag.high], to: drag.to }
+    return null
+  }
+
+  /** The frames the bracket spans: the selected keys, or where a drag is taking them. */
+  function bracketSpan(drag: Drag | null): readonly [number, number] | null {
+    if (drag?.mode === 'bracket') return drag.to
+    const span = selectedKeySpan(useUi.getState().timelineRange)
+    if (!span || span[1] <= span[0]) return null
+    return drag?.mode === 'keys' ? [span[0] + drag.delta, span[1] + drag.delta] : span
+  }
+
   /** Commit a key drag once, on release or when the pointer capture ends first. */
   function finishKeyDrag(drag: Extract<Drag, { mode: 'keys' }>) {
     if (gesture.current !== drag) return
     gesture.current = null
     if (drag.delta) {
-      moveSelectedKeys(drag.delta)
+      retimeSelectedKeys({
+        from: [drag.low, drag.high],
+        to: [drag.low + drag.delta, drag.high + drag.delta],
+      })
       seek(drag.from + drag.delta)
     } else {
       const row = rows.find((item) => item.id === drag.rowId)
@@ -1002,7 +1062,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
           <div
             className={`timeline-row sticky top-0 z-10 isolate flex items-center border-b border-line bg-panel ${character?.hidden ? '[&_.truncate]:text-faint' : ''}`}
             data-tinted={selectedRows.has(summary.id) ? '' : undefined}
-            style={{ height: TRACK_HEIGHT, borderLeft: `3px solid ${trackColor(summary)}` }}
+            style={{ height: TRACK_HEIGHT }}
           >
             {character && allRows.length > 1 ? (
               <button
@@ -1040,7 +1100,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                   return (
                     <div
                       key={row.id}
-                      className="timeline-row relative isolate flex items-center gap-1 border-b border-line px-2 text-ink"
+                      className="timeline-row relative isolate flex items-center gap-1 border-b border-line pr-2 text-ink"
                       data-tinted={selectedRows.has(row.id) ? '' : undefined}
                       onMouseDown={(event) => {
                         // Shift and Cmd clicks add to the selection: keep focus and text where they are.
@@ -1054,7 +1114,11 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                         pickCurveRow(row.id, event)
                       }}
                       data-layer-header={layer.id}
-                      style={{ height: TRACK_HEIGHT, boxShadow: `inset 3px 0 ${trackColor(row)}` }}
+                      style={{
+                        height: TRACK_HEIGHT,
+                        paddingLeft: rowIndent(row.depth),
+                        boxShadow: `inset 3px 0 ${trackColor(row)}`,
+                      }}
                     >
                       <button
                         type="button"
@@ -1181,15 +1245,15 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                     : undefined
                 // A property's key toggle sits under its parent's chevron and its name lines up
                 // with the parent's name. The axes of an open property indent one step further.
-                const nested = row.depth >= 2
-                const nameInset = (nested ? 32 : 31) + (row.group ? 14 : 0)
+                const toggleInset = rowIndent(row.depth - 1)
+                const nameInset = toggleInset + 23 + (row.group ? 14 : 0)
                 const keyedHere = row.frames.includes(frame)
                 const keyAction = `${keyedHere ? 'Remove' : 'Add'} ${row.name} key at frame ${frame}`
                 const keyButton = (onClick: () => void) => (
                   <button
                     type="button"
-                    className={`shell-icon absolute top-1/2 left-2 z-10 size-5 -translate-y-1/2 ${keyedHere ? '[&_path]:fill-current' : 'text-faint'}`}
-                    style={keyedHere ? { color: row.color } : undefined}
+                    className={`shell-icon absolute top-1/2 z-10 size-5 -translate-y-1/2 ${keyedHere ? '[&_path]:fill-current' : 'text-faint'}`}
+                    style={{ left: toggleInset, ...(keyedHere && { color: row.color }) }}
                     aria-label={keyAction}
                     aria-pressed={keyedHere}
                     title={keyAction}
@@ -1277,7 +1341,8 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                     style={{
                       height: TRACK_HEIGHT,
                       boxShadow: `inset 3px 0 ${trackColor(row)}`,
-                      paddingLeft: keyTarget ? nameInset : 18 + Math.min(10, row.depth) * 10,
+                      // Each level indents one step: object, then layer, then property.
+                      paddingLeft: keyTarget ? nameInset : rowIndent(row.depth) + 24,
                       ...(value && { paddingRight: 72 }),
                     }}
                     data-timeline-track
@@ -1379,6 +1444,24 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                 trackList.current?.scrollTop ?? 0,
               )
               const pointer = e.pointerId
+              const part = bracketHit(e.clientX, e.clientY, rect)
+              const keySpan = part && selectedKeySpan(useUi.getState().timelineRange)
+              if (part && keySpan) {
+                setPlaying(false)
+                gesture.current = {
+                  pointer,
+                  anchor,
+                  mode: 'bracket',
+                  part,
+                  low: keySpan[0],
+                  high: keySpan[1],
+                  to: [keySpan[0], keySpan[1]],
+                }
+                e.currentTarget.setPointerCapture(pointer)
+                e.currentTarget.style.cursor = part === 'move' ? 'grabbing' : 'ew-resize'
+                paint.current?.()
+                return
+              }
               const span = spanHit(row, e.clientX, rect)
               if (span && row && clip) {
                 setPlaying(false)
@@ -1474,6 +1557,11 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                   e.clientY - rect.top - HEADER,
                   trackList.current?.scrollTop ?? 0,
                 )
+                const part = bracketHit(e.clientX, e.clientY, rect)
+                if (part) {
+                  e.currentTarget.style.cursor = part === 'move' ? 'grab' : 'ew-resize'
+                  return
+                }
                 if (spanHit(row, e.clientX, rect)) {
                   e.currentTarget.style.cursor = 'ew-resize'
                   return
@@ -1508,6 +1596,22 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                 case 'scrub':
                   seek(edge)
                   break
+                case 'bracket': {
+                  const { low, high } = drag
+                  const to: [number, number] =
+                    drag.part === 'move'
+                      ? ((delta) => [low + delta, high + delta])(
+                          Math.max(start - low, Math.min(end - high, edge - drag.anchor)),
+                        )
+                      : drag.part === 'start'
+                        ? [Math.max(start, Math.min(high - 1, edge)), high]
+                        : [low, Math.min(end, Math.max(low + 1, edge))]
+                  if (to[0] !== drag.to[0] || to[1] !== drag.to[1]) {
+                    drag.to = to
+                    paint.current?.()
+                  }
+                  break
+                }
                 case 'keys': {
                   const delta = Math.max(
                     start - drag.low,
@@ -1545,6 +1649,10 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
               }
               if (drag.mode === 'keys') {
                 finishKeyDrag(drag)
+                return
+              }
+              if (drag.mode === 'bracket') {
+                finishBracket(drag)
                 return
               }
               if (drag.mode === 'span') {
@@ -1639,6 +1747,10 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                 finishKeyDrag(drag)
                 return
               }
+              if (drag?.mode === 'bracket' && drag.pointer === e.pointerId) {
+                finishBracket(drag)
+                return
+              }
               if (gesture.current?.pointer === e.pointerId) {
                 gesture.current = null
                 paint.current?.()
@@ -1715,8 +1827,10 @@ function draw(
   scrollTop: number,
   selectedContactId: string | undefined,
   preview: Contact | undefined,
-  /** Frames the selected keys are being dragged by. */
-  keyShift: number,
+  /** Where a drag in flight puts the selected keys, or null. */
+  keyMap: KeyRetime | null,
+  /** The frames the selected keys span, for the move-and-scale bracket, or null. */
+  bracket: readonly [number, number] | null,
 ): void {
   const dpr = window.devicePixelRatio
   const width = el.clientWidth
@@ -1875,21 +1989,6 @@ function draw(
         ctx.restore()
       }
     }
-    const selectedRange = !range?.marquee && range?.rowId === row.id ? range : null
-    if (selectedRange && selectedRange.anchor !== selectedRange.edge) {
-      const left = x(Math.min(selectedRange.anchor, selectedRange.edge) + keyShift)
-      const right = x(Math.max(selectedRange.anchor, selectedRange.edge) + keyShift)
-      const span = Math.max(1, right - left)
-      ctx.save()
-      ctx.fillStyle = blue
-      ctx.globalAlpha = 0.14
-      ctx.fillRect(left, top, span, TRACK_HEIGHT)
-      ctx.globalAlpha = 1
-      ctx.fillRect(left, top, span, 2)
-      ctx.fillRect(left, top, 1, TRACK_HEIGHT)
-      ctx.fillRect(right, top, 1, TRACK_HEIGHT)
-      ctx.restore()
-    }
     if (row.id === 'character' && rows.length > 1) return
     const included =
       selectedTracks.has(row.id) ||
@@ -1907,7 +2006,7 @@ function draw(
       if (!selected && (row.open || (hasGrips && (f === first || f === last)))) continue
       const path = selected ? selectedKeys : idleKeys
       const radius = selected ? keySize + 0.5 : keySize
-      const cx = x(selected ? f + keyShift : f)
+      const cx = x(selected && keyMap ? retimeFrame(f, keyMap) : f)
       path.moveTo(cx, mid - radius)
       path.lineTo(cx + radius, mid)
       path.lineTo(cx, mid + radius)
@@ -1950,6 +2049,24 @@ function draw(
       if (top >= height) break
       drawRow(rows[index]!, top)
     }
+    ctx.restore()
+  }
+
+  if (bracket && height > HEADER) {
+    const left = x(bracket[0]) - 5
+    const right = x(bracket[1]) + 5
+    ctx.save()
+    ctx.fillStyle = blue
+    ctx.globalAlpha = 0.07
+    ctx.fillRect(left, HEADER, right - left, height - HEADER)
+    ctx.globalAlpha = 0.85
+    ctx.beginPath()
+    ctx.roundRect(left, HEADER + 1, right - left, BRACKET_HEIGHT, 3)
+    ctx.fill()
+    ctx.globalAlpha = 1
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(left + 2, HEADER + 2.5, 2, BRACKET_HEIGHT - 3)
+    ctx.fillRect(right - 4, HEADER + 2.5, 2, BRACKET_HEIGHT - 3)
     ctx.restore()
   }
 

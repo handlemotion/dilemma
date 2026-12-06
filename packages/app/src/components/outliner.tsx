@@ -1,7 +1,7 @@
 import { FileTree, useFileTree, useFileTreeSelector } from '@pierre/trees/react'
 import type { Character, JointRef } from '@dilemma/core'
 import { useLayoutEffect, useMemo, useRef, type CSSProperties, type MouseEvent } from 'react'
-import { selectJoints } from '../animation.ts'
+import { deleteObjects, selectJoints } from '../animation.ts'
 import { editor, useEditorState } from '../editor.ts'
 import { Icon } from '../icons/central.tsx'
 import characterIcon from '../icons/outliner-character.svg?raw'
@@ -11,6 +11,7 @@ import { useUi } from '../ui-store.ts'
 import { PANEL_ROW_HEIGHT, PanelContent, PanelHeader } from './panel-header.tsx'
 
 interface TreeNode {
+  objectId?: string
   path: string
   name: string
   joint?: JointRef
@@ -200,7 +201,9 @@ export function Outliner() {
       ),
     )
     for (const path of model.getSelectedPaths()) {
-      if (!paths.has(path.replace(/\/$/, ''))) model.getItem(path)?.deselect()
+      const key = path.replace(/\/$/, '')
+      if (!selected.length && visible.get(key)?.objectId) continue
+      if (!paths.has(key)) model.getItem(path)?.deselect()
     }
     for (const path of paths) model.getItem(path)?.select()
     syncing.current = false
@@ -318,6 +321,30 @@ export function Outliner() {
             style={treeStyle}
             data-focused-branch={focused?.joint ? true : undefined}
             className="min-h-0 flex-1 overflow-hidden"
+            onKeyDownCapture={(event) => {
+              if (
+                !['Delete', 'Backspace'].includes(event.key) ||
+                event.repeat ||
+                event.metaKey ||
+                event.ctrlKey ||
+                event.altKey ||
+                event.nativeEvent
+                  .composedPath()
+                  .some(
+                    (node) =>
+                      node instanceof HTMLElement &&
+                      (node.isContentEditable || node.matches('input,textarea')),
+                  )
+              )
+                return
+              const ids = model
+                .getSelectedPaths()
+                .flatMap((path) => visible.get(path.replace(/\/$/, ''))?.objectId ?? [])
+              if (deleteObjects(ids)) {
+                event.preventDefault()
+                event.stopPropagation()
+              }
+            }}
             onClickCapture={toggleJoint}
             renderContextMenu={(item, menu) => {
               const node = visible.get(item.path.replace(/\/$/, ''))
@@ -385,6 +412,7 @@ function treeNodes(characters: readonly Character[]): Map<string, TreeNode> {
 
   for (const character of characters) {
     const root = add('', character.name)
+    nodes.get(root)!.objectId = character.id
     const paths: string[] = []
     character.skeleton.joints.forEach((joint, index) => {
       paths.push(

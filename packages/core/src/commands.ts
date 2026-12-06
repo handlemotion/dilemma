@@ -40,6 +40,21 @@ export interface Command {
   apply(doc: DilemmaDocument): { doc: DilemmaDocument; inverse: Command }
 }
 
+export function groupCommands(label: string, commands: readonly Command[]): Command {
+  return {
+    label,
+    apply(doc) {
+      const inverses: Command[] = []
+      for (const command of commands) {
+        const result = command.apply(doc)
+        doc = result.doc
+        inverses.push(result.inverse)
+      }
+      return { doc, inverse: groupCommands(label, inverses.toReversed()) }
+    },
+  }
+}
+
 export function setSceneTiming(timing: Partial<SceneTiming>): Command {
   return {
     label: 'Set scene timing',
@@ -211,7 +226,9 @@ export function removeCharacter(id: string): Command {
       const index = doc.characters.findIndex((c) => c.id === id)
       const character = doc.characters[index]
       if (!character) throw new Error(`No character ${id}.`)
-      const clips = doc.clips.filter((c) => c.characterId === id)
+      const clips = doc.clips.flatMap((clip, position) =>
+        clip.characterId === id ? [{ clip, position }] : [],
+      )
       return {
         doc: {
           ...doc,
@@ -224,14 +241,20 @@ export function removeCharacter(id: string): Command {
   }
 }
 
-function insertCharacter(character: Character, clips: Clip[], index: number): Command {
+function insertCharacter(
+  character: Character,
+  clips: { clip: Clip; position: number }[],
+  index: number,
+): Command {
   return {
     label: `Add ${character.name}`,
     apply(doc) {
       const characters = [...doc.characters]
       characters.splice(index, 0, character)
+      const restoredClips = [...doc.clips]
+      for (const { clip, position } of clips) restoredClips.splice(position, 0, clip)
       return {
-        doc: { ...doc, characters, clips: [...doc.clips, ...clips] },
+        doc: { ...doc, characters, clips: restoredClips },
         inverse: removeCharacter(character.id),
       }
     },

@@ -28,6 +28,7 @@ import {
   TRACK_HEIGHT,
   trackColor,
   timelineRowAt,
+  marqueeHitsRow,
   timelineRows,
   type TimelineRow,
   type TimelineRowId,
@@ -244,6 +245,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
             )
           : rows,
         selectedRows,
+        drag?.mode === 'select' && drag.moved,
         range,
         workStart,
         workEnd,
@@ -361,9 +363,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
   function modeAt(clientX: number, clientY: number, rect: DOMRect) {
     const row = clientY - rect.top
     if (row >= HEADER) {
-      return timelineRowAt(rows, row - HEADER, trackList.current?.scrollTop ?? 0)
-        ? 'select'
-        : 'scrub'
+      return 'select'
     }
     if (row < RULER) return 'scrub'
     const width = Math.max(1, rect.width - PAD * 2)
@@ -391,6 +391,29 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
 
   function selectRange(rowId: TimelineRowId, anchor: number, edge: number) {
     useUi.getState().setTimelineRange(anchor === edge ? null : { clipId, rowId, anchor, edge })
+  }
+
+  function marquee(
+    drag: Extract<Drag, { mode: 'select' }>,
+    edge: number,
+    y: number,
+    rect: DOMRect,
+  ) {
+    const scroll = trackList.current?.scrollTop ?? 0
+    const origin = rect.top + HEADER
+    const top = Math.max(0, Math.min(drag.y, y) - origin)
+    const bottom = Math.min(rect.height - HEADER, Math.max(drag.y, y) - origin)
+    const hitRows = rows.filter(
+      (row, i) =>
+        !(row.id === 'character' && rows.length > 1) && marqueeHitsRow(i, scroll, top, bottom),
+    )
+    useUi.getState().setTimelineRange({
+      clipId,
+      rowId: drag.rowId,
+      anchor: drag.anchor,
+      edge,
+      marquee: { rows: hitRows.map((row) => row.id), top, bottom },
+    })
   }
 
   function handleTimelineKey(event: ReactKeyEvent, rowId: TimelineRowId) {
@@ -810,7 +833,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
         ref={canvas}
         tabIndex={0}
         aria-label="Timeline frames"
-        aria-description={`Frame ${frame}.${rangeDescription}${contactDescription} Drag a layer edge grip to move its outer key. Click a key and press Delete to remove it. Use arrows to seek, Shift and arrows to select, comma and period to jump between keys, B to set the work area start, or N to set its end.`}
+        aria-description={`Frame ${frame}.${rangeDescription}${contactDescription} Drag a layer edge grip to move its outer key. Drag across rows and frames to select keys. Backspace or Delete removes selected keys. Use arrows to seek, Shift and arrows to select, comma and period to jump between keys, B to set the work area start, or N to set its end.`}
         className="block h-full min-h-0 w-full touch-none cursor-crosshair bg-timeline outline-none"
         onKeyDown={(e) => handleTimelineKey(e, keyboardRow.id)}
         onWheel={(e) => {
@@ -851,29 +874,24 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
             return
           }
           useUi.getState().setSelectedContact(null)
-          if (mode === 'select' && row?.layer) {
-            activateRow(row.id)
-            seek(anchor)
-            return
-          }
-          if (mode === 'select' && row) {
+          if (mode === 'select') {
             gesture.current = {
               pointer,
               anchor,
               mode,
-              rowId: row.id,
-              keyFrame: keyAt(row, e.clientX, e.clientY, rect),
+              rowId: row?.id ?? summary.id,
+              keyFrame: row && keyAt(row, e.clientX, e.clientY, rect),
               x: e.clientX,
               y: e.clientY,
               moved: false,
             }
-            activateRow(row.id)
-            selectRange(row.id, anchor, anchor)
+            if (row && !row.layer && !row.owner) activateRow(row.id)
+            useUi.getState().setTimelineRange(null)
             seek(anchor)
           } else if (mode === 'scrub') {
             gesture.current = { pointer, anchor, mode }
             seek(anchor)
-          } else if (mode !== 'select') {
+          } else {
             gesture.current = { pointer, anchor, mode, workStart, workEnd }
           }
           e.currentTarget.style.cursor = cursorFor(mode, true)
@@ -912,7 +930,8 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
               break
             case 'select':
               drag.moved ||= Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 4
-              if (drag.moved) selectRange(drag.rowId, drag.anchor, edge)
+              if (drag.moved)
+                marquee(drag, edge, e.clientY, e.currentTarget.getBoundingClientRect())
               break
             case 'scrub':
               seek(edge)
@@ -981,6 +1000,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
           }
           if (drag.mode !== 'select') return
           const moved = drag.moved || Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 4
+          if (!moved) activateRow(drag.rowId)
           if (!moved && drag.keyFrame !== undefined) {
             useUi.getState().setTimelineRange({
               clipId,
@@ -991,7 +1011,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
             seek(drag.keyFrame)
           } else if (moved) {
             const edge = frameAt(e.clientX, e.currentTarget.getBoundingClientRect())
-            selectRange(drag.rowId, drag.anchor, edge)
+            marquee(drag, edge, e.clientY, e.currentTarget.getBoundingClientRect())
           }
         }}
         onPointerCancel={(e) => {
@@ -1033,6 +1053,7 @@ function draw(
   frame: number,
   rows: readonly TimelineRow[],
   selectedRows: ReadonlySet<TimelineRowId>,
+  draggingMarquee: boolean,
   range: TimelineRange | null,
   workStart: number,
   workEnd: number,
@@ -1108,7 +1129,8 @@ function draw(
   ctx.fillStyle = palette.getPropertyValue('--color-faint')
   ctx.fillRect(workX - 1, stripTop, 3, stripHeight)
   ctx.fillRect(workRight - 1, stripTop, 3, stripHeight)
-  const size = Math.min(4, Math.max(1.5, pxPerFrame / 3))
+  const keySize = 4.5
+  const selectedTracks = new Set(range?.marquee?.rows ?? (range ? [range.rowId] : []))
   const rowHighlight = palette.getPropertyValue('--timeline-row-highlight')
   function drawRow(row: TimelineRow, top: number) {
     if (selectedRows.has(row.id)) {
@@ -1145,24 +1167,6 @@ function draw(
         ctx.fill()
       }
     }
-    ctx.fillStyle = '#fff'
-    ctx.strokeStyle = row.layer && spanWidth ? 'rgba(38,26,64,0.35)' : color
-    ctx.lineWidth = 1.5
-    let previousX = -1
-    ctx.beginPath()
-    for (const f of row.open || (row.id === 'character' && rows.length > 1) ? [] : row.frames) {
-      const cx = x(f)
-      if (cx === previousX) continue
-      previousX = cx
-      ctx.moveTo(cx, mid - size)
-      ctx.lineTo(cx + size, mid)
-      ctx.lineTo(cx, mid + size)
-      ctx.lineTo(cx - size, mid)
-      ctx.closePath()
-    }
-    ctx.fill()
-    ctx.stroke()
-
     for (const contact of row.contacts ?? []) {
       const span = preview?.id === contact.id ? preview : contact
       const left = x(span.start)
@@ -1190,16 +1194,21 @@ function draw(
       }
     }
 
-    const selectedRange = range?.rowId === row.id ? range : null
-    if (selectedRange && selectedRange.anchor === selectedRange.edge) {
-      const center = x(selectedRange.anchor)
-      const padding = size + 4
-      ctx.save()
-      ctx.fillStyle = blue
-      ctx.globalAlpha = 0.35
-      ctx.fillRect(center - padding, mid - padding, padding * 2 + 1, padding * 2 + 1)
-      ctx.restore()
-    } else if (selectedRange) {
+    if (draggingMarquee && range?.marquee) {
+      const y1 = Math.max(top, HEADER + range.marquee.top)
+      const y2 = Math.min(top + TRACK_HEIGHT, HEADER + range.marquee.bottom)
+      if (y2 >= y1) {
+        const left = x(Math.min(range.anchor, range.edge))
+        const span = Math.max(1, Math.abs(x(range.edge) - x(range.anchor)))
+        ctx.save()
+        ctx.fillStyle = blue
+        ctx.globalAlpha = 0.22
+        ctx.fillRect(left, y1, span, Math.max(1, y2 - y1))
+        ctx.restore()
+      }
+    }
+    const selectedRange = !range?.marquee && range?.rowId === row.id ? range : null
+    if (selectedRange && selectedRange.anchor !== selectedRange.edge) {
       const left = x(Math.min(selectedRange.anchor, selectedRange.edge))
       const right = x(Math.max(selectedRange.anchor, selectedRange.edge))
       const span = Math.max(1, right - left)
@@ -1213,6 +1222,53 @@ function draw(
       ctx.fillRect(right, top, 1, TRACK_HEIGHT)
       ctx.restore()
     }
+    if (row.id === 'character' && rows.length > 1) return
+    const included =
+      selectedTracks.has(row.id) ||
+      selectedTracks.has('character') ||
+      (row.owner && selectedTracks.has(`layer:${row.owner}`))
+    const idleKeys = new Path2D()
+    const selectedKeys = new Path2D()
+    for (const f of row.frames) {
+      const selected =
+        included &&
+        range &&
+        f >= Math.min(range.anchor, range.edge) &&
+        f <= Math.max(range.anchor, range.edge)
+      if (row.open && !selected) continue
+      const path = selected ? selectedKeys : idleKeys
+      const radius = selected ? keySize + 1 : keySize
+      const cx = x(f)
+      path.moveTo(cx, mid - radius)
+      path.lineTo(cx + radius, mid)
+      path.lineTo(cx, mid + radius)
+      path.lineTo(cx - radius, mid)
+      path.closePath()
+    }
+    ctx.save()
+    ctx.lineJoin = 'round'
+    ctx.fillStyle = `color-mix(in srgb, ${color} 35%, #c6c6c8)`
+    // These fills use the Canvas Path2D overload.
+    /* oxlint-disable unicorn/no-array-fill-with-reference-type */
+    ctx.fill(idleKeys)
+    ctx.strokeStyle = 'rgba(0,0,0,0.45)'
+    ctx.lineWidth = 1
+    ctx.stroke(idleKeys)
+    ctx.strokeStyle = '#18202b'
+    ctx.lineWidth = 5
+    ctx.stroke(selectedKeys)
+    ctx.fill(selectedKeys)
+    ctx.globalCompositeOperation = 'multiply'
+    ctx.globalAlpha = selectionOpacity
+    ctx.fillStyle = blue
+    ctx.fill(selectedKeys)
+    ctx.globalAlpha = 1
+    ctx.globalCompositeOperation = 'source-over'
+    ctx.lineWidth = 2.5
+    /* oxlint-enable unicorn/no-array-fill-with-reference-type */
+    ctx.strokeStyle = '#40a7ff'
+    ctx.stroke(selectedKeys)
+    ctx.restore()
   }
 
   if (height > HEADER) drawRow(rows[0]!, HEADER)

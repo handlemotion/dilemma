@@ -2,7 +2,7 @@ import { debugLog } from './debug-log.ts'
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import type { MenuAction } from '../electron/ipc.ts'
 import { exportAnimation, importCharacter, openProject, saveProject } from './actions.ts'
-import { deleteKeys, keySelection, newAnimationLayer } from './animation.ts'
+import { deleteKeys, deleteObjects, keySelection, newAnimationLayer } from './animation.ts'
 import { bridge } from './bridge.ts'
 import { AppMenuBar } from './components/app-menu-bar.tsx'
 import { Inspector } from './components/inspector.tsx'
@@ -465,7 +465,20 @@ function useShortcuts(run: (action: MenuAction) => void): void {
         const viewport = activeViewport()
         if (!viewport?.cancelTransform() && !viewport?.cancelSelection()) editor.select([])
       } else if (e.key.toLowerCase() === 's' && !mod && !e.altKey && !e.repeat) keySelection()
-      else if ((e.key === 'Delete' || e.key === 'Backspace') && !mod && deleteKeys()) {
+      else if (
+        (e.key === 'Delete' || e.key === 'Backspace') &&
+        !mod &&
+        !e.altKey &&
+        !e.repeat &&
+        !e.isComposing
+      ) {
+        const scene =
+          e.target instanceof Element &&
+          e.target.closest('.rig-viewport, #outliner-tree, [data-object-tools]')
+        const deleted = scene
+          ? deleteObjects()
+          : deleteKeys() || (e.target === document.body && deleteObjects())
+        if (!deleted) return
         e.preventDefault()
       } else if ((e.key === ',' || e.key === '.') && !mod && !e.altKey && !e.isComposing) {
         e.preventDefault()

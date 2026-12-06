@@ -57,6 +57,7 @@ export interface TimelineRowRef {
 }
 
 export interface TimelineRange extends TimelineRowRef {
+  marquee?: { rows: TimelineRowId[]; top: number; bottom: number }
   anchor: number
   edge: number
 }

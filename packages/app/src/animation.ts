@@ -1,5 +1,9 @@
 import {
   addClip,
+  groupCommands,
+  removeCharacter,
+  primitiveShape,
+  type Command,
   addTransformLayer,
   clipForLayer,
   CONTROL_IDS,
@@ -36,6 +40,7 @@ import {
   type JointKey,
   type JointRef,
   type TransformKey,
+  type TransformChannel,
   type PoseKey,
 } from '@dilemma/core'
 import {
@@ -588,10 +593,10 @@ export function keySelection(): void {
   runKey(character.id, frame, keys)
 }
 
-function keyDeletion() {
-  const clip = activeClip()
-  if (!clip) return undefined
-  const { timelineRange: range } = useUi.getState()
+function keyDeletion(
+  clip: Clip,
+  range: NonNullable<ReturnType<typeof useUi.getState>['timelineRange']>,
+) {
   if (!range || range.clipId !== clip.id || range.rowId === 'preview') return undefined
 
   const start = Math.min(range.anchor, range.edge)
@@ -661,38 +666,91 @@ export function deleteKeys(): boolean {
     return true
   }
   const range = ui.timelineRange
-  if (clip && range?.clipId === clip.id && range.rowId.startsWith('axis:')) {
-    const character = findCharacter(editor.getState().doc, clip.characterId)
-    const row = character && timelineRows(character, clip).find((r) => r.id === range.rowId)
-    if (!row || row.joint === null || !row.property || row.axis === undefined) return false
-    const source = axisCurves(
-      keyChannel(clipForLayer(clip, row.owner), row.joint, row.property),
-      row.property,
+  if (!clip || range?.clipId !== clip.id) return false
+  const character = findCharacter(editor.getState().doc, clip.characterId)
+  if (!character) return false
+  const ids = new Set(range.marquee?.rows ?? [range.rowId])
+  const start = Math.min(range.anchor, range.edge)
+  const end = Math.max(range.anchor, range.edge)
+  const commands: Command[] = []
+  const groups = new Map<
+    string,
+    { joint: number; property: TransformChannel; owner: string | undefined; curves: AxisCurves }
+  >()
+  const summary = ids.has('character')
+  for (const layer of clip.layers ?? []) {
+    if (!summary && !ids.has(`layer:${layer.id}`)) continue
+    if (
+      !layer.tracks.some((t) =>
+        TRANSFORM_CHANNELS.some((c) => keyFrames(t[c]).some((f) => f >= start && f <= end)),
+      )
     )
-    const kept = source[row.axis].filter(
-      (key) =>
-        key.frame < Math.min(range.anchor, range.edge) ||
-        key.frame > Math.max(range.anchor, range.edge),
+      continue
+    commands.push(
+      deleteClipKeys(
+        clip.id,
+        layer.tracks.map((t) => t.joint),
+        start,
+        end,
+        { layerId: layer.id },
+      ),
     )
-    if (kept.length === source[row.axis].length) return false
-    const next: AxisCurves = [...source]
-    next[row.axis] = kept
-    ui.setPlaying(false)
-    editor.run(setAxisCurves(clip.id, row.joint, row.property, next, 'Delete axis keys', row.owner))
-    ui.setTimelineRange(null)
-    return true
   }
-  const target = keyDeletion()
-  if (!target) return false
+  for (const row of timelineRows(character, clip)) {
+    if (!ids.has(row.id) || (summary && row.id !== 'character')) continue
+    if (row.axis !== undefined && row.joint !== null && row.property) {
+      if (row.owner && ids.has(`layer:${row.owner}`)) continue
+      if (!row.frames.some((f) => f >= start && f <= end)) continue
+      const id = JSON.stringify([row.owner, row.joint, row.property])
+      const group = groups.get(id) ?? {
+        joint: row.joint,
+        property: row.property,
+        owner: row.owner,
+        curves: [
+          ...axisCurves(
+            keyChannel(clipForLayer(clip, row.owner), row.joint, row.property),
+            row.property,
+          ),
+        ] as AxisCurves,
+      }
+      group.curves[row.axis] = group.curves[row.axis].filter(
+        (k) => k.frame < start || k.frame > end,
+      )
+      groups.set(id, group)
+      continue
+    }
+    const target = keyDeletion(clip, { ...range, rowId: row.id })
+    if (target) commands.push(deleteClipKeys(clip.id, target.joints, start, end, target))
+  }
+  for (const group of groups.values()) {
+    commands.push(
+      setAxisCurves(
+        clip.id,
+        group.joint,
+        group.property,
+        group.curves,
+        'Delete axis keys',
+        group.owner,
+      ),
+    )
+  }
+  if (!commands.length) return false
   ui.setPlaying(false)
-  editor.run(
-    deleteClipKeys(target.clipId, target.joints, target.start, target.end, {
-      channels: target.channels,
-      limb: target.limb,
-      controls: target.controls,
-    }),
-  )
+  editor.run(groupCommands('Delete keys', commands))
   ui.setTimelineRange(null)
+  return true
+}
+
+export function deleteObjects(explicitIds: readonly string[] = []): boolean {
+  const { doc, selection } = editor.getState()
+  const ids = new Set(explicitIds)
+  for (const ref of selection.joints) {
+    const character = findCharacter(doc, ref.characterId)
+    if (character && primitiveShape(character.source.uri)) ids.add(character.id)
+  }
+  if (!ids.size) return false
+  useUi.getState().setPlaying(false)
+  editor.run(groupCommands('Delete objects', Array.from(ids, removeCharacter)))
   return true
 }
 

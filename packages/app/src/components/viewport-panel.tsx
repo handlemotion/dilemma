@@ -4,11 +4,11 @@ import { Viewport, type RigSetupPreview } from '@dilemma/view'
 import { useCallback, useEffect, useRef } from 'react'
 import { beginTransform, selectJoints } from '../animation.ts'
 import { editor, useEditorState } from '../editor.ts'
-import { sampleMotionTrail } from '../motion-trail.ts'
+import { beginPathEdit, pathEdit, sampleMotionPaths, type PathEditStart } from '../motion-path.ts'
 import { navigationOf, usePreferences } from '../preferences.ts'
 import { chainsStep, pickRigJoint, rigSetupSteps } from '../rig-setup.ts'
 import { useUi, type RigSetupDraft } from '../ui-store.ts'
-import { curveEditCommand } from './curve-channels.ts'
+import { curveEditCommand, type ChannelEdit } from './curve-channels.ts'
 import { RigSetupGuide } from './rig-review.tsx'
 import { ViewportGuides } from './viewport-tools.tsx'
 
@@ -74,6 +74,8 @@ export function ViewportPanel() {
   const guide = useRef<HTMLElement>(null)
   const view = useRef<Viewport>(null)
   const marquee = useUi((s) => s.viewportMarquee)
+  const cameraInset = useUi((s) => s.motionPaths === 'camera' && !s.rigSetup)
+  const inset = useRef<HTMLCanvasElement>(null)
   const setup = useUi((s) => s.rigSetup)
   const setupCharacter = useEditorState(({ doc }) =>
     doc.characters.find(({ id }) => id === setup?.characterId),
@@ -96,7 +98,12 @@ export function ViewportPanel() {
   }, [])
 
   useEffect(() => {
+    view.current?.setCameraInset(cameraInset ? inset.current : null)
+  }, [cameraInset])
+
+  useEffect(() => {
     let transform: ReturnType<typeof beginTransform> | undefined
+    let pathDrag: { start: PathEditStart; edit: ChannelEdit | null } | null = null
     const surface = canvas.current!
     const background = getComputedStyle(surface).getPropertyValue('--color-viewport').trim()
     const viewport = new Viewport(surface, background, {
@@ -137,6 +144,26 @@ export function ViewportPanel() {
         transform?.finish(commit)
         transform = undefined
       },
+      pathClick({ frame }) {
+        editor.setPlayhead({ frame })
+      },
+      pathDragStart(target) {
+        const start = beginPathEdit(editor.getState(), target)
+        pathDrag = start ? { start, edit: null } : null
+      },
+      pathDrag(delta, free) {
+        if (!pathDrag) return
+        pathDrag.edit = pathEdit(pathDrag.start, delta, free)
+        useUi.getState().setCurveDraft({ clipId: pathDrag.start.clipId, edits: [pathDrag.edit] })
+      },
+      pathDragEnd(commit) {
+        const drag = pathDrag
+        pathDrag = null
+        useUi.getState().setCurveDraft(null)
+        if (!commit || !drag?.edit) return
+        const label = drag.start.part === 'key' ? 'Move Path Key' : 'Shape Path Tangent'
+        editor.run(curveEditCommand(drag.start.clipId, [drag.edit], label))
+      },
     })
     current = viewport
     view.current = viewport
@@ -152,20 +179,28 @@ export function ViewportPanel() {
     viewport.setState(previous)
     viewport.setRigSetupPreview(setupPreview(useUi.getState().rigSetup))
     let trailUpdate = 0
-    function updateMotionTrail() {
+    const showPaths = () => useUi.getState().motionPaths !== 'off'
+    function updateMotionPaths() {
       if (trailUpdate) cancelAnimationFrame(trailUpdate)
-      if (!useUi.getState().showMotionTrails || useUi.getState().rigSetup) {
+      if (!showPaths() || useUi.getState().rigSetup) {
         trailUpdate = 0
-        viewport.setMotionTrail(null)
+        viewport.setMotionPaths([])
         return
       }
       trailUpdate = requestAnimationFrame(() => {
         trailUpdate = 0
         const ui = useUi.getState()
-        viewport.setMotionTrail(sampleMotionTrail(displayed(), ui.workArea))
+        viewport.setMotionPaths(sampleMotionPaths(drafted(), ui.workArea))
       })
     }
-    if (useUi.getState().showMotionTrails) updateMotionTrail()
+    /** The shown state with the curve edits in flight, so a path follows its own drag. */
+    function drafted() {
+      const state = displayed()
+      const draft = useUi.getState().curveDraft
+      if (!draft || useUi.getState().historyPreview !== null) return state
+      return { ...state, doc: curveEditCommand(draft.clipId, draft.edits).apply(state.doc).doc }
+    }
+    if (showPaths()) updateMotionPaths()
     if (guide.current) reserveGuideSpace(viewport, surface, guide.current)
     function displayed(state = editor.getState()) {
       const index = useUi.getState().historyPreview
@@ -173,12 +208,12 @@ export function ViewportPanel() {
     }
     const offEditor = editor.subscribe((state) => {
       if (
-        useUi.getState().showMotionTrails &&
+        showPaths() &&
         (state.doc !== previous.doc ||
           state.selection !== previous.selection ||
           state.playhead.clipId !== previous.playhead.clipId)
       )
-        updateMotionTrail()
+        updateMotionPaths()
       if (
         state.doc !== previous.doc ||
         state.playhead !== previous.playhead ||
@@ -213,13 +248,14 @@ export function ViewportPanel() {
       if (ui.rigSetup !== prev.rigSetup) viewport.setRigSetupPreview(setupPreview(ui.rigSetup))
       if (
         ui.historyPreview !== prev.historyPreview ||
-        ui.showMotionTrails !== prev.showMotionTrails ||
-        (ui.showMotionTrails &&
+        ui.motionPaths !== prev.motionPaths ||
+        (ui.motionPaths !== 'off' &&
           (ui.workArea !== prev.workArea ||
+            ui.curveDraft !== prev.curveDraft ||
             ui.transformMode !== prev.transformMode ||
             Boolean(ui.rigSetup) !== Boolean(prev.rigSetup)))
       )
-        updateMotionTrail()
+        updateMotionPaths()
       if (ui.playing && !prev.playing) {
         if (ui.transformDraft) debugLog('transform cancelled', { playing: ui.playing })
         viewport.cancelTransform()
@@ -240,6 +276,7 @@ export function ViewportPanel() {
         )
       }
     })
+    if (useUi.getState().motionPaths === 'camera') viewport.setCameraInset(inset.current)
     const stats = setInterval(() => useUi.getState().setFps(viewport.stats.fps), 500)
     return () => {
       clearInterval(stats)
@@ -264,6 +301,17 @@ export function ViewportPanel() {
         />
       </div>
       <ViewportGuides />
+      {cameraInset && (
+        <figure
+          aria-label="Camera view"
+          className="pointer-events-none absolute top-2 left-2 m-0 aspect-video w-[30%] max-w-96 min-w-44 overflow-hidden rounded-lg border border-white/15 bg-viewport shadow-[0_6px_24px_rgb(0_0_0/0.35)]"
+        >
+          <canvas ref={inset} className="block size-full" />
+          <figcaption className="absolute bottom-1.5 left-1.5 rounded-full bg-black/45 px-1.5 text-[10px] leading-4 font-medium text-white/85">
+            Camera
+          </figcaption>
+        </figure>
+      )}
       {setupCharacter && setup && (
         <RigSetupGuide
           key={setupCharacter.id}

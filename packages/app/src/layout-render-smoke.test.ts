@@ -59,7 +59,8 @@ it('renders the dock tabs, the viewport header, the workspace toolbar and the ti
       'Match World Transform',
       'Tween',
       'Hold Pose',
-      'Motion Trails',
+      'Motion Paths',
+      'Motion Paths with Camera View',
     ]) {
       expect(animation).toContain(`aria-label="${label}"`)
       expect(toolbar).not.toContain(`aria-label="${label}"`)

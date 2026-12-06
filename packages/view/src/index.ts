@@ -10,4 +10,9 @@ export {
   type Scrolling,
 } from './rig.ts'
 export type { TransformMode } from './transform-gizmo.ts'
-export type { MotionTrailData } from './motion-trail.ts'
+export type {
+  MotionPathData,
+  MotionPathKey,
+  MotionPathPart,
+  MotionPathTarget,
+} from './motion-path.ts'

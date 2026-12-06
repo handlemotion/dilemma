@@ -57,6 +57,7 @@ const glyphs = {
   addChain: IconBranch,
   removeChain: IconTrashCan,
   motionTrails: IconAnimatePath,
+  motionPathView: IconSquareBehindSquare2,
   splitShot: IconScissors1,
   deleteShot: IconTrashCan,
   openShot: IconEnter,

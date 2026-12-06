@@ -22,7 +22,8 @@ export const toolDemoText: Record<ToolDemoName, string> = {
   tween: 'Sets an in-between that favors the previous or the next key.',
   holdPose: 'Copies the previous key to the playhead, so the pose holds until then.',
   pinEffector: 'Keeps the hand or foot planted while you move the body.',
-  motionTrails: 'Draws the selected joint’s path over the Preview range, one dot per frame.',
+  motionTrails:
+    'Draws the selected object’s path over the Preview range, a tick per frame. Drag a key or its handles to reshape the motion.',
   splitShot: 'Cuts the shot at the playhead into two shots.',
   deleteShot: 'Removes the shot, and the shots after it close the gap.',
 }

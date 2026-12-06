@@ -32,6 +32,11 @@ import {
   GridHelper,
   HemisphereLight,
   Light,
+  LineBasicMaterial,
+  LineSegments,
+  BufferGeometry,
+  Float32BufferAttribute,
+  Spherical,
   MeshBasicMaterial,
   MeshStandardMaterial,
   PerspectiveCamera,
@@ -44,12 +49,18 @@ import {
   type Object3D,
 } from 'three'
 import { JointOverlay } from './joints.ts'
-import { MotionTrail, type MotionTrailData } from './motion-trail.ts'
+import {
+  MotionPaths,
+  type MotionPathData,
+  type MotionPathHit,
+  type MotionPathTarget,
+} from './motion-path.ts'
 import { MeshPicker } from './picking.ts'
 import { PoseControls } from './pose-controls.ts'
 import { SelectionOutline } from './selection-outline.ts'
 import { framingSphere, Rig, type CameraDrag, type NavigationPreferences } from './rig.ts'
 import { TransformGizmo, type TransformEvents, type TransformMode } from './transform-gizmo.ts'
+import { TranslateDrag } from './translate-drag.ts'
 
 /** Render resources for one character: its scene and one object per joint, in joint order. */
 export interface ViewCharacter {
@@ -62,6 +73,15 @@ export interface ViewportEvents extends TransformEvents {
   pick(joint: JointRef | null, additive: boolean): void
   pickBox(joints: JointRef[], additive: boolean): void
   marquee(rect: ViewportMarquee | null): void
+  /** A click on a motion path key or handle, without a drag. */
+  pathClick(target: MotionPathTarget): void
+  pathDragStart(target: MotionPathTarget): void
+  /**
+   * How far, in world meters, the dragged key or handle has moved from where the drag began.
+   * `free` breaks a key's handles apart (Alt).
+   */
+  pathDrag(delta: [number, number, number], free: boolean): void
+  pathDragEnd(commit: boolean): void
 }
 
 export interface ViewportMarquee {
@@ -100,6 +120,24 @@ interface SelectionPointer {
   hit: JointRef | null
   direct: boolean
   dragging: boolean
+}
+
+interface PathPointer {
+  id: number
+  x: number
+  y: number
+  hit: MotionPathHit
+  drag: TranslateDrag
+  started: boolean
+}
+
+/** The camera the shot is seen through while the viewport works around it. */
+interface CameraInset {
+  canvas: HTMLCanvasElement
+  context: CanvasRenderingContext2D | null
+  camera: PerspectiveCamera
+  home: { position: Vector3; target: Vector3 }
+  frustum: LineSegments
 }
 
 interface SkeletonHit {
@@ -148,7 +186,9 @@ export class Viewport {
   private propClip: Clip | null = null
   private camera = new PerspectiveCamera(35, 1, 0.01, 1000)
   private grid = new GridHelper(10, 20, '#595a60', '#44454a')
-  private motionTrail = new MotionTrail()
+  private motionPaths: MotionPaths
+  private pathPointer: PathPointer | null = null
+  private inset: CameraInset | null = null
   private outline = new SelectionOutline()
   private clay = new MeshStandardMaterial({ color: '#a9aeb8', roughness: 0.8 })
   private wireframe = new MeshBasicMaterial({ color: '#a7acb5', wireframe: true })
@@ -185,13 +225,14 @@ export class Viewport {
       powerPreference: 'high-performance',
     })
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
+    this.motionPaths = new MotionPaths(this.renderer.getPixelRatio())
     this.scene.background = new Color(background)
     this.scene.add(new HemisphereLight('#ffffff', '#404040', 1.6))
     const key = new DirectionalLight('#ffffff', 2)
     key.position.set(3, 6, 4)
     this.scene.add(key)
     this.grid.material.allowOverride = false
-    this.scene.add(this.grid, this.motionTrail.group, this.props)
+    this.scene.add(this.grid, this.motionPaths.group, this.props)
 
     this.rig = new Rig(this.camera, canvas, () => this.selectionCenter())
     this.gizmo = new TransformGizmo(this.scene, this.camera, canvas, events)
@@ -238,8 +279,9 @@ export class Viewport {
     this.canvas.removeEventListener('pointercancel', this.onPointerCancel)
     this.canvas.removeEventListener('lostpointercapture', this.onPointerCancel)
     for (const entry of this.entries.values()) this.remove(entry)
+    this.setCameraInset(null)
     this.grid.dispose()
-    this.motionTrail.dispose()
+    this.motionPaths.dispose()
     this.propGeometry.dispose()
     this.propMaterial.dispose()
     this.clay.dispose()
@@ -269,7 +311,8 @@ export class Viewport {
     this.skeletonInPose = skeletonInPose
     const lockChanged = cameraLocked !== this.cameraLocked
     this.cameraLocked = cameraLocked
-    this.rig.setLocked(cameraLocked)
+    // Locking holds the shot's camera; around it, the work view stays free.
+    this.rig.setLocked(cameraLocked && !this.inset)
     if (lockChanged && this.setupPreview && this.setupSpace) this.frameRigSetup()
     this.grid.visible = floorGrid
     this.scene.overrideMaterial =
@@ -289,9 +332,101 @@ export class Viewport {
     if (this.state) this.sync(this.state)
   }
 
-  setMotionTrail(data: MotionTrailData | null): void {
+  setMotionPaths(paths: readonly MotionPathData[]): void {
     this.invalidate()
-    this.motionTrail.setData(data)
+    this.motionPaths.setData(paths)
+    if (this.state) {
+      for (const entry of this.entries.values()) {
+        this.motionPaths.setFrame(entry.character.id, this.state.playhead.frame, entry.pose.world)
+      }
+    }
+  }
+
+  /**
+   * Show the shot through its camera in `canvas`, a small window over the viewport, while the
+   * viewport pulls back to work on the motion around it. The shot's camera is the view the
+   * viewport had when the inset opened, and the viewport returns to it when the inset closes.
+   */
+  setCameraInset(canvas: HTMLCanvasElement | null): void {
+    this.invalidate()
+    const controls = this.rig.controls
+    if (canvas && this.inset) {
+      if (this.inset.canvas !== canvas) {
+        this.inset.canvas = canvas
+        this.inset.context = canvas.getContext('2d')
+      }
+      return
+    }
+    if (canvas) {
+      this.cancelTransform('camera inset opened')
+      const position = controls.getPosition(new Vector3())
+      const target = controls.getTarget(new Vector3())
+      const camera = new PerspectiveCamera(
+        this.camera.fov,
+        16 / 9,
+        this.camera.near,
+        this.camera.far,
+      )
+      camera.position.copy(this.camera.position)
+      camera.quaternion.copy(this.camera.quaternion)
+      camera.updateMatrixWorld()
+      const distance = Math.max(position.distanceTo(target), 0.1)
+      const frustum = cameraFrustum(camera, distance * 0.16)
+      this.scene.add(frustum)
+      this.inset = {
+        canvas,
+        context: canvas.getContext('2d'),
+        camera,
+        home: { position, target },
+        frustum,
+      }
+      this.rig.setLocked(false)
+      // Step back and up, and round to the side, so the shot's camera and the path both show.
+      const view = new Spherical().setFromVector3(position.clone().sub(target))
+      view.phi = Math.max(0.3, view.phi - 0.42)
+      view.theta += 0.62
+      view.radius = distance * 2.4
+      const next = new Vector3().setFromSpherical(view).add(target)
+      void controls.setLookAt(
+        next.x,
+        next.y,
+        next.z,
+        target.x,
+        target.y,
+        target.z,
+        this.animateCamera,
+      )
+      return
+    }
+    const inset = this.inset
+    if (!inset) return
+    this.inset = null
+    this.scene.remove(inset.frustum)
+    inset.frustum.geometry.dispose()
+    ;(inset.frustum.material as LineBasicMaterial).dispose()
+    this.rig.setLocked(this.cameraLocked)
+    const { position, target } = inset.home
+    void controls.setLookAt(
+      position.x,
+      position.y,
+      position.z,
+      target.x,
+      target.y,
+      target.z,
+      this.animateCamera,
+    )
+  }
+
+  /** Stop a motion path drag, keeping what moved unless `commit` is false. */
+  cancelPathDrag(commit = false): boolean {
+    this.invalidate()
+    const pointer = this.pathPointer
+    if (!pointer) return false
+    this.pathPointer = null
+    this.motionPaths.setHighlight(null, null)
+    if (this.canvas.hasPointerCapture(pointer.id)) this.canvas.releasePointerCapture(pointer.id)
+    if (pointer.started) this.events.pathDragEnd(commit)
+    return true
   }
 
   setState(state: EditorState, autoFrame = true): void {
@@ -620,6 +755,7 @@ export class Viewport {
     this.camera.updateMatrixWorld()
     this.last = start
     this.solveAll()
+    if (this.inset) this.renderInset(this.inset)
     this.renderer.render(this.scene, this.camera)
     this.outline.render(this.renderer, this.camera)
     this.stats.frameMs = performance.now() - start
@@ -647,14 +783,7 @@ export class Viewport {
     const aspect = width / height
     const cropWidth = Math.min(sourceWidth, sourceHeight * aspect)
     const cropHeight = cropWidth / aspect
-    const shown = new Set<Object3D>([this.grid, this.props])
-    for (const entry of this.entries.values()) shown.add(entry.assets.root)
-    const hidden: Object3D[] = []
-    for (const child of this.scene.children) {
-      if (!child.visible || shown.has(child) || child instanceof Light) continue
-      child.visible = false
-      hidden.push(child)
-    }
+    const hidden = this.hideOverlays(true)
     const stills: string[] = []
     try {
       for (const frame of frames) {
@@ -685,6 +814,67 @@ export class Viewport {
     return stills
   }
 
+  /** Hide everything a final frame leaves out, returning what to show again. */
+  private hideOverlays(grid: boolean): Object3D[] {
+    const shown = new Set<Object3D>([this.props])
+    if (grid) shown.add(this.grid)
+    for (const entry of this.entries.values()) shown.add(entry.assets.root)
+    const hidden: Object3D[] = []
+    for (const child of this.scene.children) {
+      if (!child.visible || shown.has(child) || child instanceof Light) continue
+      child.visible = false
+      hidden.push(child)
+    }
+    return hidden
+  }
+
+  /**
+   * Draw the shot through its camera, with no guides or overlays, into the corner of the
+   * drawing buffer, then copy it to the inset's canvas before the work view draws over it.
+   */
+  private renderInset(inset: CameraInset): void {
+    const { canvas, context, camera } = inset
+    const ratio = this.renderer.getPixelRatio()
+    const cssWidth = canvas.clientWidth
+    const cssHeight = canvas.clientHeight
+    const width = Math.min(cssWidth, this.canvas.clientWidth)
+    const height = Math.min(cssHeight, this.canvas.clientHeight)
+    if (!context || width <= 0 || height <= 0) return
+    const pixelWidth = Math.round(cssWidth * ratio)
+    const pixelHeight = Math.round(cssHeight * ratio)
+    if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+      canvas.width = pixelWidth
+      canvas.height = pixelHeight
+    }
+    if (camera.aspect !== width / height) {
+      camera.aspect = width / height
+      camera.updateProjectionMatrix()
+    }
+    const hidden = this.hideOverlays(false)
+    try {
+      this.renderer.setScissorTest(true)
+      this.renderer.setScissor(0, 0, width, height)
+      this.renderer.setViewport(0, 0, width, height)
+      this.renderer.render(this.scene, camera)
+      const sourceHeight = Math.round(height * ratio)
+      context.drawImage(
+        this.canvas,
+        0,
+        this.canvas.height - sourceHeight,
+        Math.round(width * ratio),
+        sourceHeight,
+        0,
+        0,
+        canvas.width,
+        canvas.height,
+      )
+    } finally {
+      this.renderer.setScissorTest(false)
+      this.renderer.setViewport(0, 0, this.canvas.clientWidth, this.canvas.clientHeight)
+      for (const child of hidden) child.visible = true
+    }
+  }
+
   private placeBones(entry: Entry): void {
     const w = entry.pose.world
     entry.assets.bones.forEach((bone, i) => {
@@ -703,7 +893,7 @@ export class Viewport {
         entry.pose,
         this.transformPreviews.get(entry.character.id),
       )
-      this.motionTrail.setFrame(entry.character.id, playhead?.frame ?? 0, entry.pose)
+      this.motionPaths.setFrame(entry.character.id, playhead?.frame ?? 0, entry.pose.world)
       this.placeBones(entry)
       const preview =
         this.setupPreview?.characterId === entry.character.id ? this.setupPreview : null
@@ -803,8 +993,28 @@ export class Viewport {
       }
       return
     }
-    const hit = this.pickControl(x, y) ?? this.pickSkeleton(x, y)
     const canTransform = !event.shiftKey && !event.ctrlKey && !event.metaKey
+    const pathHit = canTransform ? this.pickPath(x, y) : null
+    if (pathHit) {
+      // The key under the playhead sits on the object, where its gizmo wins.
+      const underGizmo = pathHit.part === 'key' && pathHit.frame === this.state?.playhead.frame
+      if (!(underGizmo && this.gizmo.grabHandle(event))) {
+        const drag = new TranslateDrag()
+        drag.begin(
+          pathHit.point,
+          this.camera,
+          x,
+          y,
+          this.canvas.clientWidth,
+          this.canvas.clientHeight,
+        )
+        this.pathPointer = { id: event.pointerId, x, y, hit: pathHit, drag, started: false }
+        this.motionPaths.setHighlight(pathHit, pathHit)
+      }
+      this.canvas.setPointerCapture(event.pointerId)
+      return
+    }
+    const hit = this.pickControl(x, y) ?? this.pickSkeleton(x, y)
     // A pose handle or the center of a joint dot takes priority over a nearby axis.
     if (
       canTransform &&
@@ -834,11 +1044,29 @@ export class Viewport {
       this.canvas.style.cursor = this.setupPreview.picking ? 'crosshair' : ''
       return
     }
+    const path = this.pathPointer
+    if (path) {
+      if (path.id !== event.pointerId) return
+      const rect = this.canvas.getBoundingClientRect()
+      const x = event.clientX - rect.left
+      const y = event.clientY - rect.top
+      if (!path.started) {
+        if (Math.hypot(x - path.x, y - path.y) <= DRAG_THRESHOLD_PX) return
+        path.started = true
+        this.events.pathDragStart(path.hit)
+      }
+      const delta = path.drag.position(x, y, new Vector3()).sub(path.hit.point)
+      this.events.pathDrag([delta.x, delta.y, delta.z], event.altKey)
+      return
+    }
     if (this.gizmo.move(event)) return
     const pointer = this.selectionPointer
     if (this.gizmo.dragging || this.rig.active) return
     if (!pointer) {
-      this.gizmo.hover(event)
+      const rect = this.canvas.getBoundingClientRect()
+      const hover = this.pickPath(event.clientX - rect.left, event.clientY - rect.top)
+      this.motionPaths.setHighlight(hover, null)
+      if (!hover) this.gizmo.hover(event)
       return
     }
     if (pointer.id !== event.pointerId) return
@@ -864,6 +1092,12 @@ export class Viewport {
   }
 
   private onPointerUp = (event: PointerEvent) => {
+    const path = this.pathPointer
+    if (event.button === 0 && path?.id === event.pointerId) {
+      if (!path.started) this.events.pathClick(path.hit)
+      this.cancelPathDrag(true)
+      return
+    }
     if (event.button !== 0 || this.gizmo.finish(event.pointerId)) return
     const pointer = this.selectionPointer
     if (pointer?.id !== event.pointerId) return
@@ -886,6 +1120,7 @@ export class Viewport {
   // The system can take the pointer mid-drag (focus change, remote input). Keep
   // what the user moved rather than snapping it back; Escape is the way to cancel.
   private onPointerCancel = (event: PointerEvent) => {
+    if (this.pathPointer?.id === event.pointerId) this.cancelPathDrag(true)
     this.gizmo.finish(event.pointerId, `${event.type} (${event.pointerType})`)
     if (this.selectionPointer?.id === event.pointerId) this.clearSelectionPointer()
   }
@@ -931,6 +1166,17 @@ export class Viewport {
       }
     }
     return selected
+  }
+
+  private pickPath(x: number, y: number): MotionPathHit | null {
+    if (this.setupPreview) return null
+    return this.motionPaths.pick(
+      x,
+      y,
+      this.canvas.clientWidth,
+      this.canvas.clientHeight,
+      this.camera,
+    )
   }
 
   private pickControl(x: number, y: number): (SkeletonHit & { outOfReach: boolean }) | null {
@@ -1045,6 +1291,39 @@ export class Viewport {
     }
     return count > 0 ? center.divideScalar(count) : null
   }
+}
+
+/** A wireframe of a camera: its frustum to `depth` meters, with a notch on top for up. */
+function cameraFrustum(camera: PerspectiveCamera, depth: number): LineSegments {
+  const h = Math.tan((camera.fov * Math.PI) / 360) * depth
+  const w = h * camera.aspect
+  const z = -depth
+  const corners = [
+    [-w, -h, z],
+    [w, -h, z],
+    [w, h, z],
+    [-w, h, z],
+  ]
+  const points: number[] = []
+  for (const [i, corner] of corners.entries()) {
+    points.push(0, 0, 0, ...corner!, ...corner!, ...corners[(i + 1) % 4]!)
+  }
+  points.push(-w * 0.4, h * 1.12, z, w * 0.4, h * 1.12, z)
+  points.push(w * 0.4, h * 1.12, z, 0, h * 1.5, z, 0, h * 1.5, z, -w * 0.4, h * 1.12, z)
+  const geometry = new BufferGeometry()
+  geometry.setAttribute('position', new Float32BufferAttribute(points, 3))
+  const frustum = new LineSegments(
+    geometry,
+    new LineBasicMaterial({
+      color: '#c6cad3',
+      transparent: true,
+      opacity: 0.75,
+      allowOverride: false,
+    }),
+  )
+  frustum.position.copy(camera.position)
+  frustum.quaternion.copy(camera.quaternion)
+  return frustum
 }
 
 function passedDragThreshold(pointer: SelectionPointer, event: PointerEvent): boolean {

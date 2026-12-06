@@ -382,7 +382,7 @@ describe('migrate', () => {
       characters: [mannequin],
       clips: [source],
     })
-    expect(migrated.version).toBe(11)
+    expect(migrated.version).toBe(12)
     expect(migrated.clips).toEqual([
       { ...source, contacts: [{ ...source.contacts[0], effector: 'leg.L/ik' }] },
     ])
@@ -524,4 +524,27 @@ it('preserves a v10 editing pass and routes new transform keys into the chosen l
   expect(updated.tracks).toEqual([])
   editor.undo()
   expect(editor.getState().doc).toEqual(doc)
+})
+
+it('opens old object animations as named, independently mutable timeline layers', () => {
+  const first = clip('idle', 'a')
+  const second = {
+    ...clip('stretch', 'a'),
+    tracks: [{ joint: 0, scales: { frames: [2], values: [2, 1, 1] } }],
+  }
+  const doc = migrate({
+    ...emptyDocument(),
+    version: 11,
+    characters: [character('a')],
+    clips: [first, second],
+  })
+  expect(doc.clips).toHaveLength(1)
+  expect(doc.clips[0]?.layers?.map((l) => [l.name, l.muted, l.tracks])).toEqual([
+    [first.name, false, first.tracks],
+    [second.name, true, second.tracks],
+  ])
+  const editor = new Editor(doc)
+  editor.run(toggleTransformLayer(first.id, second.id))
+  expect(editor.getState().doc.clips[0]?.layers?.[1]?.muted).toBe(false)
+  expect(migrate(JSON.parse(JSON.stringify(editor.getState().doc)))).toEqual(editor.getState().doc)
 })

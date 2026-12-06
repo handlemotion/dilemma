@@ -2,6 +2,8 @@ import { validContacts, type Contact } from './contact.ts'
 import {
   DEFAULT_SCENE_TIMING,
   DOCUMENT_VERSION,
+  layerTransformClips,
+  type Clip,
   limbRoot,
   validSceneTiming,
   type DilemmaDocument,
@@ -102,6 +104,10 @@ const migrations: Record<number, (doc: Record<string, unknown>) => Record<string
         })
       : doc['clips'],
   }),
+  11: (doc) => {
+    validateDocument(doc)
+    return { ...doc, clips: layerTransformClips(doc['clips'] as Clip[]) }
+  },
   // Keep the former editable pass above its stored layers, preserving playback order.
   10: (doc) => {
     return {

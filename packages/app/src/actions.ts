@@ -1,4 +1,10 @@
-import { addCharacter, primitiveShape, type PrimitiveShape, type Skeleton } from '@dilemma/core'
+import {
+  layerTransformClips,
+  addCharacter,
+  primitiveShape,
+  type PrimitiveShape,
+  type Skeleton,
+} from '@dilemma/core'
 import {
   createPrimitive,
   primitiveAssets,
@@ -86,7 +92,7 @@ export function importCharacter(file?: File | OpenedFile): Promise<void> {
       // Assets first, so the viewport has the mesh when the document arrives.
       useUi.getState().addAssets(imported.character.id, imported.assets)
       if (browserFile) rememberBrowserSource(imported.character.id, browserFile)
-      editor.run(addCharacter(imported.character, imported.clips))
+      editor.run(addCharacter(imported.character, layerTransformClips(imported.clips)))
       openRigSetup(imported.character)
     } finally {
       if (browserUrl) URL.revokeObjectURL(browserUrl)

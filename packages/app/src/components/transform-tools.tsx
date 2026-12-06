@@ -54,9 +54,9 @@ export function ProjectTools({ run }: { run(action: MenuAction): void }) {
         />
         <ToolbarAction
           icon={<ActionIcon name="newClip" />}
-          label="New Clip"
+          label="Add Animation Layer"
           disabled={!doc.characters.length}
-          run={() => run('newClip')}
+          run={() => run('newLayer')}
         />
         <RigReviewTool />
       </div>

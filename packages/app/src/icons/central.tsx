@@ -174,6 +174,18 @@ const glyphs = {
       strokeLinejoin="round"
     />
   ),
+  keyStep: (
+    <>
+      <path
+        d="M5.16 7.27C4.66 6.94 4 7.3 4 7.9v8.2c0 .6.66.96 1.16.63l6.2-4.1a.75.75 0 0 0 0-1.26l-6.2-4.1Z"
+        fill="currentColor"
+      />
+      <path
+        d="M16.29 7.21a1 1 0 0 1 1.42 0l4.08 4.08a1 1 0 0 1 0 1.42l-4.08 4.08a1 1 0 0 1-1.42 0l-4.08-4.08a1 1 0 0 1 0-1.42l4.08-4.08Z"
+        fill="currentColor"
+      />
+    </>
+  ),
   move: (
     <>
       <path

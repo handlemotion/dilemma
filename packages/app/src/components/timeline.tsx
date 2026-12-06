@@ -15,6 +15,7 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
   type KeyboardEvent as ReactKeyEvent,
   type ReactNode,
 } from 'react'
@@ -29,6 +30,7 @@ import {
 } from '../animation.ts'
 import { commitWorkArea, editor, useEditorState } from '../editor.ts'
 import { Icon } from '../icons/central.tsx'
+import { seekKeyframe } from '../playback.ts'
 import {
   editingLayer,
   resolveWorkArea,
@@ -55,6 +57,7 @@ import {
   TRACK_HEIGHT,
   trackColor,
   timelineRowAt,
+  keyframeInDirection,
   marqueeHitsRow,
   timelineRows,
   type TimelineRow,
@@ -63,6 +66,7 @@ import {
 import { dragContact, type ContactDragMode } from './timeline-contacts.ts'
 import { formatTimelineTime, parseTimelineTime } from './timeline-timecode.ts'
 import { HistoryBar } from './history-bar.tsx'
+import { ResizeHandle } from './resize-handle.tsx'
 import { TimelineStatus } from './status-bar.tsx'
 import { FOOTER_HEIGHT, TimelineZoom } from './timeline-zoom.tsx'
 import {
@@ -79,6 +83,8 @@ const GRIP_WIDTH = 3
 const MIN_GRIP_SPAN = 24
 const WORK_AREA_HEIGHT = 15
 const RULER = HEADER - WORK_AREA_HEIGHT
+/** The previous and next key buttons with their gaps, which give way when the layer list narrows. */
+const KEY_STEPS_WIDTH = 2 * (26 + 6)
 
 export function Timeline() {
   const doc = useEditorState((s) => s.doc)
@@ -125,6 +131,25 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
   const timelineMode = useUi((s) => s.timelineMode)
   const showCurves = timelineMode === 'curves' && clip && character?.skeleton.joints.length
   const restoreSwitcherFocus = useRef(false)
+  const controlsBar = useRef<HTMLDivElement>(null)
+  const layersWidth = useUi((s) => s.panelSizes.layers)
+  /** The layer list's width with every control showing: the default and the width the key buttons need. */
+  const [fullWidth, setFullWidth] = useState<number>()
+  const keyStepsHidden =
+    layersWidth !== undefined && fullWidth !== undefined && layersWidth < fullWidth
+  useLayoutEffect(() => {
+    const bar = controlsBar.current
+    const last = bar?.lastElementChild
+    if (!bar || !last || keyStepsHidden) return
+    // The bar's own content, its right padding and the list's 1px border.
+    const natural = Math.ceil(
+      last.getBoundingClientRect().right -
+        bar.getBoundingClientRect().left +
+        parseFloat(getComputedStyle(bar).paddingRight) +
+        1,
+    )
+    setFullWidth((width) => (width === natural ? width : natural))
+  })
   const timelineBody = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const timecodeField = useRef<HTMLInputElement>(null)
@@ -686,8 +711,13 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
     : ''
   const switchViewLabel = showCurves ? 'Switch to Keys view' : 'Switch to Curves view'
 
+  const keyRefs = selection.joints
+  const previousKey = clip ? keyframeInDirection(clip, frame, -1, keyRefs, character) : undefined
+  const nextKey = clip ? keyframeInDirection(clip, frame, 1, keyRefs, character) : undefined
+
   const controls = (
     <div
+      ref={controlsBar}
       role="group"
       aria-label="Timeline controls"
       className={`flex shrink-0 items-center gap-2 p-1 ${character ? 'border-b border-line' : ''}`}
@@ -740,6 +770,16 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
         <TransportButton label="First frame" disabled={frame === start} onClick={() => seek(start)}>
           <Icon name="skip" className="-scale-x-100" />
         </TransportButton>
+        {!keyStepsHidden && (
+          <TransportButton
+            label="Previous key"
+            shortcut=","
+            disabled={previousKey === undefined}
+            onClick={() => seekKeyframe(-1)}
+          >
+            <Icon name="keyStep" className="-scale-x-100" />
+          </TransportButton>
+        )}
         <TransportButton
           label={playing ? 'Pause' : 'Play'}
           shortcut="Space"
@@ -747,10 +787,23 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
         >
           <Icon name={playing ? 'pause' : 'play'} />
         </TransportButton>
+        {!keyStepsHidden && (
+          <TransportButton
+            label="Next key"
+            shortcut="."
+            disabled={nextKey === undefined}
+            onClick={() => seekKeyframe(1)}
+          >
+            <Icon name="keyStep" />
+          </TransportButton>
+        )}
+        <TransportButton label="Last frame" disabled={frame === end} onClick={() => seek(end)}>
+          <Icon name="skip" />
+        </TransportButton>
         <button
           type="button"
           data-timeline-track
-          className="shell-icon enabled:hover:bg-transparent"
+          className="shell-icon"
           aria-pressed={loop}
           aria-label="Loop playback"
           title={loop ? 'Looping on. Switch to play once.' : 'Playing once. Switch to loop.'}
@@ -828,9 +881,31 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
   )
 
   return (
-    <div className="group/timeline grid h-full grid-cols-[max-content_minmax(0,1fr)] grid-rows-[minmax(0,1fr)_auto] overflow-hidden border-t border-line bg-panel">
-      <div className="flex min-h-0 min-w-0 flex-col border-r border-line">
+    <div
+      className="group/timeline grid h-full grid-rows-[minmax(0,1fr)_auto] overflow-hidden border-t border-line bg-panel"
+      style={{
+        gridTemplateColumns: `${layersWidth === undefined ? 'max-content' : `${layersWidth}px`} minmax(0,1fr)`,
+      }}
+    >
+      <div className="relative flex min-h-0 min-w-0 flex-col border-r border-line">
         {controls}
+        <ResizeHandle
+          label="Resize layer list"
+          vertical
+          growsPositive
+          sizeOf={(target) => target.parentElement!.getBoundingClientRect().width}
+          setSize={(size, target) => {
+            const ui = useUi.getState()
+            if (size === undefined) {
+              ui.setPanelSize('layers', undefined)
+              return
+            }
+            const full = fullWidth ?? target.parentElement!.getBoundingClientRect().width
+            const min = full - KEY_STEPS_WIDTH
+            const max = Math.max(full, target.parentElement!.parentElement!.clientWidth * 0.6)
+            ui.setPanelSize('layers', Math.round(Math.min(max, Math.max(min, size))))
+          }}
+        />
         <div
           ref={trackList}
           hidden={!character}

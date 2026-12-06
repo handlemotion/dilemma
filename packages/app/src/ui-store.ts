@@ -168,6 +168,9 @@ interface UiState {
   setSelectedContact(contact: UiState['selectedContact']): void
   activeTimelineRow: TimelineRowRef | null
   expandedTimelineCharacterId: string | null
+  /** Objects the viewport won't pick or pose. A working aid, so it isn't saved with the scene. */
+  lockedObjects: readonly string[]
+  toggleObjectLock(id: string): void
   /** The timeline lists only properties with keys, like After Effects' U. */
   animatedPropertiesOnly: boolean
   toggleAnimatedPropertiesOnly(): void
@@ -279,6 +282,13 @@ export const useUi = create<UiState>((set) => ({
   activeTimelineRow: null,
   expandedTimelineCharacterId: null,
   animatedPropertiesOnly: false,
+  lockedObjects: [],
+  toggleObjectLock: (id) =>
+    set(({ lockedObjects }) => ({
+      lockedObjects: lockedObjects.includes(id)
+        ? lockedObjects.filter((entry) => entry !== id)
+        : [...lockedObjects, id],
+    })),
   toggleAnimatedPropertiesOnly: () =>
     set((state) => ({ animatedPropertiesOnly: !state.animatedPropertiesOnly })),
   setActiveTimelineRow: (activeTimelineRow) => set({ activeTimelineRow }),

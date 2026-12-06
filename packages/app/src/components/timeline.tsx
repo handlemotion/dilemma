@@ -29,6 +29,7 @@ import {
   selectedContact,
   toggleAxisKey,
   keyProperty,
+  toggleObjectHidden,
 } from '../animation.ts'
 import { commitWorkArea, editor, useEditorState } from '../editor.ts'
 import { useViewTiming } from '../sequence.ts'
@@ -926,7 +927,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
           style={{ scrollPaddingTop: TRACK_HEIGHT }}
         >
           <div
-            className="timeline-row sticky top-0 z-10 isolate flex items-center border-b border-line bg-panel"
+            className={`timeline-row sticky top-0 z-10 isolate flex items-center border-b border-line bg-panel ${character?.hidden ? '[&_.truncate]:text-faint' : ''}`}
             data-tinted={selectedRows.has(summary.id) ? '' : undefined}
             style={{ height: TRACK_HEIGHT, borderLeft: `3px solid ${trackColor(summary)}` }}
           >
@@ -952,6 +953,9 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
               <span className="min-w-0 flex-1 truncate px-2 font-medium text-ink">
                 {summary.name}
               </span>
+            )}
+            {character && (
+              <ObjectSwitches id={character.id} name={summary.name} hidden={!!character.hidden} />
             )}
           </div>
           <div id="timeline-joint-tracks" role="group" aria-label="Joint tracks" hidden={!expanded}>
@@ -1794,5 +1798,59 @@ function TransportButton(props: {
     >
       {props.children}
     </button>
+  )
+}
+
+/** The object's eye and lock, at the right of its timeline row. */
+function ObjectSwitches({ id, name, hidden }: { id: string; name: string; hidden: boolean }) {
+  const locked = useUi((s) => s.lockedObjects.includes(id))
+  const eye = `${hidden ? 'Show' : 'Hide'} ${name}`
+  const lock = `${locked ? 'Unlock' : 'Lock'} ${name}`
+  return (
+    <div className="flex shrink-0 items-center gap-0.5 pr-1.5">
+      <button
+        type="button"
+        className="shell-icon size-6"
+        aria-label={eye}
+        title={eye}
+        aria-pressed={!hidden}
+        onClick={() => toggleObjectHidden(id)}
+      >
+        <svg
+          width="14"
+          height="14"
+          viewBox="0 0 18 18"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          aria-hidden="true"
+        >
+          <path d="M1 9q8-11 16 0-8 11-16 0z" />
+          <circle cx="9" cy="9" r="2" />
+          {hidden && <path d="m2 2 14 14" />}
+        </svg>
+      </button>
+      <button
+        type="button"
+        className="shell-icon shell-toggle size-6"
+        aria-label={lock}
+        title={`${lock}. A locked object can't be picked or posed in the viewport.`}
+        aria-pressed={locked}
+        onClick={() => useUi.getState().toggleObjectLock(id)}
+      >
+        <svg
+          width="14"
+          height="14"
+          viewBox="0 0 18 18"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          aria-hidden="true"
+        >
+          <rect x="3.5" y="8" width="11" height="8" rx="1.5" />
+          <path d={locked ? 'M6 8V5.5a3 3 0 0 1 6 0V8' : 'M6 8V5.5a3 3 0 0 1 5.8-1.1'} />
+        </svg>
+      </button>
+    </div>
   )
 }

@@ -329,6 +329,7 @@ function validateDocument(doc: Record<string, unknown>): void {
       numbers(rest['scale'], 3)
       return parent
     })
+    if (character['hidden'] !== undefined && character['hidden'] !== true) invalid()
     if (character['rig'] !== undefined) {
       const rig = object(character['rig'])
       if (typeof rig['confirmed'] !== 'boolean') invalid()

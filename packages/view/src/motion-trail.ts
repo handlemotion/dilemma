@@ -1,14 +1,9 @@
 import type { JointRef } from '@dilemma/core'
 import { WORLD_STRIDE, type Pose } from '@dilemma/solve'
-import {
-  BufferAttribute,
-  BufferGeometry,
-  Group,
-  Line,
-  LineBasicMaterial,
-  Points,
-  PointsMaterial,
-} from 'three'
+import { BufferAttribute, BufferGeometry, Group, Points, PointsMaterial } from 'three'
+import { Line2 } from 'three/addons/lines/Line2.js'
+import { LineGeometry } from 'three/addons/lines/LineGeometry.js'
+import { LineMaterial } from 'three/addons/lines/LineMaterial.js'
 
 export interface MotionTrailData {
   joint: JointRef
@@ -20,10 +15,12 @@ export interface MotionTrailData {
 
 export class MotionTrail {
   readonly group = new Group()
-  private line = new Line(
-    new BufferGeometry(),
-    new LineBasicMaterial({
+  /** A screen-space line: WebGL draws plain lines one pixel wide whatever their width. */
+  private line = new Line2(
+    new LineGeometry(),
+    new LineMaterial({
       color: '#007be6',
+      linewidth: 2,
       depthTest: false,
       depthWrite: false,
       allowOverride: false,
@@ -67,15 +64,18 @@ export class MotionTrail {
     this.data = data
     this.group.visible = data !== null
     this.cursor.visible = false
-    for (const [object, points] of [
-      [this.line, data?.points],
-      [this.keys, data?.keyPoints],
-    ] as const) {
-      object.geometry.dispose()
-      object.geometry = new BufferGeometry()
-      object.visible = !!points?.length
-      if (points?.length) object.geometry.setAttribute('position', new BufferAttribute(points, 3))
-    }
+    const points = data?.points
+    this.line.geometry.dispose()
+    this.line.geometry = new LineGeometry()
+    // A line needs two points.
+    this.line.visible = !!points && points.length >= 6
+    if (this.line.visible) this.line.geometry.setPositions(points!)
+    const keyPoints = data?.keyPoints
+    this.keys.geometry.dispose()
+    this.keys.geometry = new BufferGeometry()
+    this.keys.visible = !!keyPoints?.length
+    if (keyPoints?.length)
+      this.keys.geometry.setAttribute('position', new BufferAttribute(keyPoints, 3))
   }
 
   setFrame(characterId: string, frame: number, pose: Pose): void {

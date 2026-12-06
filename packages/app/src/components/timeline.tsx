@@ -794,7 +794,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
         title={`Frame ${frame} of ${end}`}
         aria-label="Current time"
         aria-description="Enter a frame number, seconds like 1s, or a timecode like 00:01:00."
-        className="shrink-0 rounded-md px-2 py-1 text-center font-mono tabular-nums text-ink outline-none select-text ring-muted ring-inset hover:bg-control focus:bg-raised focus-visible:ring-1 group-has-[canvas:focus-visible]/timeline:ring-1"
+        className="shrink-0 rounded-md px-2 py-1 text-center font-mono tabular-nums text-ink outline-none select-text ring-muted ring-inset hover:bg-control focus:bg-raised focus-visible:ring-1 group-has-[canvas:focus-visible:not([data-pointer-focus])]/timeline:ring-1"
         style={{ width: `calc(${timecode.length}ch + 1rem)` }}
         onFocus={(event) => {
           setPlaying(false)
@@ -1259,9 +1259,12 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
             aria-description={`Frame ${frame}.${rangeDescription}${contactDescription} Drag a layer edge grip to move its outer key. Drag across rows and frames to select keys. Pinch, or scroll with Alt held, to zoom; scroll sideways or with Shift held to pan; press equals or minus to zoom in or out. Backspace or Delete removes selected keys. Use arrows to seek, Shift and arrows to select, comma and period to jump between keys, B to set the work area start, or N to set its end.`}
             className="block h-full min-h-0 w-full touch-none cursor-default bg-timeline outline-none"
             onKeyDown={(e) => handleTimelineKey(e, keyboardRow.id)}
+            onBlur={(e) => delete e.currentTarget.dataset.pointerFocus}
             onPointerDown={(e) => {
               if (e.button !== 0 || !e.isPrimary) return
               e.preventDefault()
+              // A press focuses the canvas without the keyboard focus ring on the time field.
+              e.currentTarget.dataset.pointerFocus = ''
               e.currentTarget.focus({ preventScroll: true })
               const rect = e.currentTarget.getBoundingClientRect()
               const anchor = frameAt(e.clientX, rect)

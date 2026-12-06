@@ -62,6 +62,9 @@ import {
 } from './timeline-view.ts'
 
 const PAD = 6
+const LAYER_OVERHANG = 5
+const GRIP_WIDTH = 3
+const MIN_GRIP_SPAN = 24
 const WORK_AREA_HEIGHT = 15
 const RULER = HEADER - WORK_AREA_HEIGHT
 
@@ -469,19 +472,18 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
     const first = row.frames[0]!,
       last = row.frames.at(-1)!
     const scale = scaleFor(rect.width)
-    if ((last - first) * scale < 24) return
-    const offset = clientX - rect.left - PAD
-    if (Math.abs(offset - ((first - viewStart) * scale + 7)) <= 5)
-      return { side: 'start' as const, from: first }
-    if (Math.abs(offset - ((last - viewStart) * scale - 7)) <= 5)
-      return { side: 'end' as const, from: last }
+    const x = (value: number) => Math.round(PAD + (value - viewStart) * scale)
+    if (x(last) - x(first) < MIN_GRIP_SPAN) return
+    const offset = clientX - rect.left
+    if (Math.abs(offset - x(first)) <= 5) return { side: 'start' as const, from: first }
+    if (Math.abs(offset - x(last)) <= 5) return { side: 'end' as const, from: last }
   }
 
   function spanFrame(drag: Extract<Drag, { mode: 'span' }>, at: number) {
     const delta = at - drag.anchor
     return drag.side === 'start'
-      ? Math.max(start, Math.min(drag.row.frames[1]! - 1, drag.from + delta))
-      : Math.min(end, Math.max(drag.row.frames.at(-2)! + 1, drag.from + delta))
+      ? Math.max(start, drag.clip.start, Math.min(drag.row.frames[1]! - 1, drag.from + delta))
+      : Math.min(end, drag.clip.end, Math.max(drag.row.frames.at(-2)! + 1, drag.from + delta))
   }
 
   function contactHit(row: TimelineRow | undefined, clientX: number, rect: DOMRect) {
@@ -1182,12 +1184,13 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                   editor.run(moveTransformEdge(clip.id, target, drag.side, to))
                 if (clip === drag.clip) {
                   activateRow(row.id)
-                  useUi.getState().setSelectedContact(null)
-                  useUi
-                    .getState()
-                    .setTimelineRange(
-                      row.layer ? null : { clipId, rowId: row.id, anchor: to, edge: to },
-                    )
+                  const ui = useUi.getState()
+                  const pickedKey = !row.layer || (!row.open && to === drag.from)
+                  ui.setSelectedContact(null)
+                  ui.setTimelineRange(
+                    pickedKey ? { clipId, rowId: row.id, anchor: to, edge: to } : null,
+                  )
+                  if (pickedKey && row.layer) ui.setActiveTimelineRow(null)
                   seek(to)
                 }
                 paint.current?.()
@@ -1382,10 +1385,11 @@ function draw(
     const first = row.frames[0]
     const last = row.frames.at(-1)
     const spanWidth = first === undefined || last === undefined ? 0 : x(last) - x(first)
-    const hasGrips = Boolean(row.layer) && spanWidth >= 24
-    if (row.layer && first !== undefined && spanWidth > 0) {
-      const left = x(first) - 2
-      const barWidth = spanWidth + 4
+    const hasGrips = Boolean(row.layer) && spanWidth >= MIN_GRIP_SPAN
+    if (row.layer && first !== undefined && last !== undefined && spanWidth > 0) {
+      const overhang = hasGrips ? LAYER_OVERHANG : 2
+      const left = x(first) - overhang
+      const barWidth = spanWidth + 2 * overhang
       const barHeight = TRACK_HEIGHT - 8
       ctx.fillStyle = color
       ctx.beginPath()
@@ -1397,8 +1401,8 @@ function draw(
       if (hasGrips) {
         ctx.fillStyle = 'rgba(255,255,255,0.85)'
         ctx.beginPath()
-        for (const grip of [left + 8, left + barWidth - 11])
-          ctx.roundRect(grip, top + 8, 3, barHeight - 8, 1.5)
+        for (const center of [x(first), x(last)])
+          ctx.roundRect(center - GRIP_WIDTH / 2, top + 8, GRIP_WIDTH, barHeight - 8, GRIP_WIDTH / 2)
         ctx.fill()
       }
     }

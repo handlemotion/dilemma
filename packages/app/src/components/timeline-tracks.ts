@@ -230,6 +230,17 @@ function sortedFrames(frames?: Set<number>): number[] {
 }
 
 /** The first row stays pinned. Only joint rows move with the scroll offset. */
+export function marqueeHitsRow(
+  index: number,
+  scroll: number,
+  top: number,
+  bottom: number,
+): boolean {
+  const center = (index + 0.5) * TRACK_HEIGHT - (index ? scroll : 0)
+  const visibleTop = index ? TRACK_HEIGHT : 0
+  return Math.max(visibleTop, top, center - 5) <= Math.min(bottom, center + 5)
+}
+
 export function timelineRowAt(
   rows: readonly TimelineRow[],
   bodyY: number,

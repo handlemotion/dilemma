@@ -28,6 +28,7 @@ import {
   TRACK_HEIGHT,
   trackColor,
   timelineRowAt,
+  marqueeHitsRow,
   timelineRows,
   type TimelineRow,
   type TimelineRowId,
@@ -244,6 +245,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
             )
           : rows,
         selectedRows,
+        drag?.mode === 'select' && drag.moved,
         range,
         workStart,
         workEnd,
@@ -398,15 +400,13 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
     rect: DOMRect,
   ) {
     const scroll = trackList.current?.scrollTop ?? 0
-    const rowCoordinate = (clientY: number) => {
-      const body = Math.max(0, clientY - rect.top - HEADER)
-      return (body + (body >= TRACK_HEIGHT ? scroll : 0)) / TRACK_HEIGHT
-    }
-    const a = rowCoordinate(drag.y)
-    const b = rowCoordinate(y)
-    const top = Math.min(a, b)
-    const bottom = Math.max(a, b)
-    const hitRows = rows.filter((_, i) => i + 0.5 >= top && i + 0.5 <= bottom)
+    const origin = rect.top + HEADER
+    const top = Math.max(0, Math.min(drag.y, y) - origin)
+    const bottom = Math.min(rect.height - HEADER, Math.max(drag.y, y) - origin)
+    const hitRows = rows.filter(
+      (row, i) =>
+        !(row.id === 'character' && rows.length > 1) && marqueeHitsRow(i, scroll, top, bottom),
+    )
     useUi.getState().setTimelineRange({
       clipId,
       rowId: drag.rowId,
@@ -1053,6 +1053,7 @@ function draw(
   frame: number,
   rows: readonly TimelineRow[],
   selectedRows: ReadonlySet<TimelineRowId>,
+  draggingMarquee: boolean,
   range: TimelineRange | null,
   workStart: number,
   workEnd: number,
@@ -1128,7 +1129,8 @@ function draw(
   ctx.fillStyle = palette.getPropertyValue('--color-faint')
   ctx.fillRect(workX - 1, stripTop, 3, stripHeight)
   ctx.fillRect(workRight - 1, stripTop, 3, stripHeight)
-  const size = Math.min(4, Math.max(1.5, pxPerFrame / 3))
+  const keySize = 4.5
+  const selectedTracks = new Set(range?.marquee?.rows ?? (range ? [range.rowId] : []))
   const rowHighlight = palette.getPropertyValue('--timeline-row-highlight')
   function drawRow(row: TimelineRow, top: number) {
     if (selectedRows.has(row.id)) {
@@ -1165,24 +1167,6 @@ function draw(
         ctx.fill()
       }
     }
-    ctx.fillStyle = '#fff'
-    ctx.strokeStyle = row.layer && spanWidth ? 'rgba(38,26,64,0.35)' : color
-    ctx.lineWidth = 1.5
-    let previousX = -1
-    ctx.beginPath()
-    for (const f of row.open || (row.id === 'character' && rows.length > 1) ? [] : row.frames) {
-      const cx = x(f)
-      if (cx === previousX) continue
-      previousX = cx
-      ctx.moveTo(cx, mid - size)
-      ctx.lineTo(cx + size, mid)
-      ctx.lineTo(cx, mid + size)
-      ctx.lineTo(cx - size, mid)
-      ctx.closePath()
-    }
-    ctx.fill()
-    ctx.stroke()
-
     for (const contact of row.contacts ?? []) {
       const span = preview?.id === contact.id ? preview : contact
       const left = x(span.start)
@@ -1210,30 +1194,21 @@ function draw(
       }
     }
 
-    if (range?.marquee) {
-      const index = rows.indexOf(row)
-      const y1 = Math.max(0, range.marquee.top - index)
-      const y2 = Math.min(1, range.marquee.bottom - index)
+    if (draggingMarquee && range?.marquee) {
+      const y1 = Math.max(top, HEADER + range.marquee.top)
+      const y2 = Math.min(top + TRACK_HEIGHT, HEADER + range.marquee.bottom)
       if (y2 >= y1) {
         const left = x(Math.min(range.anchor, range.edge))
         const span = Math.max(1, Math.abs(x(range.edge) - x(range.anchor)))
         ctx.save()
         ctx.fillStyle = blue
         ctx.globalAlpha = 0.22
-        ctx.fillRect(left, top + y1 * TRACK_HEIGHT, span, Math.max(1, (y2 - y1) * TRACK_HEIGHT))
+        ctx.fillRect(left, y1, span, Math.max(1, y2 - y1))
         ctx.restore()
       }
     }
     const selectedRange = !range?.marquee && range?.rowId === row.id ? range : null
-    if (selectedRange && selectedRange.anchor === selectedRange.edge) {
-      const center = x(selectedRange.anchor)
-      const padding = size + 4
-      ctx.save()
-      ctx.fillStyle = blue
-      ctx.globalAlpha = 0.35
-      ctx.fillRect(center - padding, mid - padding, padding * 2 + 1, padding * 2 + 1)
-      ctx.restore()
-    } else if (selectedRange) {
+    if (selectedRange && selectedRange.anchor !== selectedRange.edge) {
       const left = x(Math.min(selectedRange.anchor, selectedRange.edge))
       const right = x(Math.max(selectedRange.anchor, selectedRange.edge))
       const span = Math.max(1, right - left)
@@ -1247,6 +1222,53 @@ function draw(
       ctx.fillRect(right, top, 1, TRACK_HEIGHT)
       ctx.restore()
     }
+    if (row.id === 'character' && rows.length > 1) return
+    const included =
+      selectedTracks.has(row.id) ||
+      selectedTracks.has('character') ||
+      (row.owner && selectedTracks.has(`layer:${row.owner}`))
+    const idleKeys = new Path2D()
+    const selectedKeys = new Path2D()
+    for (const f of row.frames) {
+      const selected =
+        included &&
+        range &&
+        f >= Math.min(range.anchor, range.edge) &&
+        f <= Math.max(range.anchor, range.edge)
+      if (row.open && !selected) continue
+      const path = selected ? selectedKeys : idleKeys
+      const radius = selected ? keySize + 1 : keySize
+      const cx = x(f)
+      path.moveTo(cx, mid - radius)
+      path.lineTo(cx + radius, mid)
+      path.lineTo(cx, mid + radius)
+      path.lineTo(cx - radius, mid)
+      path.closePath()
+    }
+    ctx.save()
+    ctx.lineJoin = 'round'
+    ctx.fillStyle = `color-mix(in srgb, ${color} 35%, #c6c6c8)`
+    // These fills use the Canvas Path2D overload.
+    /* oxlint-disable unicorn/no-array-fill-with-reference-type */
+    ctx.fill(idleKeys)
+    ctx.strokeStyle = 'rgba(0,0,0,0.45)'
+    ctx.lineWidth = 1
+    ctx.stroke(idleKeys)
+    ctx.strokeStyle = '#18202b'
+    ctx.lineWidth = 5
+    ctx.stroke(selectedKeys)
+    ctx.fill(selectedKeys)
+    ctx.globalCompositeOperation = 'multiply'
+    ctx.globalAlpha = selectionOpacity
+    ctx.fillStyle = blue
+    ctx.fill(selectedKeys)
+    ctx.globalAlpha = 1
+    ctx.globalCompositeOperation = 'source-over'
+    ctx.lineWidth = 2.5
+    /* oxlint-enable unicorn/no-array-fill-with-reference-type */
+    ctx.strokeStyle = '#40a7ff'
+    ctx.stroke(selectedKeys)
+    ctx.restore()
   }
 
   if (height > HEADER) drawRow(rows[0]!, HEADER)

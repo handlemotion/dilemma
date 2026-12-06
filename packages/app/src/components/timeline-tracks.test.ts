@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   TRACK_HEIGHT,
   keyframeInDirection,
+  marqueeHitsRow,
   timelineRowAt,
   timelineRows,
 } from './timeline-tracks.ts'
@@ -41,6 +42,14 @@ const clip: Clip = {
 }
 
 describe('timeline tracks', () => {
+  it('selects only visible key glyphs across the pinned and scrolled regions', () => {
+    const indices = Array.from({ length: 8 }, (_, i) => i)
+    const hits = (top: number, bottom: number) =>
+      indices.filter((i) => marqueeHitsRow(i, 140, top, bottom))
+    expect(hits(24, 45)).toEqual([6])
+    expect(hits(12, 45)).toEqual([0, 6])
+  })
+
   it('keeps the character summary complete while showing only each joint’s own keys', () => {
     const rows = timelineRows(character, clip)
     expect(rows.map(({ name, depth, frames }) => ({ name, depth, frames }))).toEqual([

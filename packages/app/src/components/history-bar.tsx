@@ -4,7 +4,7 @@ import { useUi } from '../ui-store.ts'
 
 function preview(index: number | null) {
   const ui = useUi.getState()
-  if (index !== null && (ui.transformDraft || ui.curveDraft)) return
+  if (index !== null && (ui.playing || ui.transformDraft || ui.curveDraft)) return
   useUi.setState({ historyPreview: index })
 }
 

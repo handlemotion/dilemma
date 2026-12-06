@@ -282,7 +282,7 @@ export function ViewportGuides() {
           </Fragment>
         ))}
         {cameraFrame && (
-          <span className="absolute bottom-full left-1/2 mb-2 -translate-x-1/2 rounded-full bg-black/65 px-1.5 text-[10px] leading-4 font-medium text-white tabular-nums">
+          <span className="absolute bottom-full left-1/2 mb-2 -translate-x-1/2 rounded-full bg-white px-1.5 text-[10px] leading-4 font-medium text-neutral-900 tabular-nums">
             16:9
           </span>
         )}

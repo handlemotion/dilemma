@@ -8,6 +8,7 @@ import {
   moveShot,
   nextShotName,
   removeShot,
+  reorderShots,
   renameShot,
   sequenceLength,
   sequencePosition,
@@ -52,6 +53,24 @@ describe('the edit', () => {
     expect(editor.getState().doc.shots.map(({ id }) => id)).toEqual(['c', 'a', 'b'])
     for (let i = 0; i < 5; i++) editor.undo()
     expect(editor.getState().doc.shots).toEqual(shots)
+  })
+
+  it('moves a dragged shot past a neighbour only once it crosses the neighbour centre', () => {
+    const even: Shot[] = ['a', 'b', 'c'].map((id, index) => ({
+      id,
+      name: id,
+      start: index * 100,
+      end: index * 100 + 99,
+    }))
+    const order = (id: string, centre: number) =>
+      reorderShots(even, id, centre).map((shot) => shot.id)
+    expect(order('a', 55)).toEqual(['a', 'b', 'c'])
+    expect(order('a', 149)).toEqual(['a', 'b', 'c'])
+    expect(order('a', 151)).toEqual(['b', 'a', 'c'])
+    expect(order('a', 251)).toEqual(['b', 'c', 'a'])
+    expect(order('b', 160)).toEqual(['a', 'b', 'c'])
+    expect(order('b', 251)).toEqual(['a', 'c', 'b'])
+    expect(order('c', 49)).toEqual(['c', 'a', 'b'])
   })
 
   it('numbers new shots after the highest SH number', () => {

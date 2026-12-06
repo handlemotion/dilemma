@@ -1,5 +1,6 @@
 import {
   moveShot,
+  reorderShots,
   sequenceLength,
   shotEditStart,
   shotLength,
@@ -57,22 +58,6 @@ function layout(shots: readonly Shot[]) {
   return shots.map((shot, index) => ({ shot, start: shotEditStart(shots, index) }))
 }
 
-/** The order the edit takes when `id` is dropped with its centre at edit frame `centre`. */
-function reorder(shots: readonly Shot[], id: string, centre: number): Shot[] {
-  const moving = shots.find((shot) => shot.id === id)
-  if (!moving) return [...shots]
-  const rest = shots.filter((shot) => shot.id !== id)
-  let index = 0
-  let start = 0
-  for (const shot of rest) {
-    if (start + shotLength(shot) / 2 > centre) break
-    start += shotLength(shot)
-    index++
-  }
-  rest.splice(index, 0, moving)
-  return rest
-}
-
 function preview(shots: readonly Shot[], drag: Drag | null): Shot[] {
   if (drag?.mode === 'trim') {
     return shots.map((shot) =>
@@ -84,7 +69,7 @@ function preview(shots: readonly Shot[], drag: Drag | null): Shot[] {
     const shot = shots[index]
     if (!shot) return [...shots]
     const centre = shotEditStart(shots, index) + shotLength(shot) / 2 + drag.dx / drag.scale
-    return reorder(shots, drag.id, centre)
+    return reorderShots(shots, drag.id, centre)
   }
   return [...shots]
 }
@@ -185,7 +170,6 @@ export function SequenceTimeline() {
       const order = preview(shots, drag)
       const to = order.findIndex((shot) => shot.id === drag.id)
       if (to !== shots.findIndex((shot) => shot.id === drag.id)) editor.run(moveShot(drag.id, to))
-      seekSequence(useUi.getState().sequenceFrame)
     } else if (drag.mode === 'trim') {
       const edge = trimmedEdge(drag)
       if (edge !== drag.origin[drag.edge]) {

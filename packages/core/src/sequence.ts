@@ -61,6 +61,26 @@ export function editFrameOf(shots: readonly Shot[], shotId: string, sceneFrame: 
   return shotEditStart(shots, index) + offset
 }
 
+/**
+ * The order the edit takes while a shot is dragged with its centre at edit frame `centre`. The
+ * shot passes a neighbour once its centre crosses the neighbour's centre, both measured in the
+ * edit as it was before the drag.
+ */
+export function reorderShots(shots: readonly Shot[], id: string, centre: number): Shot[] {
+  const moving = shots.find((shot) => shot.id === id)
+  if (!moving) return [...shots]
+  let index = 0
+  let start = 0
+  for (const shot of shots) {
+    const length = shotLength(shot)
+    if (shot.id !== id && start + length / 2 < centre) index++
+    start += length
+  }
+  const rest = shots.filter((shot) => shot.id !== id)
+  rest.splice(index, 0, moving)
+  return rest
+}
+
 export function validShots(shots: readonly Shot[]): boolean {
   const ids = new Set<string>()
   for (const shot of shots) {

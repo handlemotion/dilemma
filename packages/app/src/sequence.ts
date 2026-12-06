@@ -57,6 +57,16 @@ export function seekSequence(frame: number): void {
   if (position) editor.setPlayhead({ frame: position.sceneFrame })
 }
 
+// Undo, redo, inspector trims and loads change the edit too: keep the scene frame under the
+// edit playhead whenever the shots change while the timeline shows the edit.
+let syncedShots = editor.getState().doc.shots
+editor.subscribe(({ doc }) => {
+  if (doc.shots === syncedShots) return
+  syncedShots = doc.shots
+  const ui = useUi.getState()
+  if (ui.atScene) seekSequence(ui.sequenceFrame)
+})
+
 /** Open a shot in the timeline, keeping the frame on screen when the playhead is in it. */
 export function openShot(id: string): void {
   const { doc, playhead } = editor.getState()
@@ -123,6 +133,5 @@ export function deleteSelectedShot(): boolean {
   editor.run(removeShot(id!))
   const shots = editor.getState().doc.shots
   useUi.setState({ selectedShotId: shots[Math.min(index, shots.length - 1)]?.id ?? null })
-  seekSequence(useUi.getState().sequenceFrame)
   return true
 }

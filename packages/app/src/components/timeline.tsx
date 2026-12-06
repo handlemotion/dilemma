@@ -1,7 +1,6 @@
 import {
   moveTransformEdge,
   renameTransformLayer,
-  toggleTransformLayer,
   CONTROL_LABELS,
   CURVE_AXES,
   findCharacter,
@@ -20,15 +19,24 @@ import {
   type ReactNode,
 } from 'react'
 import {
+  layerPick,
   selectLayerHeader,
   selectLayer,
+  toggleLayers,
   editEffectorContact,
   selectJoints,
   selectedContact,
 } from '../animation.ts'
 import { commitWorkArea, editor, useEditorState } from '../editor.ts'
 import { Icon } from '../icons/central.tsx'
-import { editingLayer, resolveWorkArea, useUi, type TimelineRange } from '../ui-store.ts'
+import {
+  editingLayer,
+  resolveWorkArea,
+  selectedLayerIds,
+  useUi,
+  type TimelineRange,
+  type TimelineRowRef,
+} from '../ui-store.ts'
 import {
   channelColors,
   channelId,
@@ -79,6 +87,8 @@ type Drag = { pointer: number; anchor: number } & (
   | {
       mode: 'select'
       rowId: TimelineRowId
+      /** The active row before this press cleared it, so a Shift or Cmd click on a layer bar extends it. */
+      previousRow: TimelineRowRef | null
       keyFrame: number | undefined
       x: number
       y: number
@@ -206,6 +216,11 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
     curveProperty,
     transformMode,
   ])
+  const layerSelection = useUi((s) => s.layerSelection)
+  const pickedLayers = useMemo(
+    () => new Set(selectedLayerIds(clipId, activeRow, layerSelection)),
+    [clipId, activeRow, layerSelection],
+  )
   const selectedRows = useMemo(() => {
     if (graph)
       return new Set(
@@ -217,7 +232,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
       rows
         .filter((row) => {
           if (row.id === 'character') return !expanded && selectedJoints.size > 0
-          if (row.layer) return activeRow?.rowId === row.id
+          if (row.layer) return pickedLayers.has(row.layer.id)
           return row.axis !== undefined
             ? row.id === activeRow?.rowId && row.owner === selectedLayer?.id
             : row.contacts
@@ -238,6 +253,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
     selectedJoints,
     selectedLayer,
     activeRow,
+    pickedLayers,
     selected,
     selection.joints,
     character,
@@ -857,9 +873,15 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                       key={row.id}
                       className="timeline-row relative isolate flex items-center gap-1 px-2 text-ink"
                       data-tinted={selectedRows.has(row.id) ? '' : undefined}
+                      onMouseDown={(event) => {
+                        // Shift and Cmd clicks add to the selection: keep focus and text where they are.
+                        const target = event.target as Element
+                        if (layerPick(event) !== 'replace' && !target.closest('button, input'))
+                          event.preventDefault()
+                      }}
                       onClick={(event) => {
                         if ((event.target as Element).closest('input')) return
-                        selectLayerHeader(layer.id)
+                        selectLayerHeader(layer.id, layerPick(event))
                         pickCurveRow(row.id, event)
                       }}
                       data-layer-header={layer.id}
@@ -915,7 +937,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                           tabIndex={0}
                           aria-label={`Select ${row.name} layer`}
                           onFocus={() => selectLayerHeader(layer.id)}
-                          aria-pressed={activeRow?.rowId === row.id}
+                          aria-pressed={pickedLayers.has(layer.id)}
                           className="min-w-0 flex-1 truncate rounded-sm text-left font-medium outline-primary"
                           title={`Select ${row.name}. Double-click or press F2 to rename.`}
                           onDoubleClick={() =>
@@ -925,7 +947,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                             if (e.key === 'Enter' || e.key === ' ') {
                               e.preventDefault()
                               e.stopPropagation()
-                              selectLayerHeader(layer.id)
+                              selectLayerHeader(layer.id, layerPick(e))
                             } else if (e.key === 'F2') {
                               e.preventDefault()
                               useUi.setState({ renamingLayer: JSON.stringify([clip.id, layer.id]) })
@@ -943,7 +965,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                         aria-pressed={!layer.muted}
                         onClick={(e) => {
                           e.stopPropagation()
-                          editor.run(toggleTransformLayer(clip.id, layer.id))
+                          toggleLayers(layer.id)
                         }}
                       >
                         <svg
@@ -1087,6 +1109,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                   anchor,
                   mode,
                   rowId: row?.id ?? summary.id,
+                  previousRow: useUi.getState().activeTimelineRow,
                   keyFrame: row && keyAt(row, e.clientX, e.clientY, rect),
                   x: e.clientX,
                   y: e.clientY,
@@ -1221,8 +1244,11 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                 clickedRow.frames.length &&
                 drag.anchor >= clickedRow.frames[0]! &&
                 drag.anchor <= clickedRow.frames.at(-1)!
-              )
-                selectLayerHeader(clickedRow.layer.id)
+              ) {
+                const pick = layerPick(e)
+                if (pick !== 'replace') useUi.getState().setActiveTimelineRow(drag.previousRow)
+                selectLayerHeader(clickedRow.layer.id, pick)
+              }
               if (!moved && drag.keyFrame !== undefined) {
                 useUi.getState().setTimelineRange({
                   clipId,
@@ -1474,7 +1500,8 @@ function draw(
         range &&
         f >= Math.min(range.anchor, range.edge) &&
         f <= Math.max(range.anchor, range.edge)
-      if (row.open && !selected) continue
+      // A layer bar marks its first and last keys with its grips, and an open layer lists its keys below.
+      if (!selected && (row.open || (hasGrips && (f === first || f === last)))) continue
       const path = selected ? selectedKeys : idleKeys
       const radius = selected ? keySize + 1 : keySize
       const cx = x(f)
@@ -1486,11 +1513,12 @@ function draw(
     }
     ctx.save()
     ctx.lineJoin = 'round'
-    ctx.fillStyle = `color-mix(in srgb, ${color} 35%, #c6c6c8)`
+    // Keys sit inside a closed layer's bar, so they are white to read against its color.
+    ctx.fillStyle = row.layer ? '#ffffff' : `color-mix(in srgb, ${color} 35%, #c6c6c8)`
     // These fills use the Canvas Path2D overload.
     /* oxlint-disable unicorn/no-array-fill-with-reference-type */
     ctx.fill(idleKeys)
-    ctx.strokeStyle = 'rgba(0,0,0,0.45)'
+    ctx.strokeStyle = row.layer ? 'rgba(29, 17, 66, 0.35)' : 'rgba(0,0,0,0.45)'
     ctx.lineWidth = 1
     ctx.stroke(idleKeys)
     ctx.strokeStyle = '#18202b'

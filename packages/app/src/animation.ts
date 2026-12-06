@@ -7,6 +7,7 @@ import {
   addTransformLayer,
   removeTransformLayer,
   duplicateTransformLayer,
+  toggleTransformLayer,
   clipForLayer,
   CONTROL_IDS,
   CONTROL_LABELS,
@@ -69,7 +70,7 @@ import {
 import { timelineRows } from './components/timeline-tracks.ts'
 import { debugLog } from './debug-log.ts'
 import { editor } from './editor.ts'
-import { editingLayer, useUi, type TransformDraft } from './ui-store.ts'
+import { editingLayer, selectedLayerIds, useUi, type TransformDraft } from './ui-store.ts'
 
 export function selectJoints(joints: JointRef[]): void {
   const ui = useUi.getState()
@@ -120,12 +121,45 @@ export function selectLayer(id: string): void {
       .unkeyedTransforms.filter((edit) => edit.joint.characterId !== clip.characterId),
   })
 }
-export function selectLayerHeader(id: string) {
-  selectLayer(id)
+/** How a click picks layers: alone, Cmd or Ctrl to add or remove one, Shift for a run. */
+export type LayerPick = 'replace' | 'toggle' | 'range'
+
+export function layerPick(event: { shiftKey: boolean; metaKey: boolean; ctrlKey: boolean }) {
+  return event.shiftKey ? 'range' : event.metaKey || event.ctrlKey ? 'toggle' : 'replace'
+}
+
+/** The layer ids selected on the active clip, in timeline order. */
+export function selectedLayers(clip = activeClip()): readonly string[] {
+  const ui = useUi.getState()
+  const ids = selectedLayerIds(clip?.id, ui.activeTimelineRow, ui.layerSelection)
+  return ids.filter((id) => clip?.layers?.some((layer) => layer.id === id))
+}
+
+export function selectLayerHeader(id: string, pick: LayerPick = 'replace') {
   const clip = activeClip()
   if (!clip) return
+  const ui = useUi.getState()
+  const current = selectedLayers(clip)
+  const order = (clip.layers ?? []).map((layer) => layer.id).toReversed()
+  let picked = [id]
+  let anchor = id
+  let lead = id
+  if (pick === 'toggle' && current.length) {
+    if (!current.includes(id)) picked = [...current, id]
+    else if (current.length > 1) {
+      picked = current.filter((other) => other !== id)
+      lead = anchor = picked.at(-1)!
+    }
+  } else if (pick === 'range' && current.length) {
+    const kept = ui.layerSelection
+    anchor = kept?.clipId === clip.id && current.includes(kept.anchor) ? kept.anchor : current[0]!
+    const [from, to] = [order.indexOf(anchor), order.indexOf(id)].toSorted((a, b) => a - b)
+    picked = order.slice(from, to! + 1)
+  }
+  selectLayer(lead)
   useUi.setState({
-    activeTimelineRow: { clipId: clip.id, rowId: `layer:${id}` },
+    activeTimelineRow: { clipId: clip.id, rowId: `layer:${lead}` },
+    layerSelection: { clipId: clip.id, ids: order.filter((x) => picked.includes(x)), anchor },
     timelineRange: null,
     selectedContact: null,
     curveSelection: [],
@@ -134,25 +168,61 @@ export function selectLayerHeader(id: string) {
 
 export function editSelectedLayer(action: 'deleteLayer' | 'duplicateLayer'): boolean {
   const clip = activeClip()
-  const ref = useUi.getState().activeTimelineRow
-  const layer = clip?.layers?.find((l) => ref?.clipId === clip.id && ref.rowId === `layer:${l.id}`)
-  if (!clip || !layer) return false
+  const ids = selectedLayers(clip)
+  if (!clip || !ids.length) return false
   useUi.getState().setPlaying(false)
   if (action === 'duplicateLayer') {
-    const id = crypto.randomUUID()
-    editor.run(duplicateTransformLayer(clip.id, layer.id, id))
-    selectLayerHeader(id)
+    const lead = useUi.getState().activeTimelineRow!.rowId.slice('layer:'.length)
+    const copies = new Map<string, string>(ids.map((id) => [id, crypto.randomUUID()]))
+    const commands = [...copies].map(([id, copy]) => duplicateTransformLayer(clip.id, id, copy))
+    editor.run(
+      commands.length === 1 ? commands[0]! : groupCommands('Duplicate animation layers', commands),
+    )
+    selectLayerHeader(copies.get(lead)!)
+    const order =
+      activeClip()
+        ?.layers?.map((layer) => layer.id)
+        .toReversed() ?? []
+    const picked = [...copies.values()]
+    useUi.setState({
+      layerSelection: {
+        clipId: clip.id,
+        ids: order.filter((id) => picked.includes(id)),
+        anchor: copies.get(lead)!,
+      },
+    })
   } else {
-    editor.run(removeTransformLayer(clip.id, layer.id))
+    const commands = ids.map((id) => removeTransformLayer(clip.id, id))
+    editor.run(
+      commands.length === 1 ? commands[0]! : groupCommands('Delete animation layers', commands),
+    )
     useUi.setState({
       activeTimelineRow: null,
       selectedLayer: null,
+      layerSelection: null,
       timelineRange: null,
       selectedContact: null,
       curveSelection: [],
     })
   }
   return true
+}
+
+/** Mute or unmute a layer, and every other selected layer with it when it is part of the selection. */
+export function toggleLayers(id: string): void {
+  const clip = activeClip()
+  const layer = clip?.layers?.find((entry) => entry.id === id)
+  if (!clip || !layer) return
+  const ids = selectedLayers(clip)
+  const targets = (ids.includes(id) ? ids : [id]).filter(
+    (other) => clip.layers?.find((entry) => entry.id === other)?.muted === layer.muted,
+  )
+  const commands = targets.map((other) => toggleTransformLayer(clip.id, other))
+  editor.run(
+    commands.length === 1
+      ? commands[0]!
+      : groupCommands(layer.muted ? 'Unmute animation layers' : 'Mute animation layers', commands),
+  )
 }
 
 export function newAnimationLayer(): void {

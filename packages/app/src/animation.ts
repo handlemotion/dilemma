@@ -1,5 +1,6 @@
 import {
   addClip,
+  addTransformLayer,
   primitiveShape,
   clipForLayer,
   CONTROL_IDS,
@@ -70,6 +71,35 @@ export function selectJoints(joints: JointRef[]): void {
     }
   }
   editor.select(joints)
+}
+
+export function selectLayer(id: string): void {
+  const clip = activeClip()
+  if (!clip) return
+  const { doc, selection } = editor.getState()
+  const character = doc.characters.find((item) => item.id === clip.characterId)
+  if (character && !selection.joints.some((ref) => ref.characterId === character.id)) {
+    const joint = clip.layers?.find((l) => l.id === id)?.tracks[0]?.joint ?? 0
+    if (character.skeleton.joints[joint]) selectJoints([{ characterId: character.id, joint }])
+  }
+  const selected = useUi.getState().selectedLayer
+  if (selected?.clipId === clip.id && selected.id === id) return
+  useUi.setState({
+    selectedLayer: { clipId: clip.id, id },
+    curveSelection: [],
+    curveDraft: null,
+    transformDraft: null,
+    timelineRange: null,
+    unkeyedTransforms: [],
+  })
+}
+export function newAnimationLayer(): void {
+  const clip = activeClip()
+  if (!clip) return
+  const id = crypto.randomUUID()
+  editor.run(addTransformLayer(clip.id, id))
+  selectLayer(id)
+  useUi.getState().setExpandedTimelineCharacter(clip.characterId)
 }
 
 export function activeClip(): Clip | undefined {

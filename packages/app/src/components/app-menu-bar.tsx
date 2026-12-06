@@ -2,6 +2,7 @@ import { Menu } from '@base-ui/react/menu'
 import { Menubar } from '@base-ui/react/menubar'
 import type { ReactNode } from 'react'
 import type { MenuAction } from '../../electron/ipc.ts'
+import { newAnimationLayer } from '../animation.ts'
 import { bridge } from '../bridge.ts'
 import { useEditorState } from '../editor.ts'
 import { useUi } from '../ui-store.ts'
@@ -94,6 +95,11 @@ export function AppMenuBar({ run }: { run(action: MenuAction): void }) {
         <Toggle label="Loop Playback" value={loop} onChange={() => run('toggleLoopPlayback')} />
         <Menu.Separator className="my-1 border-t border-line" />
         <Command label="New Clip" disabled={!hasCharacter} onClick={() => run('newClip')} />
+        <Command
+          label="Add Animation Layer"
+          disabled={!playhead.clipId}
+          onClick={newAnimationLayer}
+        />
         <Command
           label="Set Key"
           shortcut="S"

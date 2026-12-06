@@ -150,7 +150,7 @@ export function ActionIcon({ name, size = 20 }: { name: ActionIconName; size?: n
       viewBox="0 0 20 20"
       fill="none"
       stroke="currentColor"
-      strokeWidth={1}
+      strokeWidth={1.25}
       strokeLinecap="round"
       strokeLinejoin="round"
     >

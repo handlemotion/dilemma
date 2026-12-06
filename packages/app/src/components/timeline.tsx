@@ -1,7 +1,6 @@
 import { Select } from '@base-ui/react/select'
 import {
   moveTransformEdge,
-  addTransformLayer,
   renameTransformLayer,
   toggleTransformLayer,
   CONTROL_LABELS,
@@ -19,7 +18,7 @@ import {
   type KeyboardEvent as ReactKeyEvent,
   type ReactNode,
 } from 'react'
-import { editEffectorContact, selectJoints, selectedContact } from '../animation.ts'
+import { selectLayer, editEffectorContact, selectJoints, selectedContact } from '../animation.ts'
 import { editor, useEditorState } from '../editor.ts'
 import { Icon } from '../icons/central.tsx'
 import { editingLayer, resolveWorkArea, useUi, type TimelineRange } from '../ui-store.ts'
@@ -353,22 +352,6 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
     return pointer > x(workStart) && pointer < x(workEnd) ? 'move' : 'scrub'
   }
 
-  function selectLayer(id: string) {
-    if (!clip) return
-    if (character && !selection.joints.some((ref) => ref.characterId === character.id)) {
-      const joint = clip.layers?.find((l) => l.id === id)?.tracks[0]?.joint ?? 0
-      if (character.skeleton.joints[joint]) selectJoints([{ characterId: character.id, joint }])
-    }
-    if (selectedLayer?.id === id) return
-    useUi.setState({
-      selectedLayer: { clipId: clip.id, id },
-      curveSelection: [],
-      curveDraft: null,
-      transformDraft: null,
-      timelineRange: null,
-      unkeyedTransforms: [],
-    })
-  }
   function activateRow(rowId: TimelineRowId) {
     const row = rows.find((item) => item.id === rowId)
     const id = row?.layer?.id ?? row?.owner
@@ -616,14 +599,14 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
           style={{ scrollPaddingTop: TRACK_HEIGHT }}
         >
           <div
-            className="selection-tint sticky top-0 z-10 isolate flex items-center gap-2 bg-panel p-1"
+            className="selection-tint sticky top-0 z-10 isolate flex items-center bg-panel"
             data-tinted={!expanded && selectedJoints.size > 0 ? '' : undefined}
-            style={{ height: TRACK_HEIGHT, boxShadow: `inset 3px 0 ${trackColor(summary)}` }}
+            style={{ height: TRACK_HEIGHT, borderLeft: `3px solid ${trackColor(summary)}` }}
           >
             {character && allRows.length > 1 ? (
               <button
                 type="button"
-                className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md p-1 text-left font-medium text-ink hover:bg-control"
+                className="flex h-full min-w-0 flex-1 items-center gap-1.5 px-2 text-left font-medium text-ink hover:bg-control focus-visible:-outline-offset-2"
                 data-timeline-track
                 aria-expanded={expanded}
                 aria-controls="timeline-joint-tracks"
@@ -639,32 +622,9 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                 <span className="truncate">{summary.name}</span>
               </button>
             ) : (
-              <span className="min-w-0 flex-1 truncate font-medium text-ink">{summary.name}</span>
-            )}
-            {clip && (
-              <button
-                type="button"
-                className="shell-icon size-6"
-                title="Add animation layer"
-                aria-label="Add animation layer"
-                onClick={() => {
-                  const id = crypto.randomUUID()
-                  editor.run(addTransformLayer(clip.id, id))
-                  selectLayer(id)
-                  useUi.getState().setExpandedTimelineCharacter(clip.characterId)
-                }}
-              >
-                <svg
-                  width="16"
-                  height="16"
-                  viewBox="0 0 20 20"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                >
-                  <path d="m2 8 8-4 8 4-8 4z M2 12l8 4 8-4" />
-                </svg>
-              </button>
+              <span className="min-w-0 flex-1 truncate px-2 font-medium text-ink">
+                {summary.name}
+              </span>
             )}
             {doc.clips.length > 1 && <ClipSelect clips={doc.clips} value={clipId} />}
           </div>

@@ -20,6 +20,7 @@
   --color-primary-hover: #087bce;
   --color-action-history: #6340e8;
   --timeline-row-highlight: rgb(255 255 255 / 6%);
+  --timeline-row-hover: rgb(255 255 255 / 7%);
   --selection-tint-opacity: 0.18;
   --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-mono: ui-monospace, 'SF Mono', Menlo, monospace;
@@ -323,6 +324,20 @@ body {
 
   .timeline-row[data-tinted] {
     background-image: linear-gradient(var(--timeline-row-highlight), var(--timeline-row-highlight));
+  }
+
+  /* A row's hover layer covers the whole row, under the icon buttons that sit on it. */
+  .timeline-row-hover:hover::before {
+    position: absolute;
+    inset: 0;
+    background: var(--timeline-row-hover);
+    pointer-events: none;
+    content: '';
+  }
+
+  /* Icon buttons on a timeline row hover with a translucent layer that stacks on the row's. */
+  .timeline-row .shell-icon:not(.shell-toggle[aria-pressed='true']):enabled:hover {
+    background-color: var(--timeline-row-hover);
   }
 
   .selection-tint:is([data-tinted], [data-selected], [aria-pressed='true'])::after {

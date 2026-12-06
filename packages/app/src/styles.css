@@ -115,27 +115,43 @@ body {
   }
 
   .workspace-tools > [role='group'] {
-    @apply relative flex flex-auto shrink-0 items-center justify-center gap-1;
+    @apply relative flex shrink-0 items-center gap-px;
   }
 
   .workspace-tools > [role='group'] + [role='group'] {
-    @apply ps-1 before:absolute before:inset-s-0 before:h-4 before:border-s before:border-line;
-  }
-
-  .workspace-tools > [role='group']:first-child {
-    @apply grow-[0.5] justify-start;
-  }
-
-  .workspace-tools > [role='group']:last-child {
-    @apply grow-[0.5] justify-end;
+    @apply ms-1 ps-1.5 before:absolute before:inset-s-0 before:h-4 before:border-s before:border-line;
   }
 
   .workspace-tools .shell-rail-icon {
-    @apply size-8;
+    @apply size-[26px] p-[3px];
   }
 
   .workspace-tools .shell-rail-icon > svg {
-    @apply size-5;
+    @apply size-[18px];
+  }
+
+  .tool-tip-anchor {
+    @apply inline-flex shrink-0;
+  }
+
+  .tool-tip-anchor > :disabled {
+    pointer-events: none;
+  }
+
+  .tool-tip {
+    @apply flex max-w-56 flex-col rounded-[5px] bg-white px-1.5 py-[3px] text-[11px] leading-[14px] text-neutral-900 select-none;
+  }
+
+  .tool-tip-label {
+    @apply flex items-center gap-1.5 font-medium;
+  }
+
+  .tool-tip-key {
+    @apply ms-auto font-sans text-neutral-500;
+  }
+
+  .tool-tip-hint {
+    @apply text-neutral-600;
   }
 
   .shell-icon {

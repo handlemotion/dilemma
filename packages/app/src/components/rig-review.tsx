@@ -8,7 +8,6 @@ import {
 } from '@dilemma/core'
 import { Fragment, useEffect, useId, useRef, type Ref } from 'react'
 import { useEditorState } from '../editor.ts'
-import { ActionIcon } from '../icons/action.tsx'
 import { Icon } from '../icons/central.tsx'
 import {
   assignRigJoint,
@@ -23,6 +22,7 @@ import {
 } from '../rig-setup.ts'
 import { useUi, type RigSetupDraft } from '../ui-store.ts'
 import { InspectorSelect, type InspectorSelectItem } from './inspector-select.tsx'
+import { ToolButton } from './tool-button.tsx'
 
 export function RigReviewTool() {
   const { doc, playhead, selection } = useEditorState()
@@ -38,17 +38,13 @@ export function RigReviewTool() {
   const label = character.rig?.confirmed ? 'Rig Mapping' : 'Rig Setup'
 
   return (
-    <button
-      type="button"
-      className="shell-icon shell-rail-icon shell-toggle"
-      aria-label={label}
-      aria-pressed={setupId === character.id}
-      title={label}
+    <ToolButton
+      label={label}
+      icon="rigMapping"
+      pressed={setupId === character.id}
       disabled={Boolean(loading)}
       onClick={() => openRigSetup(character)}
-    >
-      <ActionIcon name="rigMapping" />
-    </button>
+    />
   )
 }
 

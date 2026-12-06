@@ -95,6 +95,10 @@
       {
         "from": "../../licenses/real-timeline-editor.txt",
         "to": "licenses/real-timeline-editor.txt"
+      },
+      {
+        "from": "../../licenses/stageshow.txt",
+        "to": "licenses/stageshow.txt"
       }
     ]
   },

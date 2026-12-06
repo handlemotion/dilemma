@@ -189,6 +189,60 @@ body {
     @apply text-neutral-600;
   }
 
+  .tool-tip[data-rich] .tool-tip-hint {
+    @apply text-neutral-500;
+  }
+
+  /* Tween: a bare dial of a few ticks, its handle resting between the previous and next key.
+     It sits a little apart, so the icon sets around it read as groups. */
+  .workspace-tools > .tween-group {
+    @apply mx-1.5 px-2;
+  }
+
+  .tween-dial {
+    @apply relative h-[26px] w-24 shrink-0 cursor-ew-resize touch-none rounded-md select-none;
+    outline-offset: -2px;
+  }
+
+  .tween-dial[aria-disabled] {
+    @apply cursor-default opacity-50;
+  }
+
+  .tween-dial:focus-visible {
+    outline: 2px solid var(--color-accent);
+  }
+
+  .tween-dial-ruler {
+    @apply absolute inset-x-2 inset-y-0;
+  }
+
+  .tween-dial-tick {
+    @apply absolute top-1/2 h-1.5 w-px -translate-x-1/2 -translate-y-1/2 bg-faint opacity-60;
+  }
+
+  .tween-dial-tick[data-major] {
+    @apply h-2.5;
+  }
+
+  .tween-dial-tick[data-lit] {
+    @apply bg-primary opacity-100;
+  }
+
+  .tween-dial-handle {
+    @apply pointer-events-none absolute top-1/2 h-3.5 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-ink;
+    /* The handle springs back to the middle when let go. */
+    transition: left 420ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+
+  .tween-dial[data-dragging] .tween-dial-handle {
+    @apply bg-primary;
+    transition: none;
+  }
+
+  .tween-dial-readout {
+    @apply pointer-events-none fixed z-50 -translate-x-1/2 rounded-[5px] bg-white px-1.5 py-[3px] text-[11px] leading-[14px] font-medium text-neutral-900 tabular-nums;
+  }
+
   /* The demo scenes inside rich tooltips. */
   .tool-demo {
     @apply relative h-[144px] w-[256px];

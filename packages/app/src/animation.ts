@@ -346,7 +346,7 @@ function fkReset(
   return limbJoints(character, control)
 }
 
-function limbJoints(character: Character, control: ControlId): number[] {
+export function limbJoints(character: Character, control: ControlId): number[] {
   const limb = controlLimb(control)
   return character.rig?.components.find(({ id }) => id === limb)?.joints ?? []
 }

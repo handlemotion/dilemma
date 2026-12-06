@@ -476,8 +476,10 @@ export function toggleAxisKey(target: {
     curves[axis] = [...keys, entry].toSorted((a, b) => a.frame - b.frame)
     label = `Key ${name} at frame ${frame}`
   }
+  const remaining = ui.unkeyedTransforms
   ui.setPlaying(false)
   editor.run(setAxisCurves(clip.id, joint, property, curves, label, layerId))
+  if (remaining.length) ui.setUnkeyedTransforms(remaining)
 }
 
 /** Lists only keyed properties in the timeline, or every Transform property again, and opens the object. */
@@ -514,6 +516,8 @@ export function keyProperty(target: {
   const key = { channel: property, value } as TransformKey
   const frame = keyFrame()
   const name = { translations: 'position', rotations: 'rotation', scales: 'scale' }[property]
+  // Editing the clip drops every staged edit on this object: put back the ones not keyed here.
+  const remaining = ui.unkeyedTransforms.filter((edit) => edit !== staged)
   ui.setPlaying(false)
   editor.run(
     setTransformKeys(
@@ -526,7 +530,7 @@ export function keyProperty(target: {
     ),
     { clipId: clip.id, frame },
   )
-  if (staged) ui.setUnkeyedTransforms(ui.unkeyedTransforms.filter((edit) => edit !== staged))
+  ui.setUnkeyedTransforms(remaining)
 }
 
 function channelHasKeys(channel: KeyChannel | undefined): boolean {

@@ -175,6 +175,16 @@ it('keys a property with no keys at the value it shows, and clears its staged ed
   ])
   expect(useUi.getState().unkeyedTransforms).toEqual([])
 
+  // Keying one property leaves another's staged edit in place.
+  const rotate = beginTransform(joint)
+  rotate.preview({ channel: 'rotations', value: [0, 0.6, 0, 0.8] })
+  rotate.finish(true)
+  expect(useUi.getState().unkeyedTransforms).toHaveLength(1)
+  keyProperty({ layerId: undefined, joint: 0, property: 'scales' })
+  expect(useUi.getState().unkeyedTransforms.map(({ key }) => key.channel)).toEqual(['rotations'])
+  editor.undo()
+  useUi.getState().setUnkeyedTransforms([])
+
   keyProperty({ layerId: undefined, joint: 0, property: 'scales' })
   const scale = axisCurves(activeClip()?.tracks[0]?.scales, 'scales')
   expect(scale.map((axis) => axis.map(({ value }) => value))).toEqual([[1], [1], [1]])

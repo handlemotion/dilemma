@@ -377,11 +377,10 @@ function CurveWorkspace({
   const empty = !axes.some((axis) => curves[axis].length)
   return (
     <div className="flex min-h-0 min-w-0 flex-col bg-timeline">
-      <div className="flex h-9 shrink-0 items-center gap-1.5 overflow-x-auto border-b border-line bg-panel px-2 [scrollbar-width:none]">
+      <div className="flex h-9 shrink-0 items-center gap-1.5 overflow-x-auto border-b border-line bg-panel px-2">
         <button
           type="button"
           className={actionClass}
-          data-action-group="keying"
           aria-label="Add Key"
           disabled={!axes.length}
           onClick={addKeys}
@@ -392,7 +391,6 @@ function CurveWorkspace({
         <button
           type="button"
           className={actionClass}
-          data-action-group="keying"
           aria-label="Delete Curve Keys"
           disabled={!picked.length}
           onClick={deleteKeys}
@@ -444,7 +442,6 @@ function CurveWorkspace({
         <button
           type="button"
           className={actionClass}
-          data-action-group="workspace"
           aria-label="Fit Curves"
           onClick={() => graph.current?.fit(false)}
           title="Fit visible curves to the clip (F fits selected keys)"

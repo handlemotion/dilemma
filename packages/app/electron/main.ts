@@ -102,7 +102,7 @@ function createWindow(): BrowserWindow {
     height: 900,
     minWidth: 900,
     minHeight: 600,
-    backgroundColor: '#f5f6f8',
+    backgroundColor: '#252528',
     titleBarStyle: isMac ? 'hiddenInset' : 'default',
     trafficLightPosition: { x: 12, y: 10 },
     autoHideMenuBar: !isMac,

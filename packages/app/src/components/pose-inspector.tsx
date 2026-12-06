@@ -74,13 +74,13 @@ export function PoseInspector({ character }: { character: Character }) {
               pinned ? `Unpin ${label.toLowerCase()}` : `Pin ${label.toLowerCase()} for this clip`
             }
             disabled={drafting}
-            className="me-0.5 grid size-6 shrink-0 place-items-center rounded-md text-muted hover:bg-raised aria-pressed:text-emerald-700 disabled:opacity-50"
+            className="me-0.5 grid size-6 shrink-0 place-items-center rounded-md text-muted hover:bg-raised aria-pressed:bg-control aria-pressed:text-ink disabled:opacity-50"
             onClick={() => {
               selectJoints([target])
               toggleEffectorPin()
             }}
           >
-            <Icon name="pinEffector" size={14} />
+            <ActionIcon name="pinEffector" size={14} />
           </button>
         )}
       </div>

@@ -2,7 +2,7 @@
 // Glyphs from @central-icons-react/round-outlined-radius-3-stroke-1.5@1.2.39.
 // Checkmark, pause, play, and skip use @central-icons-react/round-filled-radius-1-stroke-1.5@1.2.39.
 
-// Confirm Rig, Export Animation, Pin Effector, and Pose are original Dilemma glyphs.
+// Confirm Rig, Export Animation, and Pose are original Dilemma glyphs.
 const glyphs = {
   checkmarkFilled: (
     <path
@@ -247,38 +247,6 @@ const glyphs = {
       <path
         d="M15.75 3C14.7835 3 14 3.7835 14 4.75V19.25C14 20.2165 14.7835 21 15.75 21H18.25C19.2165 21 20 20.2165 20 19.25V4.75C20 3.7835 19.2165 3 18.25 3H15.75Z"
         fill="currentColor"
-      />
-    </>
-  ),
-  pinEffector: (
-    <>
-      <path
-        d="M12 7C12 7 7.5 11 7.5 11C7.5 11 4.75 11.75 4.75 11.75C4.75 11.75 12.25 19.25 12.25 19.25C12.25 19.25 13 16.5 13 16.5C13 16.5 17 12 17 12"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M9.25 4.25C9.25 4.25 19.75 14.75 19.75 14.75C19.75 14.75 19.75 14.75 19.75 14.75C19.75 14.75 19.75 14.75 19.75 14.75C19.75 14.75 19.75 14.75 19.75 14.75C19.75 14.75 19.75 14.75 19.75 14.75"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M8.5 15.5C8.5 15.5 4 20 4 20C4 20 4 20 4 20C4 20 4 20 4 20C4 20 4 20 4 20C4 20 4 20 4 20"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M12 7C12 7 12 7 12 7C12 7 12 7 12 7C12 7 12 7 12 7C12 7 12 7 12 7C12 7 12 7 12 7"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
       />
     </>
   ),

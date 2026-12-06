@@ -45,7 +45,7 @@ export function AnimationTools() {
 
   return (
     <>
-      <div role="group" aria-label="Reset" data-action-group="transform">
+      <div role="group" aria-label="Reset">
         {resetActions.map(({ kind, label, icon }) => (
           <button
             key={kind}
@@ -64,11 +64,10 @@ export function AnimationTools() {
           </button>
         ))}
       </div>
-      <div role="group" aria-label="Pose editing" data-action-group="pose">
+      <div role="group" aria-label="Pose editing">
         <button
           type="button"
           className="shell-icon shell-rail-icon"
-          data-action-group="pose"
           aria-label="Add Contact"
           title={canAddContact ? 'Add Contact' : 'Add Contact · Select a hand or foot'}
           disabled={!canAddContact}
@@ -80,7 +79,7 @@ export function AnimationTools() {
           <PlannedAction key={icon} label={label} icon={icon} />
         ))}
       </div>
-      <div role="group" aria-label="Timing" data-action-group="keying">
+      <div role="group" aria-label="Timing">
         <button
           type="button"
           className="shell-icon shell-rail-icon"
@@ -100,7 +99,6 @@ export function AnimationTools() {
         <button
           type="button"
           className="shell-icon shell-rail-icon shell-toggle"
-          data-action-group="workspace"
           aria-label="Motion Trails"
           aria-pressed={showTrails && !rigSetup}
           title={

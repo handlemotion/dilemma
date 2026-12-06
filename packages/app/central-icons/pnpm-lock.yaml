@@ -1,0 +1,35 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    devDependencies:
+      '@central-icons-react/round-outlined-radius-3-stroke-1.5':
+        specifier: 1.2.39
+        version: 1.2.39(react@19.3.1)
+      react:
+        specifier: 19.3.1
+        version: 19.3.1
+
+packages:
+
+  '@central-icons-react/round-outlined-radius-3-stroke-1.5@1.2.39':
+    resolution: {integrity: sha512-B2DDXVVkRVoBNqeS96XOni85G/GC+rHH9lPxMZ9X+1FaNbxES/1hkWGOrg0Pc00knyjZw2yNvTAaMT3oooYr4A==}
+    peerDependencies:
+      react: '>=16.6.0 <20'
+
+  react@19.3.1:
+    resolution: {integrity: sha512-QNhWdt7nrgVWWQG58QuGsAR3jv3Hbe4mb4vz7w2csnHavciZJgda1CPNaldF6eVxv90ud3jUXpKlHL69gO38yw==}
+    engines: {node: '>=0.10.0'}
+
+snapshots:
+
+  '@central-icons-react/round-outlined-radius-3-stroke-1.5@1.2.39(react@19.3.1)':
+    dependencies:
+      react: 19.3.1
+
+  react@19.3.1: {}

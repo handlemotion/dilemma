@@ -140,11 +140,11 @@ export class Viewport {
   private propMaterial = new MeshStandardMaterial({ color: '#d0985b', roughness: 0.75 })
   private propClip: Clip | null = null
   private camera = new PerspectiveCamera(35, 1, 0.01, 1000)
-  private grid = new GridHelper(10, 20, '#afb6c3', '#c1c7d2')
+  private grid = new GridHelper(10, 20, '#595a60', '#44454a')
   private motionTrail = new MotionTrail()
   private outline = new SelectionOutline()
   private clay = new MeshStandardMaterial({ color: '#a9aeb8', roughness: 0.8 })
-  private wireframe = new MeshBasicMaterial({ color: '#535c6b', wireframe: true })
+  private wireframe = new MeshBasicMaterial({ color: '#a7acb5', wireframe: true })
   private rig: Rig
   private gizmo: TransformGizmo
   private transformMode: TransformMode = 'rotate'

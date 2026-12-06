@@ -2,7 +2,6 @@ import { validContacts, type Contact } from './contact.ts'
 import {
   DEFAULT_SCENE_TIMING,
   DOCUMENT_VERSION,
-  primitiveShape,
   limbRoot,
   validSceneTiming,
   type DilemmaDocument,
@@ -105,18 +104,12 @@ const migrations: Record<number, (doc: Record<string, unknown>) => Record<string
   }),
   // Keep the former editable pass above its stored layers, preserving playback order.
   10: (doc) => {
-    const primitives = new Set(
-      array(doc['characters'])
-        .map(object)
-        .filter((c) => primitiveShape(String(object(c['source'])['uri'])))
-        .map((c) => c['id']),
-    )
     return {
       ...doc,
       clips: array(doc['clips']).map((raw) => {
         const clip = object(raw)
         const layers = clip['layers'] === undefined ? [] : array(clip['layers']).map(object)
-        if (!layers.length && !primitives.has(clip['characterId'])) return clip
+        if (!layers.length) return clip
         const tracks = array(clip['tracks'])
         if (!tracks.length && layers.length) return clip
         let id = 'animation'
@@ -124,7 +117,7 @@ const migrations: Record<number, (doc: Record<string, unknown>) => Record<string
         return {
           ...clip,
           tracks: [],
-          layers: [...layers, { id, name: 'Animation', muted: false, tracks }],
+          layers: [...layers, { id, name: 'Object transforms', base: true, muted: false, tracks }],
         }
       }),
     }

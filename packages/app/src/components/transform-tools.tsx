@@ -8,7 +8,6 @@ import type { TransformMode } from '@dilemma/view'
 import type { MenuAction } from '../../electron/ipc.ts'
 import { useEditorState } from '../editor.ts'
 import { ActionIcon, type ActionIconName } from '../icons/action.tsx'
-import { Icon } from '../icons/central.tsx'
 import { useUi } from '../ui-store.ts'
 
 interface TransformTool {
@@ -32,21 +31,21 @@ export function ProjectTools({ run }: { run(action: MenuAction): void }) {
 
   return (
     <>
-      <div role="group" aria-label="History" data-action-group="history">
+      <div role="group" aria-label="History">
         <ToolbarAction
-          icon={<Icon name="undo" size={20} />}
+          icon={<ActionIcon name="undo" />}
           label="Undo"
           disabled={!canUndo}
           run={() => run('undo')}
         />
         <ToolbarAction
-          icon={<Icon name="redo" size={20} />}
+          icon={<ActionIcon name="redo" />}
           label="Redo"
           disabled={!canRedo}
           run={() => run('redo')}
         />
       </div>
-      <div role="group" aria-label="Character and clip" data-action-group="setup">
+      <div role="group" aria-label="Character and clip">
         <ToolbarAction
           icon={<ActionIcon name="importCharacter" />}
           label="Import Character"
@@ -61,35 +60,14 @@ export function ProjectTools({ run }: { run(action: MenuAction): void }) {
         />
         <RigReviewTool />
       </div>
-      <div role="group" aria-label="Create object" data-action-group="setup">
+      <div role="group" aria-label="Create object">
         {(['cube', 'sphere'] as const).map((shape) => (
           <ToolbarAction
             key={shape}
             label={shape === 'cube' ? 'Add Cube' : 'Add Sphere'}
             disabled={Boolean(loading)}
             run={() => addPrimitive(shape)}
-            icon={
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.6"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                {shape === 'cube' ? (
-                  <path d="M12 2.8 21 8v9l-9 5-9-5V8z M3 8l9 5 9-5 M12 13v9" />
-                ) : (
-                  <>
-                    <circle cx="12" cy="12" r="9" />
-                    <ellipse cx="12" cy="12" rx="4" ry="9" />
-                    <path d="M3 12q9 5 18 0" />
-                  </>
-                )}
-              </svg>
-            }
+            icon={<ActionIcon name={shape} />}
           />
         ))}
       </div>
@@ -97,7 +75,6 @@ export function ProjectTools({ run }: { run(action: MenuAction): void }) {
         <Menu.Root>
           <Menu.Trigger
             className="shell-icon shell-rail-icon"
-            data-action-group="export"
             aria-label="Export Animation"
             title="Export Animation"
             disabled={!bridge || !playhead.clipId || Boolean(loading)}
@@ -147,7 +124,6 @@ function PinEffectorTool() {
     <button
       type="button"
       className="shell-icon shell-rail-icon shell-toggle"
-      data-action-group="pose"
       aria-label="Pin Effector"
       aria-pressed={Boolean(pin?.pinned)}
       disabled={!pin || drafting}
@@ -192,7 +168,6 @@ function TransformToolButton({ tool }: { tool: TransformTool }) {
     <button
       type="button"
       className="shell-icon shell-rail-icon shell-toggle"
-      data-action-group={mode === 'ik' ? 'pose' : 'transform'}
       aria-label={label}
       aria-pressed={active}
       aria-keyshortcuts={key}

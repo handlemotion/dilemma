@@ -7,6 +7,12 @@
   "author": "Rodrigo Jiménez",
   "type": "module",
   "main": "dist/electron/main.cjs",
+  "imports": {
+    "#workspace-icons": {
+      "central-licensed": "./central-icons/actions.jsx",
+      "default": "./src/icons/builtin-actions.tsx"
+    }
+  },
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "build": "vite build && node scripts/build-electron.mjs",

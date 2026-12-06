@@ -721,11 +721,17 @@ export function addTransformLayer(clipId: string, id: string): Command {
     if (clip.tracks.length) {
       let baseId = id + '-base'
       while (layers.some((layer) => layer.id === baseId)) baseId += '-1'
-      layers.push({ id: baseId, name: 'Animation', muted: false, tracks: clip.tracks })
+      layers.push({
+        id: baseId,
+        name: 'Object transforms',
+        base: true,
+        muted: false,
+        tracks: clip.tracks,
+      })
     }
     let n = 1
     while (layers.some((layer) => layer.name === 'Layer ' + n)) n++
-    layers.push({ id, name: 'Layer ' + n, muted: false, tracks: [] })
+    layers.push({ id, name: 'Layer ' + n, base: false, muted: false, tracks: [] })
     return { ...clip, tracks: [], layers }
   })
 }
@@ -736,7 +742,7 @@ export function renameTransformLayer(clipId: string, id: string, name: string): 
       throw new Error('Enter a layer name.')
     return {
       ...clip,
-      layers: clip.layers.map((l) => (l.id === id ? { ...l, name: name.trim() } : l)),
+      layers: clip.layers.map((l) => (l.id === id ? { ...l, name: name.trim(), base: false } : l)),
     }
   })
 }

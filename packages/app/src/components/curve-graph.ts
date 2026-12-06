@@ -43,7 +43,7 @@ type Drag = { pointer: number; origin: Point } & (
   | { kind: 'scrub' }
 )
 
-export const AXIS_COLORS = ['#c24453', '#268358', '#3d61ca'] as const
+export const AXIS_COLORS = ['#ee8290', '#65bd8e', '#829ef3'] as const
 const GUTTER = 58
 const RULER = 22
 const PAD = 18
@@ -324,7 +324,7 @@ export function mountCurveGraph(host: HTMLElement, options: GraphOptions, initia
     ctx.beginPath()
     ctx.rect(GUTTER, 0, width - GUTTER, height)
     ctx.clip()
-    ctx.fillStyle = '#66708512'
+    ctx.fillStyle = 'rgb(0 0 0 / 18%)'
     const start = clamp(x(state.workStart), GUTTER, width)
     const end = clamp(x(state.workEnd), GUTTER, width)
     ctx.fillRect(GUTTER, RULER, start - GUTTER, height - RULER)

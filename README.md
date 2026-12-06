@@ -15,6 +15,8 @@ pnpm install
 pnpm dev
 ```
 
+The workspace uses its built-in toolbar icons by default. To use Central’s outlined React icons, set `CENTRAL_LICENSE_KEY` before running `pnpm install`, then restart the app. Release builds use the licensed icons.
+
 Run `pnpm run check` for the same checks as CI. Run `pnpm fetch-assets` to download sample characters for import tests.
 
 ## Releasing

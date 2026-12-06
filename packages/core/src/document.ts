@@ -112,6 +112,8 @@ export interface JointTrack {
 }
 
 export interface TransformLayer {
+  /** Object tracks retained beneath an explicitly added layer. */
+  base?: boolean
   id: string
   name: string
   muted: boolean

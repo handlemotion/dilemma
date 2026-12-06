@@ -60,7 +60,7 @@ export function ProjectTools({ run }: { run(action: MenuAction): void }) {
         />
         <RigReviewTool />
       </div>
-      <div role="group" aria-label="Create object">
+      <div role="group" aria-label="Create object" data-object-tools>
         {(['cube', 'sphere'] as const).map((shape) => (
           <ToolbarAction
             key={shape}
@@ -105,7 +105,7 @@ const exportItem =
 export function ViewportTransformTools() {
   return (
     <>
-      <div role="group" aria-label="Transform modes">
+      <div role="group" aria-label="Transform modes" data-object-tools>
         {viewportTransforms.map((tool) => (
           <TransformToolButton key={tool.mode} tool={tool} />
         ))}

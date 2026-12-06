@@ -363,9 +363,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
   function modeAt(clientX: number, clientY: number, rect: DOMRect) {
     const row = clientY - rect.top
     if (row >= HEADER) {
-      return timelineRowAt(rows, row - HEADER, trackList.current?.scrollTop ?? 0)
-        ? 'select'
-        : 'scrub'
+      return 'select'
     }
     if (row < RULER) return 'scrub'
     const width = Math.max(1, rect.width - PAD * 2)
@@ -393,6 +391,31 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
 
   function selectRange(rowId: TimelineRowId, anchor: number, edge: number) {
     useUi.getState().setTimelineRange(anchor === edge ? null : { clipId, rowId, anchor, edge })
+  }
+
+  function marquee(
+    drag: Extract<Drag, { mode: 'select' }>,
+    edge: number,
+    y: number,
+    rect: DOMRect,
+  ) {
+    const scroll = trackList.current?.scrollTop ?? 0
+    const rowCoordinate = (clientY: number) => {
+      const body = Math.max(0, clientY - rect.top - HEADER)
+      return (body + (body >= TRACK_HEIGHT ? scroll : 0)) / TRACK_HEIGHT
+    }
+    const a = rowCoordinate(drag.y)
+    const b = rowCoordinate(y)
+    const top = Math.min(a, b)
+    const bottom = Math.max(a, b)
+    const hitRows = rows.filter((_, i) => i + 0.5 >= top && i + 0.5 <= bottom)
+    useUi.getState().setTimelineRange({
+      clipId,
+      rowId: drag.rowId,
+      anchor: drag.anchor,
+      edge,
+      marquee: { rows: hitRows.map((row) => row.id), top, bottom },
+    })
   }
 
   function handleTimelineKey(event: ReactKeyEvent, rowId: TimelineRowId) {
@@ -814,7 +837,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
         ref={canvas}
         tabIndex={0}
         aria-label="Timeline frames"
-        aria-description={`Frame ${frame}.${rangeDescription}${contactDescription} Drag a layer edge grip to move its outer key. Click a key and press Delete to remove it. Use arrows to seek, Shift and arrows to select, comma and period to jump between keys, B to set the work area start, or N to set its end.`}
+        aria-description={`Frame ${frame}.${rangeDescription}${contactDescription} Drag a layer edge grip to move its outer key. Drag across rows and frames to select keys. Backspace or Delete removes selected keys. Use arrows to seek, Shift and arrows to select, comma and period to jump between keys, B to set the work area start, or N to set its end.`}
         className="block h-full min-h-0 w-full touch-none cursor-crosshair bg-timeline outline-none"
         onKeyDown={(e) => handleTimelineKey(e, keyboardRow.id)}
         onWheel={(e) => {
@@ -855,29 +878,24 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
             return
           }
           useUi.getState().setSelectedContact(null)
-          if (mode === 'select' && row?.layer) {
-            activateRow(row.id)
-            seek(anchor)
-            return
-          }
-          if (mode === 'select' && row) {
+          if (mode === 'select') {
             gesture.current = {
               pointer,
               anchor,
               mode,
-              rowId: row.id,
-              keyFrame: keyAt(row, e.clientX, e.clientY, rect),
+              rowId: row?.id ?? summary.id,
+              keyFrame: row && keyAt(row, e.clientX, e.clientY, rect),
               x: e.clientX,
               y: e.clientY,
               moved: false,
             }
-            activateRow(row.id)
-            selectRange(row.id, anchor, anchor)
+            if (row && !row.layer && !row.owner) activateRow(row.id)
+            useUi.getState().setTimelineRange(null)
             seek(anchor)
           } else if (mode === 'scrub') {
             gesture.current = { pointer, anchor, mode }
             seek(anchor)
-          } else if (mode !== 'select') {
+          } else {
             gesture.current = { pointer, anchor, mode, workStart, workEnd }
           }
           e.currentTarget.style.cursor = cursorFor(mode, true)
@@ -916,7 +934,8 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
               break
             case 'select':
               drag.moved ||= Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 4
-              if (drag.moved) selectRange(drag.rowId, drag.anchor, edge)
+              if (drag.moved)
+                marquee(drag, edge, e.clientY, e.currentTarget.getBoundingClientRect())
               break
             case 'scrub':
               seek(edge)
@@ -985,6 +1004,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
           }
           if (drag.mode !== 'select') return
           const moved = drag.moved || Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 4
+          if (!moved) activateRow(drag.rowId)
           if (!moved && drag.keyFrame !== undefined) {
             useUi.getState().setTimelineRange({
               clipId,
@@ -995,7 +1015,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
             seek(drag.keyFrame)
           } else if (moved) {
             const edge = frameAt(e.clientX, e.currentTarget.getBoundingClientRect())
-            selectRange(drag.rowId, drag.anchor, edge)
+            marquee(drag, edge, e.clientY, e.currentTarget.getBoundingClientRect())
           }
         }}
         onPointerCancel={(e) => {
@@ -1239,7 +1259,21 @@ function draw(
       }
     }
 
-    const selectedRange = range?.rowId === row.id ? range : null
+    if (range?.marquee) {
+      const index = rows.indexOf(row)
+      const y1 = Math.max(0, range.marquee.top - index)
+      const y2 = Math.min(1, range.marquee.bottom - index)
+      if (y2 >= y1) {
+        const left = x(Math.min(range.anchor, range.edge))
+        const span = Math.max(1, Math.abs(x(range.edge) - x(range.anchor)))
+        ctx.save()
+        ctx.fillStyle = blue
+        ctx.globalAlpha = 0.22
+        ctx.fillRect(left, top + y1 * TRACK_HEIGHT, span, Math.max(1, (y2 - y1) * TRACK_HEIGHT))
+        ctx.restore()
+      }
+    }
+    const selectedRange = !range?.marquee && range?.rowId === row.id ? range : null
     if (selectedRange && selectedRange.anchor === selectedRange.edge) {
       const center = x(selectedRange.anchor)
       const padding = size + 4

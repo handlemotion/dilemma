@@ -188,9 +188,9 @@ interface UiState {
   setAutoKey(autoKey: boolean): void
   showMotionTrails: boolean
   setShowMotionTrails(visible: boolean): void
-  /** The Tween popover, and its slider from the previous key (0) to the next (100). */
-  tween: { open: boolean; percent: number }
-  setTween(tween: Partial<UiState['tween']>): void
+  /** The Tween dial while it is dragged, from -100 (the previous key) to 100 (the next). */
+  tweenDrag: number | null
+  setTweenDrag(value: number | null): void
   unkeyedTransforms: readonly TransformPreview[]
   poseUndo: readonly (readonly TransformPreview[])[]
   poseRedo: readonly (readonly TransformPreview[])[]
@@ -310,8 +310,8 @@ export const useUi = create<UiState>((set) => ({
   setAutoKey: (autoKey) => set({ autoKey }),
   showMotionTrails: false,
   setShowMotionTrails: (showMotionTrails) => set({ showMotionTrails }),
-  tween: { open: false, percent: 50 },
-  setTween: (tween) => set((state) => ({ tween: { ...state.tween, ...tween } })),
+  tweenDrag: null,
+  setTweenDrag: (tweenDrag) => set({ tweenDrag }),
   unkeyedTransforms: [],
   poseUndo: [],
   poseRedo: [],

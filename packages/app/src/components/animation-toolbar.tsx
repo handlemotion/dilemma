@@ -1,10 +1,7 @@
-import { Popover } from '@base-ui/react/popover'
-import { Slider } from '@base-ui/react/slider'
-import { useEffect, useMemo } from 'react'
+import { useMemo, useRef } from 'react'
 import type { MenuAction } from '../../electron/ipc.ts'
 import { keySelection, resetSelection, resetTarget } from '../animation.ts'
 import { useEditorState } from '../editor.ts'
-import { ActionIcon } from '../icons/action.tsx'
 import { motionTrailTarget } from '../motion-trail.ts'
 import { endTween, previewTween, tweenTarget } from '../tween.ts'
 import { useUi } from '../ui-store.ts'
@@ -44,20 +41,31 @@ export function KeyTools({ run }: { run(action: MenuAction): void }) {
         disabled={busy || !selection.joints.length}
         onClick={keySelection}
       />
-      <TweenTool />
       <ToolButton label="Hold Pose" badge="Soon" demo="holdPose" icon="holdPose" disabled />
     </div>
   )
 }
 
-const TWEEN_TICKS = [0, 25, 50, 75, 100] as const
+/** Dial units: -100 copies the previous key, 0 lands halfway, 100 copies the next key. */
+const DIAL_REACH = 100
+/** Shift drags past either key by up to half the gap, as an overshoot. */
+const DIAL_OVERSHOOT = 150
+const DIAL_TICKS = [-100, -75, -50, -25, 25, 50, 75, 100]
+const DIAL_SNAPS = [-100, -50, 0, 50, 100]
+
+const toBias = (value: number) => 0.5 + value / (2 * DIAL_REACH)
+const toDial = (bias: number) => Math.round((bias - 0.5) * 2 * DIAL_REACH)
 
 /**
- * Tween opens a slider that keys an in-between at the playhead, from the previous key to the
- * next. It works on what is picked: curves in the graph, a property or control row in the
- * timeline, or the joints and controls selected in the outliner or viewport.
+ * Tween as a dial in the toolbar, after the tween sliders animators know from Maya and
+ * Blender: drag the handle left to favor the previous key or right to favor the next, and it
+ * keys an in-between at the playhead live. It snaps to halfway and the quarters, Shift
+ * overshoots past either key, and the handle springs back to the middle on release.
+ * Arrow keys nudge the in-between already on the frame. It works on what is picked: curves in
+ * the graph, a property or control row in the timeline, or the selection in the outliner or
+ * viewport.
  */
-function TweenTool() {
+export function TweenTools() {
   const state = useEditorState()
   const busy = useBusy()
   const mode = useUi((s) => s.timelineMode)
@@ -72,114 +80,147 @@ function TweenTool() {
     // The ui fields are listed so the target follows them; tweenTarget reads them from the store.
     [state, busy, mode, curveTarget, curveSelection, range, row, layer, animatedOnly],
   )
-  const { open, percent } = useUi((s) => s.tween)
-  const setTween = useUi((s) => s.setTween)
-  const shown = open && !!target
-  const frame = target?.frame
-  const startBias = target?.bias
-  // Each frame opens at the in-between it already holds, or halfway.
-  useEffect(() => {
-    if (shown) setTween({ percent: Math.round((startBias ?? 0.5) * 100) })
-  }, [shown, frame])
-
+  const drag = useUi((s) => s.tweenDrag)
+  const setDrag = useUi((s) => s.setTweenDrag)
+  const gesture = useRef<{ pointer: number; x: number; rect: DOMRect } | null>(null)
+  const disabled = !target && drag === null
+  const value = drag ?? 0
+  const resting = target?.bias === undefined ? 0 : toDial(target.bias)
+  const shown = drag ?? resting
+  const percent = Math.round(toBias(shown) * 100)
   const where =
     target?.source === 'curves'
-      ? 'Graph curves'
+      ? 'the picked curves'
       : target?.source === 'timeline'
-        ? 'Timeline selection'
-        : 'Selected in the viewport and outliner'
+        ? 'the timeline selection'
+        : 'the selection'
+
+  function apply(next: number) {
+    setDrag(next)
+    previewTween(toBias(next))
+  }
+
+  function release() {
+    gesture.current = null
+    endTween()
+    setDrag(null)
+  }
+
+  /** One keyboard step: its own undo step, from the in-between the frame already holds. */
+  function nudge(next: number) {
+    previewTween(toBias(Math.max(-DIAL_OVERSHOOT, Math.min(DIAL_OVERSHOOT, next))))
+    endTween()
+  }
 
   return (
-    <Popover.Root
-      open={shown}
-      onOpenChange={(next) => {
-        if (!next) endTween()
-        setTween({ open: next })
-      }}
-    >
+    <div role="group" aria-label="Tween" className="tween-group">
       <ToolTip
         label="Tween"
         demo="tween"
+        disabled={drag !== null}
         hint={
           target
-            ? undefined
+            ? `Drag to key an in-between of ${target.name} at frame ${target.frame}, from ${where}. Shift overshoots.`
             : 'Select a control, or a property in the timeline, with keys before and after the playhead'
         }
       >
-        <Popover.Trigger
-          render={
-            <button
-              type="button"
-              className="shell-icon shell-rail-icon shell-toggle"
-              aria-label="Tween"
-              aria-pressed={shown}
-              disabled={!target}
-            />
-          }
+        <div
+          role="slider"
+          tabIndex={disabled ? -1 : 0}
+          aria-label="Tween"
+          aria-disabled={disabled || undefined}
+          aria-orientation="horizontal"
+          aria-valuemin={-DIAL_OVERSHOOT}
+          aria-valuemax={DIAL_OVERSHOOT}
+          aria-valuenow={shown}
+          aria-valuetext={`${percent} percent of the way from the previous key to the next`}
+          className="tween-dial"
+          data-dragging={drag !== null || undefined}
+          onPointerDown={(event) => {
+            if (disabled || event.button !== 0) return
+            // No focus on a press, so the keyboard focus ring stays for the keyboard.
+            event.preventDefault()
+            event.currentTarget.setPointerCapture(event.pointerId)
+            const rect = event.currentTarget.getBoundingClientRect()
+            gesture.current = { pointer: event.pointerId, x: event.clientX, rect }
+            apply(0)
+          }}
+          onPointerMove={(event) => {
+            const start = gesture.current
+            if (!start || start.pointer !== event.pointerId) return
+            // The track spans previous to next key, so a full-width drag crosses the whole gap.
+            let next = ((event.clientX - start.x) / start.rect.width) * 2 * DIAL_REACH
+            const reach = event.shiftKey ? DIAL_OVERSHOOT : DIAL_REACH
+            next = Math.max(-reach, Math.min(reach, next))
+            const snap = DIAL_SNAPS.find((stop) => Math.abs(stop - next) <= 4)
+            next = Math.round(snap ?? next)
+            if (next !== value) apply(next)
+          }}
+          onPointerUp={release}
+          onPointerCancel={release}
+          onLostPointerCapture={() => gesture.current && release()}
+          onKeyDown={(event) => {
+            if (disabled) return
+            const step = event.shiftKey ? 25 : 5
+            const moves: Record<string, number> = {
+              ArrowLeft: resting - step,
+              ArrowDown: resting - step,
+              ArrowRight: resting + step,
+              ArrowUp: resting + step,
+              Home: -DIAL_REACH,
+              End: DIAL_REACH,
+            }
+            const next = moves[event.key]
+            if (next === undefined) return
+            event.preventDefault()
+            nudge(next)
+          }}
         >
-          <ActionIcon name="tween" />
-        </Popover.Trigger>
+          <span aria-hidden="true" className="tween-dial-ruler">
+            {DIAL_TICKS.map((tick) => {
+              const lit =
+                drag !== null &&
+                tick !== 0 &&
+                Math.sign(tick) === Math.sign(value) &&
+                Math.abs(tick) <= Math.abs(value)
+              return (
+                <span
+                  key={tick}
+                  className="tween-dial-tick"
+                  data-major={Math.abs(tick) === DIAL_REACH || undefined}
+                  data-lit={lit || undefined}
+                  style={{ left: `${50 + tick / 2}%` }}
+                />
+              )
+            })}
+          </span>
+          <span
+            aria-hidden="true"
+            className="tween-dial-handle"
+            style={{
+              left: `calc(8px + (100% - 16px) * ${0.5 + Math.max(-DIAL_REACH, Math.min(DIAL_REACH, value)) / (2 * DIAL_REACH)})`,
+            }}
+          />
+          {drag !== null && gesture.current && (
+            // Fixed, since the toolbar scrolls sideways and would clip anything below it.
+            <span
+              aria-hidden="true"
+              className="tween-dial-readout"
+              style={{
+                left:
+                  gesture.current.rect.left +
+                  8 +
+                  (gesture.current.rect.width - 16) *
+                    (0.5 + Math.max(-DIAL_REACH, Math.min(DIAL_REACH, value)) / (2 * DIAL_REACH)),
+                top: gesture.current.rect.bottom + 4,
+              }}
+            >
+              {percent}%
+            </span>
+          )}
+        </div>
       </ToolTip>
-      <Popover.Portal>
-        <Popover.Positioner side="bottom" align="start" sideOffset={6} className="z-50">
-          <Popover.Popup className="tween-popup">
-            {target && (
-              <>
-                <Popover.Title className="flex items-baseline gap-3">
-                  <span
-                    className="min-w-0 flex-1 truncate font-medium text-ink"
-                    title={target.name}
-                  >
-                    {target.name}
-                  </span>
-                  <span className="shrink-0 text-faint tabular-nums">Frame {target.frame}</span>
-                </Popover.Title>
-                <Popover.Description className="mt-0.5 text-faint">{where}</Popover.Description>
-                <Slider.Root
-                  className="mt-3"
-                  value={percent}
-                  min={0}
-                  max={100}
-                  step={1}
-                  largeStep={25}
-                  onValueChange={(value) => {
-                    setTween({ percent: value })
-                    previewTween(value / 100)
-                  }}
-                  onValueCommitted={endTween}
-                >
-                  <Slider.Control className="tween-slider">
-                    <Slider.Track className="tween-track">
-                      {TWEEN_TICKS.map((tick) => (
-                        <span
-                          key={tick}
-                          aria-hidden="true"
-                          className="tween-tick"
-                          style={{ left: tick + '%' }}
-                        />
-                      ))}
-                      <Slider.Indicator className="tween-indicator" />
-                      <Slider.Thumb
-                        className="tween-thumb"
-                        aria-label={'Tween ' + target.name}
-                        getAriaValueText={(value) =>
-                          value + ' percent of the way from the previous key to the next'
-                        }
-                      />
-                    </Slider.Track>
-                  </Slider.Control>
-                </Slider.Root>
-                <div className="mt-1.5 flex items-center justify-between text-faint">
-                  <span>Previous key</span>
-                  <span className="text-ink tabular-nums">{percent}%</span>
-                  <span>Next key</span>
-                </div>
-              </>
-            )}
-          </Popover.Popup>
-        </Popover.Positioner>
-      </Popover.Portal>
-    </Popover.Root>
+    </div>
   )
 }
 

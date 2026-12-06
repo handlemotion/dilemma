@@ -10,7 +10,13 @@ import {
   useActiveShot,
 } from '../sequence.ts'
 import { useUi } from '../ui-store.ts'
-import { KeyTools, MotionDisplayTools, PoseTools, ResetTools } from './animation-toolbar.tsx'
+import {
+  KeyTools,
+  MotionDisplayTools,
+  PoseTools,
+  ResetTools,
+  TweenTools,
+} from './animation-toolbar.tsx'
 import { ToolButton, ToolTip, ToolTipGroup } from './tool-button.tsx'
 import { EffectorTools } from './transform-tools.tsx'
 
@@ -75,6 +81,7 @@ function AnimationTools({ run }: { run(action: MenuAction): void }) {
   return (
     <>
       <KeyTools run={run} />
+      <TweenTools />
       <EffectorTools />
       <PoseTools />
       <ResetTools />

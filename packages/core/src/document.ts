@@ -7,7 +7,7 @@
 import type { Contact } from './contact.ts'
 import type { ControlId, Effector, Rig } from './rig.ts'
 
-export const DOCUMENT_VERSION = 10
+export const DOCUMENT_VERSION = 11
 
 export type Vec3 = [number, number, number]
 export type Quat = [number, number, number, number]
@@ -111,6 +111,13 @@ export interface JointTrack {
   scales?: KeyChannel
 }
 
+export interface TransformLayer {
+  id: string
+  name: string
+  muted: boolean
+  tracks: JointTrack[]
+}
+
 export interface Clip {
   id: string
   name: string
@@ -119,7 +126,7 @@ export interface Clip {
   fps: number
   start: number
   end: number
-  layers?: { id: string; name: string; muted: boolean; tracks: JointTrack[] }[]
+  layers?: TransformLayer[]
   tracks: JointTrack[]
   limb?: LimbTrack
   controls?: Partial<Record<ControlId, SampledKeyChannel>>
@@ -177,4 +184,12 @@ export function evaluatedTracks(clip: Clip): JointTrack[] {
         ...clip.tracks,
       ]
     : clip.tracks
+}
+
+/** The editable pass and its underlying layers, in their evaluation order. */
+export function clipForLayer(clip: Clip, layerId: string | undefined): Clip {
+  if (!layerId) return clip
+  const index = clip.layers?.findIndex((layer) => layer.id === layerId) ?? -1
+  if (index < 0) throw new Error('Missing animation layer.')
+  return { ...clip, tracks: clip.layers![index]!.tracks, layers: clip.layers!.slice(0, index) }
 }

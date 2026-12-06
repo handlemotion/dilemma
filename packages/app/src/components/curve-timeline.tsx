@@ -1,5 +1,6 @@
 import {
   axisCurves,
+  clipForLayer,
   CURVE_AXES,
   curveValue,
   keyChannel,
@@ -27,7 +28,7 @@ import { useLayoutEffect, useMemo, useRef, type ReactNode } from 'react'
 import { deleteKeys, selectJoints } from '../animation.ts'
 import { editor } from '../editor.ts'
 import { ActionIcon } from '../icons/action.tsx'
-import { resolveWorkArea, useUi } from '../ui-store.ts'
+import { editingLayer, resolveWorkArea, useUi } from '../ui-store.ts'
 import { AXIS_COLORS, hasPoint, mapCurves, mountCurveGraph, tangentFor } from './curve-graph.ts'
 
 const names = ['X', 'Y', 'Z']
@@ -57,6 +58,8 @@ interface CurveTimelineProps {
 
 export function CurveTimeline(props: CurveTimelineProps) {
   const { character, clip, joint, controls, clipPicker } = props
+  const layerId = useUi((s) => editingLayer(clip, s.selectedLayer)?.id)
+  const editable = useMemo(() => clipForLayer(clip, layerId), [clip, layerId])
   const preferred = useUi((state) => state.curveProperty)
   const selected = character.skeleton.joints[joint]!
   const available = properties.filter(({ id }) => id !== 'ikTarget' || joint === clip.limb?.tip)
@@ -64,7 +67,7 @@ export function CurveTimeline(props: CurveTimelineProps) {
   const property =
     (preferred && available.some(({ id }) => id === preferred) ? preferred : undefined) ??
     (mode === 'ik' && clip.limb?.tip === joint ? 'ikTarget' : undefined) ??
-    available.find(({ id }) => keyChannel(clip, joint, id))?.id ??
+    available.find(({ id }) => keyChannel(editable, joint, id))?.id ??
     'rotations'
   const defaults: Vec3 =
     property === 'translations'
@@ -117,7 +120,9 @@ export function CurveTimeline(props: CurveTimelineProps) {
         </div>
       </div>
       <CurveWorkspace
-        key={`${joint}/${property}`}
+        key={JSON.stringify([joint, property, layerId])}
+        layerId={layerId}
+        editable={editable}
         {...props}
         property={property}
         defaults={defaults}
@@ -178,12 +183,19 @@ function CurveWorkspace({
   joint,
   property,
   defaults,
+  editable,
+  layerId,
   frame: playheadFrame,
   workStart,
   workEnd,
   seek,
-}: CurveTimelineProps & { property: KeyProperty; defaults: Vec3 }) {
-  const channel = keyChannel(clip, joint, property)
+}: CurveTimelineProps & {
+  property: KeyProperty
+  defaults: Vec3
+  editable: Clip
+  layerId: string | undefined
+}) {
+  const channel = keyChannel(editable, joint, property)
   const curves = useMemo(() => axisCurves(channel, property), [channel, property])
   const axes = useUi((state) => state.curveAxes)
   const selection = useUi((state) => state.curveSelection)
@@ -228,7 +240,7 @@ function CurveWorkspace({
           if (!next) ui.setCurveDraft(null)
           else if (isCurrent() && validAxisCurves(next, base.clip.start, base.clip.end)) {
             if (ui.playing) ui.setPlaying(false)
-            ui.setCurveDraft({ clipId: clip.id, joint, property, curves: next })
+            ui.setCurveDraft({ layerId, clipId: clip.id, joint, property, curves: next })
           }
         },
         keydown(event) {
@@ -285,7 +297,7 @@ function CurveWorkspace({
     ui.setPlaying(false)
     if (ui.curveProperty !== property) ui.setCurveProperty(property)
     try {
-      editor.run(setAxisCurves(base.clip.id, joint, property, next, label))
+      editor.run(setAxisCurves(base.clip.id, joint, property, next, label, layerId))
       return true
     } catch (error) {
       ui.setError(error instanceof Error ? error.message : String(error))
@@ -317,7 +329,7 @@ function CurveWorkspace({
       const local = skeleton.rest.slice()
       // Missing axes inherit the pose beneath the editable pass. In particular,
       // resolve inherited Euler axes before applying any authored rotation curves.
-      const source = bakedRotation ? clip : { ...clip, tracks: [] }
+      const source = bakedRotation ? editable : { ...editable, tracks: [] }
       sampleClip(compileClip(source, skeleton.count), frame, local)
       const jointOffset = joint * LOCAL_STRIDE
       if (property === 'rotations') {

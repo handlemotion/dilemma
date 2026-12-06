@@ -382,7 +382,7 @@ describe('migrate', () => {
       characters: [mannequin],
       clips: [source],
     })
-    expect(migrated.version).toBe(10)
+    expect(migrated.version).toBe(11)
     expect(migrated.clips).toEqual([
       { ...source, contacts: [{ ...source.contacts[0], effector: 'leg.L/ik' }] },
     ])
@@ -492,4 +492,36 @@ describe('history', () => {
     editor.run(setSceneTiming({ fps: 60 }))
     expect(editor.getState().history).toEqual({ steps: ['Set scene timing'], current: 1 })
   })
+})
+
+it('preserves a v10 editing pass and routes new transform keys into the chosen layer', () => {
+  const editing = { joint: 0, scales: { frames: [0], values: [1, 2, 1] } }
+  const stored = {
+    id: 'lift',
+    name: 'Lift',
+    muted: false,
+    tracks: [{ joint: 0, translations: { frames: [0], values: [1, 2, 3] } }],
+  }
+  const c = { ...clip('c', 'a'), tracks: [editing], layers: [stored] }
+  const doc = migrate({ ...emptyDocument(), version: 10, characters: [character('a')], clips: [c] })
+  const editor = new Editor()
+  editor.load(doc)
+  expect(doc.clips[0]!.layers?.map((l) => l.tracks)).toEqual([stored.tracks, [editing]])
+  expect(doc.clips[0]!.tracks).toEqual([])
+  editor.run(
+    setTransformKeys(
+      'c',
+      1,
+      [{ joint: 0, key: { channel: 'translations', value: [4, 5, 6] } }],
+      [],
+      undefined,
+      'lift',
+    ),
+  )
+  const updated = editor.getState().doc.clips[0]!
+  expect(updated.layers![0]!.tracks[0]!.translations?.frames).toEqual([0, 1])
+  expect(updated.layers![1]!.tracks).toEqual([editing])
+  expect(updated.tracks).toEqual([])
+  editor.undo()
+  expect(editor.getState().doc).toEqual(doc)
 })

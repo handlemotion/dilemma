@@ -1,7 +1,11 @@
-import { addCharacter, type Clip } from '@dilemma/core'
+import { addCharacter, type AxisCurves, type Clip } from '@dilemma/core'
 import { createPrimitive, primitiveAssets } from '@dilemma/io'
 import { editor } from './editor.ts'
 import { useUi } from './ui-store.ts'
+
+function yKeys(points: [number, number][]): AxisCurves {
+  return [[], points.map(([frame, value]) => ({ frame, value, interpolation: 'linear' })), []]
+}
 
 /** An isolated, editable motion study for the browser preview. */
 export function openMotionExample() {
@@ -9,37 +13,56 @@ export function openMotionExample() {
   const clip: Clip = {
     id: crypto.randomUUID(),
     characterId: object.id,
-    name: 'Bounce',
+    name: 'Motion study',
     start: 0,
     end: 90,
     fps: 30,
+    tracks: [],
     layers: [
       {
-        id: 'lift',
-        name: 'Lift',
+        id: 'turn',
+        name: 'Turn',
+        muted: false,
+        tracks: [
+          {
+            joint: 0,
+            rotations: {
+              curves: yKeys([
+                [0, 0],
+                [45, 90],
+                [90, 180],
+              ]),
+            },
+          },
+        ],
+      },
+      {
+        id: 'bounce',
+        name: 'Bounce',
         muted: false,
         tracks: [
           {
             joint: 0,
             translations: {
-              frames: [0, 24, 48, 66, 90],
-              values: [0, 0.5, 0, 0, 1.1, 0, 0, 0.5, 0, 0, 0.85, 0, 0, 0.5, 0],
+              curves: yKeys([
+                [0, 0.5],
+                [24, 1.1],
+                [48, 0.5],
+                [66, 0.85],
+                [90, 0.5],
+              ]),
+            },
+            scales: {
+              curves: yKeys([
+                [12, 1],
+                [24, 1.25],
+                [48, 0.78],
+                [60, 1.1],
+                [78, 1],
+              ]),
             },
           },
         ],
-      },
-    ],
-    tracks: [
-      {
-        joint: 0,
-        rotations: {
-          frames: [0, 45, 90],
-          values: [0, 0, 0, 1, 0, Math.SQRT1_2, 0, Math.SQRT1_2, 0, 1, 0, 0],
-        },
-        scales: {
-          frames: [12, 24, 48, 60, 78],
-          values: [1, 1, 1, 0.84, 1.25, 0.84, 1.16, 0.78, 1.16, 0.95, 1.1, 0.95, 1, 1, 1],
-        },
       },
     ],
   }

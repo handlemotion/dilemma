@@ -53,6 +53,7 @@ export function addPrimitive(shape: PrimitiveShape) {
     name,
     characterId: character.id,
     ...doc.sceneTiming,
+    layers: [{ id: crypto.randomUUID(), name: 'Animation', muted: false, tracks: [] }],
     tracks: [],
   }
   const ui = useUi.getState()

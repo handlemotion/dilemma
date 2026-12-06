@@ -89,6 +89,7 @@ export interface CurveTarget {
 }
 
 export interface CurveDraft extends CurveTarget {
+  layerId?: string | undefined
   curves: AxisCurves
 }
 
@@ -111,6 +112,10 @@ export const COMPOSITION_GRIDS = [
 
 /** UI and render-resource state. Never document state: that lives in the editor. */
 interface UiState {
+  selectedLayer: { clipId: string; id: string } | null
+  renamingLayer: string | null
+  layerDisclosure: Record<string, boolean>
+
   outlinerFocus: string | null
   setOutlinerFocus(focus: string | null): void
   dockLayout: DockLayout
@@ -190,6 +195,9 @@ interface UiState {
 }
 
 export const useUi = create<UiState>((set) => ({
+  selectedLayer: null,
+  renamingLayer: null,
+  layerDisclosure: {},
   outlinerFocus: null,
   setOutlinerFocus: (outlinerFocus) => set({ outlinerFocus }),
   dockLayout: defaultDockLayout,
@@ -300,3 +308,10 @@ export const useUi = create<UiState>((set) => ({
   setAssets: (assets) => set({ assets }),
   setFps: (fps) => set({ fps }),
 }))
+
+export function editingLayer(clip: Clip | undefined, selected = useUi.getState().selectedLayer) {
+  return (
+    (selected?.clipId === clip?.id && clip?.layers?.find((l) => l.id === selected?.id)) ||
+    clip?.layers?.at(-1)
+  )
+}

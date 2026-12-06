@@ -2,6 +2,7 @@ import { validContacts, type Contact } from './contact.ts'
 import {
   DEFAULT_SCENE_TIMING,
   DOCUMENT_VERSION,
+  primitiveShape,
   limbRoot,
   validSceneTiming,
   type DilemmaDocument,
@@ -102,6 +103,32 @@ const migrations: Record<number, (doc: Record<string, unknown>) => Record<string
         })
       : doc['clips'],
   }),
+  // Keep the former editable pass above its stored layers, preserving playback order.
+  10: (doc) => {
+    const primitives = new Set(
+      array(doc['characters'])
+        .map(object)
+        .filter((c) => primitiveShape(String(object(c['source'])['uri'])))
+        .map((c) => c['id']),
+    )
+    return {
+      ...doc,
+      clips: array(doc['clips']).map((raw) => {
+        const clip = object(raw)
+        const layers = clip['layers'] === undefined ? [] : array(clip['layers']).map(object)
+        if (!layers.length && !primitives.has(clip['characterId'])) return clip
+        const tracks = array(clip['tracks'])
+        if (!tracks.length && layers.length) return clip
+        let id = 'animation'
+        while (layers.some((layer) => layer['id'] === id)) id += '-1'
+        return {
+          ...clip,
+          tracks: [],
+          layers: [...layers, { id, name: 'Animation', muted: false, tracks }],
+        }
+      }),
+    }
+  },
   // Version 10 keeps existing tracks as the editable top layer.
   9: (doc) => doc,
   // Version 9 adds FK controls to limbs. Refit each rig from its own picks.

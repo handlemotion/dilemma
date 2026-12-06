@@ -1,6 +1,6 @@
 import { Popover } from '@base-ui/react/popover'
 import { Slider } from '@base-ui/react/slider'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo } from 'react'
 import type { MenuAction } from '../../electron/ipc.ts'
 import { keySelection, resetSelection, resetTarget } from '../animation.ts'
 import { useEditorState } from '../editor.ts'
@@ -72,14 +72,14 @@ function TweenTool() {
     // The ui fields are listed so the target follows them; tweenTarget reads them from the store.
     [state, busy, mode, curveTarget, curveSelection, range, row, layer, animatedOnly],
   )
-  const [open, setOpen] = useState(false)
-  const [percent, setPercent] = useState(50)
+  const { open, percent } = useUi((s) => s.tween)
+  const setTween = useUi((s) => s.setTween)
   const shown = open && !!target
   const frame = target?.frame
   const startBias = target?.bias
   // Each frame opens at the in-between it already holds, or halfway.
   useEffect(() => {
-    if (shown) setPercent(Math.round((startBias ?? 0.5) * 100))
+    if (shown) setTween({ percent: Math.round((startBias ?? 0.5) * 100) })
   }, [shown, frame])
 
   const where =
@@ -94,7 +94,7 @@ function TweenTool() {
       open={shown}
       onOpenChange={(next) => {
         if (!next) endTween()
-        setOpen(next)
+        setTween({ open: next })
       }}
     >
       <ToolTip
@@ -143,7 +143,7 @@ function TweenTool() {
                   step={1}
                   largeStep={25}
                   onValueChange={(value) => {
-                    setPercent(value)
+                    setTween({ percent: value })
                     previewTween(value / 100)
                   }}
                   onValueCommitted={endTween}

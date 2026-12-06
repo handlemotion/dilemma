@@ -31,7 +31,7 @@ import {
   type CurveChannel,
 } from './components/curve-channels.ts'
 import { PROPERTY_LABELS, timelineRows, type TimelineRowId } from './components/timeline-tracks.ts'
-import { editor } from './editor.ts'
+import { editor, selectedSinceRow } from './editor.ts'
 import { editingLayer, useUi } from './ui-store.ts'
 
 type UiState = ReturnType<typeof useUi.getState>
@@ -108,8 +108,16 @@ export function tweenTarget(
       for (const id of ids) {
         const row = rows.find((entry) => entry.id === id)
         if (!row || row.contacts) continue
-        // A row picked before another joint was selected in the viewport no longer leads.
-        if (!marquee && row.joint !== null && !row.layer && !selected.includes(row.joint)) continue
+        // A row stops leading once the viewport or outliner selects some other joint. Picking a
+        // key on another joint's row leaves the selection alone, so that row still leads.
+        if (
+          !marquee &&
+          row.joint !== null &&
+          !row.layer &&
+          !selected.includes(row.joint) &&
+          selectedSinceRow(selection)
+        )
+          continue
         if (row.control) controls.push(row.control)
         else channels.push(...rowChannels(row, rows, clip, layerId))
       }
@@ -214,8 +222,22 @@ export function tweenCommand(target: TweenTarget, bias: number): Command {
   return commands.length === 1 ? commands[0]! : groupCommands(label, commands)
 }
 
-/** A slider drag in flight: its target, and the history step its last preview made. */
-let session: { target: TweenTarget; step: number } | null = null
+type StagedEdit = UiState['unkeyedTransforms'][number]
+
+/** Whether the tween keys the channel a staged pose edit is on, which makes the edit moot. */
+function tweens(target: TweenTarget, { joint, key }: StagedEdit): boolean {
+  if (joint.characterId !== target.character.id) return false
+  if (key.channel === 'control') return target.controls.includes(key.control)
+  return target.channels.some(
+    (channel) => channel.joint === joint.joint && channel.property === key.channel,
+  )
+}
+
+/**
+ * A slider drag in flight: its target, the history step its last preview made, and the staged
+ * pose edits on other channels, which each preview puts back after rewriting the clip.
+ */
+let session: { target: TweenTarget; step: number; staged: readonly StagedEdit[] } | null = null
 
 /**
  * Tween the target to `bias`. Calls during one drag replace each other, so the drag lands as
@@ -230,12 +252,14 @@ export function previewTween(bias: number): boolean {
     history.current === session.step &&
     playhead.clipId === session.target.clip.id &&
     playhead.frame === session.target.frame
+  const staged = live ? session!.staged : ui.unkeyedTransforms
   if (live) editor.undo()
   const target = live ? session!.target : tweenTarget()
   if (!target || activeClip()?.id !== target.clip.id) {
     session = null
     return false
   }
+  const kept = staged.filter((edit) => !tweens(target, edit))
   ui.setPlaying(false)
   try {
     editor.run(tweenCommand(target, bias))
@@ -244,7 +268,9 @@ export function previewTween(bias: number): boolean {
     ui.setError(error instanceof Error ? error.message : String(error))
     return false
   }
-  session = { target, step: editor.getState().history.current }
+  // Writing the clip drops the object's staged edits: keep the ones the tween did not key.
+  if (kept.length) useUi.getState().setUnkeyedTransforms(kept)
+  session = { target, step: editor.getState().history.current, staged }
   return true
 }
 

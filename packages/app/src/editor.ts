@@ -70,6 +70,17 @@ editor.subscribe((state) => {
   previous = state
 })
 
+/** The joint selection as it stood when the active timeline row was picked. */
+let rowSelection = editor.getState().selection
+useUi.subscribe((ui, prev) => {
+  if (ui.activeTimelineRow !== prev.activeTimelineRow) rowSelection = editor.getState().selection
+})
+
+/** Whether the joint selection changed after the active timeline row was picked. */
+export function selectedSinceRow(selection = editor.getState().selection): boolean {
+  return selection !== rowSelection
+}
+
 /** Finish undoing a manual pose on this frame before stepping through document edits. */
 export function stepEditHistory(direction: 'undo' | 'redo'): boolean {
   const ui = useUi.getState()

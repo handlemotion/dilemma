@@ -6,6 +6,7 @@ import {
   setTransformKeys,
   type Character,
 } from '@dilemma/core'
+import type { TransformPreview } from '@dilemma/view'
 import { afterEach, expect, it } from 'vitest'
 import { activeClip, selectJoints } from './animation.ts'
 import { editor } from './editor.ts'
@@ -110,6 +111,26 @@ it('tweens only the property picked in the timeline', () => {
   endTween()
   selectJoints([{ characterId: 'rig', joint: 1 }])
   expect(tweenTarget()).toMatchObject({ source: 'selection', name: 'Arm position' })
+})
+
+it("follows a key picked on another joint's row, which leaves the selection alone", () => {
+  keyed()
+  selectJoints([{ characterId: 'rig', joint: 1 }])
+  const rowId = `axis:${JSON.stringify(['L', 0, 'translations', 0])}` as const
+  useUi.getState().setActiveTimelineRow({ clipId: 'c', rowId })
+  expect(tweenTarget()).toMatchObject({ source: 'timeline', name: 'Root position X' })
+})
+
+it('keeps staged edits on channels the tween does not key', () => {
+  keyed()
+  const arm = { characterId: 'rig', joint: 1 }
+  selectJoints([arm])
+  const scale: TransformPreview = { joint: arm, key: { channel: 'scales', value: [2, 2, 2] } }
+  const move: TransformPreview = { joint: arm, key: { channel: 'translations', value: [9, 9, 9] } }
+  useUi.getState().setUnkeyedTransforms([scale, move])
+  previewTween(0.25)
+  previewTween(0.5)
+  expect(useUi.getState().unkeyedTransforms).toEqual([scale])
 })
 
 it('needs a key on both sides of the playhead', () => {

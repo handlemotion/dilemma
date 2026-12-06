@@ -278,8 +278,8 @@ it('resets a hips rotation made with E, and labels the step', async () => {
   edit.finish(true)
   const hips = () => activeClip()?.tracks.find((track) => track.joint === 0)?.rotations?.values
   expect(hips()?.[1]).toBeCloseTo(Math.SQRT1_2)
-  expect(resetTarget(editor.getState())?.rotation).toBe(true)
-  resetSelection('rotation')
+  expect(resetTarget(editor.getState())).toBeDefined()
+  resetSelection()
   expect(hips()).toEqual([0, 0, 0, 1])
   expect(editor.getState().history.steps.at(-1)).toBe('Reset hips at frame 0')
   editor.load(emptyDocument())

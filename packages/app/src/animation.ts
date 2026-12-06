@@ -355,8 +355,6 @@ function sameChannel(a: PoseKey, b: PoseKey): boolean {
   )
 }
 
-export type ResetKind = 'position' | 'rotation' | 'all'
-
 export function resetTarget(state: EditorState) {
   const { doc, selection, playhead } = state
   const clip = doc.clips.find(({ id }) => id === playhead.clipId)
@@ -369,39 +367,22 @@ export function resetTarget(state: EditorState) {
     selection.joints.length === 1
       ? selectedControl(character.skeleton, character.rig, lead)
       : undefined
-  if (!lead.control || !control) {
-    return { lead, character, control: undefined, position: true, rotation: true }
-  }
+  if (!lead.control || !control) return { lead, character, control: undefined }
   if (
     isEffector(control) &&
     clip?.characterId === character.id &&
     effectorHeld(clip, control, playhead.frame)
   )
     return undefined
-  const kind = controlKind(control)
-  // Hands, feet and the hips also turn on their own rotation track (E in the viewport).
-  const rotation = kind !== 'bend' || bakesToFk(clip, control)
-  return {
-    lead,
-    character,
-    control,
-    position: kind !== 'rotation' && kind !== 'fk',
-    rotation,
-  }
+  return { lead, character, control }
 }
 
-export function resetSelection(kind: ResetKind): void {
+/** Keys every channel of the selection back to the rig's rest pose. */
+export function resetSelection(): void {
   const state = editor.getState()
   const ui = useUi.getState()
   const target = resetTarget(state)
-  if (
-    !target ||
-    ui.rigSetup ||
-    ui.transformDraft ||
-    (kind === 'position' && !target.position) ||
-    (kind === 'rotation' && !target.rotation)
-  )
-    return
+  if (!target || ui.rigSetup || ui.transformDraft) return
 
   const { lead, character, control } = target
   const frame = keyFrame()
@@ -439,11 +420,10 @@ export function resetSelection(kind: ResetKind): void {
       value = [positions[offset]!, positions[offset + 1]!, positions[offset + 2]!]
     }
     // A rotation control keys its rotation; the others key their position here
-    // and their own rotation track below.
-    const keysControl = type === 'rotation' ? kind !== 'position' : kind !== 'rotation'
-    const controlKeys: ControlKey[] = keysControl ? [{ channel: 'control', control, value }] : []
+    // and, for hands, feet and the hips, their own rotation track below.
+    const controlKeys: ControlKey[] = [{ channel: 'control', control, value }]
     const keys: JointKey[] =
-      (type === 'translation' || type === 'target') && kind !== 'position'
+      type === 'translation' || type === 'target'
         ? [{ joint: lead.joint, key: { channel: 'rotations', value: rest.rotation } }]
         : []
     ui.setPlaying(false)
@@ -464,10 +444,11 @@ export function resetSelection(kind: ResetKind): void {
   const keys: JointKey[] = []
   for (const joint of joints) {
     const { translation, rotation, scale } = character.skeleton.joints[joint]!.rest
-    if (kind !== 'rotation')
-      keys.push({ joint, key: { channel: 'translations', value: translation } })
-    if (kind !== 'position') keys.push({ joint, key: { channel: 'rotations', value: rotation } })
-    if (kind === 'all') keys.push({ joint, key: { channel: 'scales', value: scale } })
+    keys.push(
+      { joint, key: { channel: 'translations', value: translation } },
+      { joint, key: { channel: 'rotations', value: rotation } },
+      { joint, key: { channel: 'scales', value: scale } },
+    )
   }
   ui.setPlaying(false)
   if (ui.autoKey) runKey(character.id, frame, keys, [], label)

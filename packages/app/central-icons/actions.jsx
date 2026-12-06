@@ -3,7 +3,6 @@ import { Icon3dSphere } from '@central-icons-react/round-outlined-radius-3-strok
 import { IconAddKeyframe } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconAddKeyframe'
 import { IconAnimatePath } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconAnimatePath'
 import { IconArrowOutOfBox } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconArrowOutOfBox'
-import { IconArrowRotateCounterClockwise } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconArrowRotateCounterClockwise'
 import { IconArrowRotateClockwise } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconArrowRotateClockwise'
 import { IconArrowShareLeft } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconArrowShareLeft'
 import { IconArrowShareRight } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconArrowShareRight'
@@ -13,10 +12,10 @@ import { IconBezierRemove } from '@central-icons-react/round-outlined-radius-3-s
 import { IconBranch } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconBranch'
 import { IconClapboard } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconClapboard'
 import { IconClipboard } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconClipboard'
+import { IconEraser } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconEraser'
 import { IconExpand } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconExpand'
 import { IconFootsteps } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconFootsteps'
 import { IconGlobe } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconGlobe'
-import { IconHistory } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconHistory'
 import { IconKeyframe } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconKeyframe'
 import { IconPin } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconPin'
 import { IconRecKeyframe2 } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconRecKeyframe2'
@@ -24,7 +23,6 @@ import { IconRemoveKeyframe } from '@central-icons-react/round-outlined-radius-3
 import { IconExpand45 } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconExpand45'
 import { IconSplit } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconSplit'
 import { IconSquareBehindSquare2 } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconSquareBehindSquare2'
-import { IconTarget } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconTarget'
 import { IconUserAddRight } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconUserAddRight'
 
 const glyphs = {
@@ -44,9 +42,7 @@ const glyphs = {
   setKey: IconAddKeyframe,
   deleteKey: IconRemoveKeyframe,
   fitCurves: IconExpand,
-  resetPosition: IconTarget,
-  resetRotation: IconArrowRotateCounterClockwise,
-  resetSelected: IconHistory,
+  resetTransforms: IconEraser,
   mirrorPose: IconSplit,
   copyPose: IconSquareBehindSquare2,
   pastePose: IconClipboard,

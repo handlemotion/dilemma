@@ -1,4 +1,4 @@
-import { Editor, type EditorState } from '@dilemma/core'
+import { setSceneWorkArea, Editor, sceneClip, type EditorState } from '@dilemma/core'
 import { useSyncExternalStore } from 'react'
 import { useUi } from './ui-store.ts'
 
@@ -29,7 +29,6 @@ editor.subscribe((state) => {
   }
   if (state.doc.sceneTiming !== previous.doc.sceneTiming) {
     const { start, end } = state.doc.sceneTiming
-    ui.setPreviewFrame(Math.min(end, Math.max(start, ui.previewFrame)))
     const range = ui.timelineRange
     if (
       range?.clipId === null &&
@@ -38,11 +37,19 @@ editor.subscribe((state) => {
       ui.setTimelineRange(null)
     }
   }
-  if (
-    ui.unkeyedTransforms.length &&
-    (state.doc !== previous.doc || state.playhead !== previous.playhead)
-  ) {
-    ui.setUnkeyedTransforms([])
+  if (ui.unkeyedTransforms.length) {
+    if (state.playhead.frame !== previous.playhead.frame) ui.setUnkeyedTransforms([])
+    else if (state.doc !== previous.doc || state.playhead.clipId !== previous.playhead.clipId) {
+      const remaining = ui.unkeyedTransforms.filter(({ joint }) => {
+        const id = joint.characterId
+        return (
+          state.doc.characters.find((c) => c.id === id) ===
+            previous.doc.characters.find((c) => c.id === id) &&
+          sceneClip(state, id) === sceneClip(previous, id)
+        )
+      })
+      if (remaining.length !== ui.unkeyedTransforms.length) ui.setUnkeyedTransforms(remaining)
+    }
   }
   previous = state
 })
@@ -55,4 +62,12 @@ export function useEditorState<T>(select?: (state: EditorState) => T): T | Edito
     () => editor.getState(),
   )
   return select ? select(state) : state
+}
+
+export function commitWorkArea(area: EditorState['doc']['workArea'] | null) {
+  const saved = editor.getState().doc.workArea
+  const ui = useUi.getState()
+  ui.setWorkArea(null)
+  if (saved?.start !== area?.start || saved?.end !== area?.end)
+    editor.run(setSceneWorkArea(area ?? undefined))
 }

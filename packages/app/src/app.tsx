@@ -1,4 +1,3 @@
-import { primitiveShape } from '@dilemma/core'
 import { debugLog } from './debug-log.ts'
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import type { MenuAction } from '../electron/ipc.ts'
@@ -21,13 +20,9 @@ import { StatusBar } from './components/status-bar.tsx'
 import { Timeline } from './components/timeline.tsx'
 import { transformTools } from './components/transform-tools.tsx'
 import {
-  DEFAULT_CURVE_TIMELINE_HEIGHT,
+  DEFAULT_TIMELINE_HEIGHT,
   MIN_KEY_TIMELINE_HEIGHT,
-  TIMELINE_HEADER_HEIGHT,
-  MIN_CURVE_TIMELINE_HEIGHT,
-  TRACK_HEIGHT,
   keyframeInDirection,
-  timelineHeight,
 } from './components/timeline-tracks.ts'
 import { activeViewport, ViewportPanel } from './components/viewport-panel.tsx'
 import { ViewportActions } from './components/viewport-tools.tsx'
@@ -41,7 +36,7 @@ import {
   panelTitles,
   type DockSide,
 } from './dock-layout.ts'
-import { editor, useEditorState } from './editor.ts'
+import { commitWorkArea, editor } from './editor.ts'
 import { usePlayback } from './playback.ts'
 import { updateRigSetup } from './rig-setup.ts'
 import { resolveWorkArea, useUi } from './ui-store.ts'
@@ -93,33 +88,7 @@ export function App() {
     center: `${leftColumn} ${viewportColumn} ${rightColumn}`,
     right: `${leftColumn} ${rightColumn} ${viewportColumn}`,
   }
-  const timelineCharacter = useEditorState(({ doc, playhead }) => {
-    const clip = doc.clips.find((item) => item.id === playhead.clipId)
-    return doc.characters.find((character) => character.id === clip?.characterId)
-  })
-  const timelineExpanded = useUi((s) => s.expandedTimelineCharacterId === timelineCharacter?.id)
-  const timelineMode = useUi((s) => s.timelineMode)
-  const timelineClipLayers = useEditorState(
-    ({ doc, playhead }) => doc.clips.find((c) => c.id === playhead.clipId)?.layers?.length,
-  )
-  const jointCount = timelineCharacter?.skeleton.joints.length ?? 0
-  const showCurves = timelineMode === 'curves' && jointCount > 0
-  const keyTimelineMin = timelineCharacter
-    ? MIN_KEY_TIMELINE_HEIGHT + (timelineExpanded && jointCount ? TRACK_HEIGHT : 0)
-    : TIMELINE_HEADER_HEIGHT + 1
-  const timelineMin = showCurves ? MIN_CURVE_TIMELINE_HEIGHT : keyTimelineMin
-  const timelineSize = showCurves
-    ? Math.max(timelineMin, sizes.curves ?? DEFAULT_CURVE_TIMELINE_HEIGHT)
-    : Math.max(
-        timelineMin,
-        timelineHeight(
-          (timelineCharacter && primitiveShape(timelineCharacter.source.uri) ? 3 : jointCount) +
-            (timelineClipLayers ?? 0),
-          timelineExpanded,
-          sizes.timeline,
-        ),
-      )
-  const timelinePanel = showCurves ? 'curves' : 'timeline'
+  const timelineSize = sizes.timeline ?? DEFAULT_TIMELINE_HEIGHT
   const loading = useUi((s) => s.loading)
   const [dragging, setDragging] = useState(false)
 
@@ -128,7 +97,7 @@ export function App() {
       className="relative grid h-full"
       style={{
         gridTemplateColumns: workspaceColumns[viewportPosition],
-        gridTemplateRows: `32px 40px minmax(0, 1fr) min(${timelineSize}px, max(${timelineMin}px, 55vh)) minmax(22px, auto)`,
+        gridTemplateRows: `32px 40px minmax(0, 1fr) min(${timelineSize}px, max(${MIN_KEY_TIMELINE_HEIGHT}px, 55vh)) minmax(22px, auto)`,
       }}
       onClick={(event) => {
         if (event.detail === 0 || !(event.target instanceof Element)) return
@@ -224,7 +193,7 @@ export function App() {
       {draggedPanel === 'viewport' && <ViewportDropTargets />}
 
       <section aria-label="Timeline" className="relative col-span-full row-start-4 min-h-0 min-w-0">
-        <PanelDivider panel={timelinePanel} label="Resize timeline" min={timelineMin} />
+        <PanelDivider panel="timeline" label="Resize timeline" min={MIN_KEY_TIMELINE_HEIGHT} />
         <Timeline />
       </section>
       <StatusBar />
@@ -294,7 +263,7 @@ function PanelDivider({
   min,
   growsRight = false,
 }: {
-  panel: DockSide | 'timeline' | 'curves'
+  panel: DockSide | 'timeline'
   label: string
   min: number
   growsRight?: boolean
@@ -410,16 +379,12 @@ function useShortcuts(run: (action: MenuAction) => void): void {
   useEffect(() => {
     const step = (delta: number) => {
       const { playhead, doc } = editor.getState()
-      const clip = doc.clips.find((c) => c.id === playhead.clipId)
-      const ui = useUi.getState()
-      ui.setPlaying(false)
-      if (!clip) {
-        const { start, end } = doc.sceneTiming
-        ui.setPreviewFrame(Math.min(end, Math.max(start, ui.previewFrame + delta)))
-        return
-      }
+      useUi.getState().setPlaying(false)
       editor.setPlayhead({
-        frame: Math.min(clip.end, Math.max(clip.start, playhead.frame + delta)),
+        frame: Math.min(
+          doc.sceneTiming.end,
+          Math.max(doc.sceneTiming.start, playhead.frame + delta),
+        ),
       })
     }
     const seekKeyframe = (direction: -1 | 1) => {
@@ -478,16 +443,11 @@ function useShortcuts(run: (action: MenuAction) => void): void {
         e.preventDefault()
         if (e.repeat) return
         const { doc, playhead } = editor.getState()
-        const clip = doc.clips.find((item) => item.id === playhead.clipId)
         const ui = useUi.getState()
-        const area = resolveWorkArea(clip, doc.sceneTiming, ui.workArea)
-        const timing = clip ?? doc.sceneTiming
-        const frame = Math.max(
-          timing.start,
-          Math.min(timing.end, clip ? playhead.frame : ui.previewFrame),
-        )
-        ui.setWorkArea({
-          clipId: area.clipId,
+        const area = resolveWorkArea(doc.sceneTiming, ui.workArea ?? doc.workArea)
+        const timing = doc.sceneTiming
+        const frame = Math.max(timing.start, Math.min(timing.end, playhead.frame))
+        commitWorkArea({
           start: key === 'b' ? frame : Math.min(frame, area.start),
           end: key === 'n' ? frame : Math.max(frame, area.end),
         })

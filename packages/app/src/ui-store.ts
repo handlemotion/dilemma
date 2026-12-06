@@ -1,5 +1,4 @@
 import {
-  DEFAULT_SCENE_TIMING,
   CURVE_AXES,
   type AxisCurves,
   type Clip,
@@ -38,22 +37,18 @@ export const PLAYBACK_SPEEDS = [0.25, 0.5, 1, 1.5, 2] as const
 type PlaybackSpeed = (typeof PLAYBACK_SPEEDS)[number]
 
 interface WorkArea {
-  clipId: string | null
   start: number
   end: number
 }
 
 export function resolveWorkArea(
-  clip: Clip | null | undefined,
   sceneTiming: SceneTiming,
-  workArea: WorkArea | null,
+  area: WorkArea | null | undefined,
 ): WorkArea {
-  const clipId = clip?.id ?? null
-  const { start: first, end: last } = clip ?? sceneTiming
-  const area = workArea?.clipId === clipId ? workArea : null
+  const { start: first, end: last } = sceneTiming
   const start = Math.max(first, Math.min(last, area?.start ?? first))
   const end = Math.max(start, Math.min(last, area?.end ?? last))
-  return { clipId, start, end }
+  return { start, end }
 }
 
 export interface TimelineRowRef {
@@ -131,12 +126,11 @@ interface UiState {
   moveDockPanel(panel: DockPanel, side: DockSide, drop: DockDrop): void
   inspectorExpansion: Partial<Record<string, boolean>>
   setInspectorExpanded(joint: string, expanded: boolean): void
-  panelSizes: Partial<Record<DockSide | 'timeline' | 'curves', number>>
+  panelSizes: Partial<Record<DockSide | 'timeline', number>>
   setPanelSize(panel: keyof UiState['panelSizes'], size: number | undefined): void
   workArea: WorkArea | null
   setWorkArea(workArea: UiState['workArea']): void
   historyPreview: number | null
-  previewFrame: number
   timelineMode: 'keys' | 'curves'
   setTimelineMode(mode: UiState['timelineMode']): void
   curveProperty: KeyProperty | null
@@ -156,7 +150,6 @@ interface UiState {
   expandedTimelineCharacterId: string | null
   setActiveTimelineRow(row: TimelineRowRef | null): void
   setExpandedTimelineCharacter(id: string | null): void
-  setPreviewFrame(frame: number): void
   setTimelineRange(range: TimelineRange | null): void
   playing: boolean
   loopPlayback: boolean
@@ -235,7 +228,6 @@ export const useUi = create<UiState>((set) => ({
   workArea: null,
   setWorkArea: (workArea) => set({ workArea, playing: false }),
   historyPreview: null,
-  previewFrame: DEFAULT_SCENE_TIMING.start,
   timelineMode: 'keys',
   setTimelineMode: (timelineMode) =>
     set({ timelineMode, timelineRange: null, selectedContact: null, curveSelection: [] }),
@@ -261,10 +253,6 @@ export const useUi = create<UiState>((set) => ({
   setActiveTimelineRow: (activeTimelineRow) => set({ activeTimelineRow }),
   setExpandedTimelineCharacter: (expandedTimelineCharacterId) =>
     set({ expandedTimelineCharacterId }),
-  setPreviewFrame: (previewFrame) =>
-    set((state) =>
-      state.previewFrame === previewFrame ? state : { previewFrame, unkeyedTransforms: [] },
-    ),
   setTimelineRange: (timelineRange) => set({ timelineRange }),
   playing: false,
   loopPlayback: true,

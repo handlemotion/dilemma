@@ -1,6 +1,6 @@
 import { controlJoint, type ControlId } from './rig.ts'
 import type { Command } from './commands.ts'
-import { emptyDocument, type DilemmaDocument } from './document.ts'
+import { emptyDocument, type Clip, type DilemmaDocument } from './document.ts'
 
 /** A joint on a character. Selection points at document data, it is not part of it. */
 export interface JointRef {
@@ -23,6 +23,8 @@ export interface EditorState {
   doc: DilemmaDocument
   selection: Selection
   playhead: Playhead
+  /** Last chosen take for each object in the scene. */
+  sceneClips: ReadonlyMap<string, string>
   canUndo: boolean
   canRedo: boolean
   /** Every step in the command log, oldest first. Steps from `current` on are undone. */
@@ -50,6 +52,7 @@ export class Editor {
       doc,
       selection: { joints: [] },
       playhead: { clipId: null, frame: doc.sceneTiming.start },
+      sceneClips: new Map(),
       canUndo: false,
       canRedo: false,
       history: { steps: [], current: 0 },
@@ -109,6 +112,7 @@ export class Editor {
         doc,
         selection: { joints: [] },
         playhead: firstPlayhead(doc),
+        sceneClips: new Map(),
         history: { steps: [], current: 0 },
       },
       true,
@@ -139,12 +143,17 @@ export class Editor {
     if (patch.doc) {
       next.selection = pruneSelection(next.selection, next.doc)
       const clip = next.doc.clips.find(({ id }) => id === next.playhead.clipId)
-      if (!clip) {
-        next.playhead = firstPlayhead(next.doc)
-      } else {
-        const frame = Math.min(clip.end, Math.max(clip.start, Math.round(next.playhead.frame)))
-        if (frame !== next.playhead.frame) next.playhead = { clipId: clip.id, frame }
-      }
+      const needsFallback = next.playhead.clipId !== null || !this.state.doc.clips.length
+      const clipId = clip?.id ?? (needsFallback ? (next.doc.clips[0]?.id ?? null) : null)
+      const { start, end } = next.doc.sceneTiming
+      const frame = Math.min(end, Math.max(start, Math.round(next.playhead.frame)))
+      if (clipId !== next.playhead.clipId || frame !== next.playhead.frame)
+        next.playhead = { clipId, frame }
+    }
+    if (patch.doc || next.playhead.clipId !== this.state.playhead.clipId) {
+      const active = next.doc.clips.find((clip) => clip.id === next.playhead.clipId)
+      if (active && next.sceneClips.get(active.characterId) !== active.id)
+        next.sceneClips = new Map(next.sceneClips).set(active.characterId, active.id)
     }
     if (record)
       this.revisions.push({ doc: next.doc, playhead: next.playhead, selection: next.selection })
@@ -155,9 +164,7 @@ export class Editor {
 
 function firstPlayhead(doc: DilemmaDocument): Playhead {
   const clip = doc.clips[0]
-  return clip
-    ? { clipId: clip.id, frame: clip.start }
-    : { clipId: null, frame: doc.sceneTiming.start }
+  return { clipId: clip?.id ?? null, frame: doc.sceneTiming.start }
 }
 
 function pruneSelection(selection: Selection, doc: DilemmaDocument): Selection {
@@ -175,4 +182,13 @@ function pruneSelection(selection: Selection, doc: DilemmaDocument): Selection {
     return [ref]
   })
   return changed ? { joints } : selection
+}
+
+/** Resolve an object's take even while another object is being edited. */
+export function sceneClip(state: EditorState, characterId: string): Clip | undefined {
+  const id = state.sceneClips.get(characterId)
+  return (
+    state.doc.clips.find((clip) => clip.characterId === characterId && clip.id === id) ??
+    state.doc.clips.find((clip) => clip.characterId === characterId)
+  )
 }

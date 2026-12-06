@@ -19,7 +19,7 @@ import {
   type ReactNode,
 } from 'react'
 import { selectLayer, editEffectorContact, selectJoints, selectedContact } from '../animation.ts'
-import { editor, useEditorState } from '../editor.ts'
+import { commitWorkArea, editor, useEditorState } from '../editor.ts'
 import { Icon } from '../icons/central.tsx'
 import { editingLayer, resolveWorkArea, useUi, type TimelineRange } from '../ui-store.ts'
 import { CurveTimeline } from './curve-timeline.tsx'
@@ -89,12 +89,12 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
   const trackList = useRef<HTMLDivElement>(null)
   const paint = useRef<(() => void) | null>(null)
   const gesture = useRef<Drag | null>(null)
-  const previewFrame = useUi((s) => s.previewFrame)
   const timelineRange = useUi((s) => s.timelineRange)
   const clipId = clip?.id ?? null
-  const { start, end, fps } = clip ?? doc.sceneTiming
+  const { start, end, fps } = doc.sceneTiming
+  const takes = doc.clips.filter((take) => take.characterId === character?.id)
   const workArea = useUi((s) => s.workArea)
-  const frame = clip ? playheadFrame : previewFrame
+  const frame = playheadFrame
   const allRows = useMemo(
     () => (character && clip ? timelineRows(character, clip) : [PREVIEW_ROW]),
     [character, clip],
@@ -169,7 +169,10 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
     summary
   const clamp = (value: number) => Math.min(end, Math.max(start, value))
 
-  const { start: workStart, end: workEnd } = resolveWorkArea(clip, doc.sceneTiming, workArea)
+  const { start: workStart, end: workEnd } = resolveWorkArea(
+    doc.sceneTiming,
+    workArea ?? doc.workArea,
+  )
   const timecode = formatTimelineTime(frame, fps)
 
   useLayoutEffect(() => {
@@ -278,8 +281,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
 
   function seek(value: number) {
     setPlaying(false)
-    if (clip) editor.setPlayhead({ frame: clamp(value) })
-    else useUi.getState().setPreviewFrame(clamp(value))
+    editor.setPlayhead({ frame: clamp(value) })
   }
 
   function frameAt(clientX: number, rect: DOMRect) {
@@ -396,8 +398,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
   function handleTimelineKey(event: ReactKeyEvent, rowId: TimelineRowId) {
     if (event.key === '[' || event.key === ']') {
       event.preventDefault()
-      useUi.getState().setWorkArea({
-        clipId,
+      commitWorkArea({
         start: event.key === '[' ? Math.min(frame, workEnd) : workStart,
         end: event.key === ']' ? Math.max(frame, workStart) : workEnd,
       })
@@ -605,7 +606,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
           workEnd={workEnd}
           seek={seek}
           controls={controls}
-          clipPicker={doc.clips.length > 1 && <ClipSelect clips={doc.clips} value={clipId} />}
+          clipPicker={takes.length > 1 && <ClipSelect clips={takes} value={clipId} />}
         />
       </div>
     )
@@ -650,7 +651,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                 {summary.name}
               </span>
             )}
-            {doc.clips.length > 1 && <ClipSelect clips={doc.clips} value={clipId} />}
+            {takes.length > 1 && <ClipSelect clips={takes} value={clipId} />}
           </div>
           <div id="timeline-joint-tracks" role="group" aria-label="Joint tracks" hidden={!expanded}>
             {expanded &&
@@ -921,17 +922,17 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
               seek(edge)
               break
             case 'start':
-              setWorkArea({ clipId, start: Math.min(edge, drag.workEnd), end: drag.workEnd })
+              setWorkArea({ start: Math.min(edge, drag.workEnd), end: drag.workEnd })
               break
             case 'end':
-              setWorkArea({ clipId, start: drag.workStart, end: Math.max(edge, drag.workStart) })
+              setWorkArea({ start: drag.workStart, end: Math.max(edge, drag.workStart) })
               break
             case 'move': {
               const delta = Math.max(
                 start - drag.workStart,
                 Math.min(end - drag.workEnd, edge - drag.anchor),
               )
-              setWorkArea({ clipId, start: drag.workStart + delta, end: drag.workEnd + delta })
+              setWorkArea({ start: drag.workStart + delta, end: drag.workEnd + delta })
               break
             }
           }
@@ -939,6 +940,11 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
         onPointerUp={(e) => {
           const drag = gesture.current
           if (!drag || drag.pointer !== e.pointerId) return
+          if (drag.mode === 'start' || drag.mode === 'end' || drag.mode === 'move') {
+            const area = useUi.getState().workArea
+            if (area) commitWorkArea(area)
+            return
+          }
           if (drag.mode === 'span') {
             gesture.current = null
             const to = spanFrame(drag, frameAt(e.clientX, e.currentTarget.getBoundingClientRect()))
@@ -993,6 +999,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
           }
         }}
         onPointerCancel={(e) => {
+          useUi.getState().setWorkArea(null)
           const drag = gesture.current
           if (drag?.mode === 'select' && drag.pointer === e.pointerId) {
             useUi.getState().setTimelineRange(null)
@@ -1000,7 +1007,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
         }}
         onDoubleClick={(e) => {
           const y = e.clientY - e.currentTarget.getBoundingClientRect().top
-          if (y >= RULER && y < HEADER) useUi.getState().setWorkArea(null)
+          if (y >= RULER && y < HEADER) commitWorkArea(null)
         }}
         title={`Work area ${workStart}–${workEnd}. Press B to set the start or N to set the end. Drag handles to trim or double-click to reset.`}
         onLostPointerCapture={(e) => {
@@ -1033,7 +1040,7 @@ function ClipSelect({ clips, value }: { clips: Clip[]; value: string | null }) {
         useUi.getState().setPlaying(false)
         useUi.getState().setTimelineRange(null)
         useUi.getState().setActiveTimelineRow(null)
-        editor.setPlayhead({ clipId: clip.id, frame: clip.start })
+        editor.setPlayhead({ clipId: clip.id })
       }}
       items={clips.map((c) => ({ value: c.id, label: c.name }))}
     >

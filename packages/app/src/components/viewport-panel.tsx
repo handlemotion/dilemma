@@ -211,9 +211,8 @@ export function ViewportPanel() {
             Boolean(ui.rigSetup) !== Boolean(prev.rigSetup)))
       )
         updateMotionTrail()
-      if ((ui.playing && !prev.playing) || ui.previewFrame !== prev.previewFrame) {
-        if (ui.transformDraft)
-          debugLog('transform cancelled', { playing: ui.playing, previewFrame: ui.previewFrame })
+      if (ui.playing && !prev.playing) {
+        if (ui.transformDraft) debugLog('transform cancelled', { playing: ui.playing })
         viewport.cancelTransform()
         if (ui.transformDraft) ui.setTransformDraft(null)
       }

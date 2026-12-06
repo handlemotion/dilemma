@@ -1,3 +1,4 @@
+import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 
 /** Bundles the main and preload processes. Electron is provided at runtime. */
@@ -22,4 +23,5 @@ export async function buildElectron({ dev = false } = {}) {
   ])
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) await buildElectron()
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
+  await buildElectron()

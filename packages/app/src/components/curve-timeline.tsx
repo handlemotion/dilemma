@@ -26,7 +26,7 @@ import {
 } from '@dilemma/solve'
 import { useLayoutEffect, useMemo, useRef, type ReactNode } from 'react'
 import { deleteKeys, selectJoints } from '../animation.ts'
-import { editor } from '../editor.ts'
+import { commitWorkArea, editor, useEditorState } from '../editor.ts'
 import { ActionIcon } from '../icons/action.tsx'
 import { editingLayer, resolveWorkArea, useUi } from '../ui-store.ts'
 import { AXIS_COLORS, hasPoint, mapCurves, mountCurveGraph, tangentFor } from './curve-graph.ts'
@@ -209,6 +209,7 @@ function CurveWorkspace({
   const host = useRef<HTMLDivElement>(null)
   const graph = useRef<ReturnType<typeof mountCurveGraph> | null>(null)
   const current = useRef({ clip, curves, seek })
+  const timing = useEditorState((s) => s.doc.sceneTiming)
   const view = {
     curves,
     axes,
@@ -216,8 +217,8 @@ function CurveWorkspace({
     frame: playheadFrame,
     workStart,
     workEnd,
-    start: clip.start,
-    end: clip.end,
+    start: timing.start,
+    end: timing.end,
   }
   const initial = useRef(view)
 
@@ -238,7 +239,14 @@ function CurveWorkspace({
           const base = current.current
           const ui = useUi.getState()
           if (!next) ui.setCurveDraft(null)
-          else if (isCurrent() && validAxisCurves(next, base.clip.start, base.clip.end)) {
+          else if (
+            isCurrent() &&
+            validAxisCurves(
+              next,
+              Math.min(base.clip.start, editor.getState().doc.sceneTiming.start),
+              Math.max(base.clip.end, editor.getState().doc.sceneTiming.end),
+            )
+          ) {
             if (ui.playing) ui.setPlaying(false)
             ui.setCurveDraft({ layerId, clipId: clip.id, joint, property, curves: next })
           }
@@ -257,11 +265,9 @@ function CurveWorkspace({
           } else if (key === 'f') instance.fit(true)
           else if (key === '[' || key === ']') {
             const { doc, playhead } = editor.getState()
-            const active = current.current.clip
             const ui = useUi.getState()
-            const { start, end } = resolveWorkArea(active, doc.sceneTiming, ui.workArea)
-            ui.setWorkArea({
-              clipId: active.id,
+            const { start, end } = resolveWorkArea(doc.sceneTiming, ui.workArea ?? doc.workArea)
+            commitWorkArea({
               start: key === '[' ? Math.min(playhead.frame, end) : start,
               end: key === ']' ? Math.max(playhead.frame, start) : end,
             })
@@ -292,7 +298,14 @@ function CurveWorkspace({
     const base = current.current
     if (!isCurrent() || sameCurves(base.curves, next)) return false
     const ui = useUi.getState()
-    if (next.some((axis) => axis.length) && !validAxisCurves(next, base.clip.start, base.clip.end))
+    if (
+      next.some((axis) => axis.length) &&
+      !validAxisCurves(
+        next,
+        Math.min(base.clip.start, editor.getState().doc.sceneTiming.start),
+        Math.max(base.clip.end, editor.getState().doc.sceneTiming.end),
+      )
+    )
       return false
     ui.setPlaying(false)
     if (ui.curveProperty !== property) ui.setCurveProperty(property)

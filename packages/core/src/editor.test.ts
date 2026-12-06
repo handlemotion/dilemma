@@ -122,14 +122,14 @@ describe('Editor', () => {
     const revised = editor.getState().doc.clips[0]!
     expect(revised).toEqual({ ...before.clips[0], start: 2, end: 8, fps: 29.97 })
     expect(migrate(editor.getState().doc).clips[0]).toEqual(revised)
-    expect(editor.getState().playhead.frame).toBe(8)
+    expect(editor.getState().playhead.frame).toBe(10)
 
     editor.undo()
     expect(editor.getState().doc).toEqual(before)
     editor.setPlayhead({ frame: 0 })
     editor.redo()
     expect(editor.getState().doc.clips[0]).toEqual(revised)
-    expect(editor.getState().playhead.frame).toBe(2)
+    expect(editor.getState().playhead.frame).toBe(0)
   })
 
   it('undoes and redoes through the command log', () => {

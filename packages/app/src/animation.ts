@@ -14,6 +14,7 @@ import {
   type Effector,
   isEffector,
   selectedControl,
+  sceneClip,
   setControlKey,
   setEffectorPin,
   type ControlId,
@@ -65,8 +66,8 @@ export function selectJoints(joints: JointRef[]): void {
     const { doc, playhead } = editor.getState()
     const active = doc.clips.find((clip) => clip.id === playhead.clipId)
     if (active?.characterId !== first.characterId) {
-      const clip = doc.clips.find((entry) => entry.characterId === first.characterId)
-      editor.setPlayhead({ clipId: clip?.id ?? null, frame: clip?.start ?? doc.sceneTiming.start })
+      const clip = sceneClip(editor.getState(), first.characterId)
+      editor.setPlayhead({ clipId: clip?.id ?? null, frame: playhead.frame })
     }
   }
   editor.select(joints)
@@ -89,7 +90,9 @@ export function selectLayer(id: string): void {
     curveDraft: null,
     transformDraft: null,
     timelineRange: null,
-    unkeyedTransforms: [],
+    unkeyedTransforms: useUi
+      .getState()
+      .unkeyedTransforms.filter((edit) => edit.joint.characterId !== clip.characterId),
   })
 }
 export function newAnimationLayer(): void {
@@ -130,10 +133,7 @@ export function newClip(): void {
   editor.run(addClip(clip), { clipId: clip.id, frame: clip.start })
 }
 
-function keyFrame(joint: JointRef): number {
-  const clip = activeClip()
-  if (!clip) return useUi.getState().previewFrame
-  if (clip.characterId !== joint.characterId) return editor.getState().doc.sceneTiming.start
+function keyFrame(): number {
   return editor.getState().playhead.frame
 }
 
@@ -274,7 +274,7 @@ export function resetSelection(kind: ResetKind): void {
     return
 
   const { lead, character, control } = target
-  const frame = keyFrame(lead)
+  const frame = keyFrame()
   const name = control
     ? CONTROL_LABELS[control].toLowerCase()
     : state.selection.joints.length === 1
@@ -382,7 +382,7 @@ export function toggleEffectorPin(): void {
   const ui = useUi.getState()
   if (ui.transformDraft) return
   ui.setPlaying(false)
-  const frame = keyFrame(selected)
+  const frame = keyFrame()
   const target = clip?.id ?? blankClip(character.id)
   let pin: EffectorPin | undefined
   if (!pinned) {
@@ -410,7 +410,7 @@ function captureEffector(
   const skeleton = compileSkeleton(character.skeleton, character.rig)
   const pose = createPose(skeleton)
   const edits =
-    frame === keyFrame(selected)
+    frame === keyFrame()
       ? ui.unkeyedTransforms
           .filter(({ joint }) => joint.characterId === character.id)
           .map(({ joint, key }) => ({ joint: joint.joint, key }))
@@ -439,7 +439,7 @@ export function addEffectorContact(): void {
   if (!selection || ui.rigSetup || ui.transformDraft) return
   const { character, selected, control, clip } = selection
   const target = clip ?? blankClip(character.id)
-  const frame = keyFrame(selected)
+  const frame = keyFrame()
   const range = ui.timelineRange?.clipId === target.id ? ui.timelineRange : null
   const start = range ? Math.min(range.anchor, range.edge) : frame
   const end = range ? Math.max(range.anchor, range.edge) : Math.min(frame + 11, target.end)
@@ -496,7 +496,7 @@ export function keySelection(): void {
   const ui = useUi.getState()
   if (!lead || !character || ui.transformDraft) return
   ui.setPlaying(false)
-  const frame = keyFrame(lead)
+  const frame = keyFrame()
   const skeleton = compileSkeleton(character.skeleton, character.rig)
   const compiled = clip?.characterId === character.id ? compileClip(clip, skeleton.count) : null
   const unkeyed = ui.unkeyedTransforms
@@ -699,7 +699,7 @@ export function deleteKeys(): boolean {
 export function beginTransform(joint: JointRef) {
   const ui = useUi.getState()
   ui.setPlaying(false)
-  let draft: TransformDraft = { joint, frame: keyFrame(joint), key: null }
+  let draft: TransformDraft = { joint, frame: keyFrame(), key: null }
   ui.setTransformDraft(draft)
   debugLog('transform start', { joint: joint.joint, control: joint.control, frame: draft.frame })
   return {

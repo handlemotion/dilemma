@@ -1,4 +1,11 @@
-import { emptyDocument, setSceneTiming, type Character, type TransformKey } from '@dilemma/core'
+import {
+  migrate,
+  setSceneWorkArea,
+  emptyDocument,
+  setSceneTiming,
+  type Character,
+  type TransformKey,
+} from '@dilemma/core'
 import { afterEach, expect, it } from 'vitest'
 import { activeClip, beginTransform, keySelection, newClip, selectJoints } from './animation.ts'
 import { editor } from './editor.ts'
@@ -82,7 +89,7 @@ it('records the destination clip and frame for first-key and new-clip history st
   }
   editor.load({ ...emptyDocument(), characters: [character] })
   selectJoints([{ characterId: character.id, joint: 0 }])
-  useUi.getState().setPreviewFrame(13)
+  editor.setPlayhead({ frame: 13 })
   keySelection()
   const first = activeClip()!
   newClip()
@@ -92,4 +99,50 @@ it('records the destination clip and frame for first-key and new-clip history st
   expect(editor.getState().playhead).toEqual({ clipId: first.id, frame: 13 })
   editor.jump(2)
   expect(editor.getState().playhead).toEqual({ clipId: second.id, frame: second.start })
+})
+
+it('keeps each object’s take and its manual edits when selection changes', () => {
+  const cube: Character = {
+    id: 'cube',
+    name: 'Cube',
+    source: { uri: 'primitive:cube' },
+    skeleton: {
+      joints: [
+        {
+          id: 'root',
+          name: 'Object',
+          parent: -1,
+          rest: { translation: [0, 0.5, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+        },
+      ],
+    },
+  }
+  const sphere = { ...cube, id: 'sphere', name: 'Sphere', source: { uri: 'primitive:sphere' } }
+  const clips = [cube, cube, sphere].map((object, i) => ({
+    ...emptyDocument().sceneTiming,
+    characterId: object.id,
+    id: String(i),
+    name: 'Take ' + i,
+    tracks: [],
+  }))
+  editor.load({ ...emptyDocument(), characters: [cube, sphere], clips })
+  editor.setPlayhead({ clipId: '1', frame: 42 })
+  const joint = { characterId: cube.id, joint: 0 }
+  selectJoints([joint])
+  useUi.getState().setAutoKey(false)
+  const edit = beginTransform(joint)
+  edit.preview({ channel: 'scales', value: [2, 1, 1] })
+  edit.finish(true)
+  editor.run(setSceneWorkArea({ start: 1, end: 20 }))
+  selectJoints([{ characterId: sphere.id, joint: 0 }])
+  expect(editor.getState().playhead).toEqual({ clipId: '2', frame: 42 })
+  expect(migrate(JSON.parse(JSON.stringify(editor.getState().doc))).workArea).toEqual({
+    start: 1,
+    end: 20,
+  })
+  expect(useUi.getState().unkeyedTransforms).toHaveLength(1)
+  selectJoints([joint])
+  expect(editor.getState().playhead).toEqual({ clipId: '1', frame: 42 })
+  keySelection()
+  expect(activeClip()?.tracks[0]?.scales).toEqual({ frames: [42], values: [2, 1, 1] })
 })

@@ -6,3 +6,9 @@ allowBuilds:
   esbuild: true
 minimumReleaseAgeExclude:
   - vite@8.4.0
+overrides:
+  '@electron/asar@3': 4.3.4
+  # temp removes generated literal paths. The patch uses Node's built-in fs.rm.
+  'temp@0.9.4>rimraf': '-'
+patchedDependencies:
+  temp@0.9.4: patches/temp@0.9.4.patch

@@ -1,6 +1,6 @@
-import { setSceneTiming, setClipTiming, type Clip, type SceneTiming } from '@dilemma/core'
+import { setSceneTiming, type SceneTiming } from '@dilemma/core'
 import type { ReactNode } from 'react'
-import { editor } from '../editor.ts'
+import { commitWorkArea, editor, useEditorState } from '../editor.ts'
 import {
   COMPOSITION_GRIDS,
   SHADING_MODES,
@@ -17,55 +17,19 @@ function commitTiming(field: keyof SceneTiming, value: number) {
   const ui = useUi.getState()
   try {
     editor.run(setSceneTiming({ [field]: value }))
-    if (!editor.getState().playhead.clipId) ui.setPlaying(false)
+    ui.setPlaying(false)
   } catch (error) {
     ui.setError(error instanceof Error ? error.message : String(error))
   }
 }
 
-export function SceneInspector({ timing, clip }: { timing: SceneTiming; clip: Clip | undefined }) {
-  const { fps, start, end } = timing
+export function SceneInspector({ timing }: { timing: SceneTiming }) {
   const viewport = useUi((state) => state.viewportSettings)
   const setViewport = useUi((state) => state.setViewportSettings)
 
   return (
     <InspectorSection id="scene" title="Scene Settings" defaultExpanded>
-      <CompositionFields key={clip?.id ?? null} clip={clip} sceneTiming={timing} />
-      {clip && (
-        <SettingsGroup title="Animation Defaults">
-          <Setting label="Frame rate">
-            <NumberField
-              appearance="inspector"
-              label="Scene frame rate"
-              value={fps}
-              min={0}
-              step="any"
-              unit="fps"
-              onCommit={(value) => commitTiming('fps', value)}
-            />
-          </Setting>
-          <Setting label="Start frame">
-            <NumberField
-              appearance="inspector"
-              label="Scene start frame"
-              value={start}
-              min={-0x80000000}
-              max={end}
-              onCommit={(value) => commitTiming('start', value)}
-            />
-          </Setting>
-          <Setting label="End frame">
-            <NumberField
-              appearance="inspector"
-              label="Scene end frame"
-              value={end}
-              min={start}
-              max={0x7fffffff}
-              onCommit={(value) => commitTiming('end', value)}
-            />
-          </Setting>
-        </SettingsGroup>
-      )}
+      <CompositionFields timing={timing} />
       <SettingsGroup title="Viewport">
         <Setting label="Shading">
           <InspectorSelect
@@ -152,58 +116,43 @@ function SettingSwitch({
   )
 }
 
-function CompositionFields({
-  clip,
-  sceneTiming,
-}: {
-  clip: Clip | undefined
-  sceneTiming: SceneTiming
-}) {
-  const timing = clip ?? sceneTiming
+function CompositionFields({ timing }: { timing: SceneTiming }) {
+  const savedArea = useEditorState((s) => s.doc.workArea)
   const workArea = useUi((s) => s.workArea)
   const autoKey = useUi((s) => s.autoKey)
   const speed = useUi((s) => s.playbackSpeed)
   const ui = useUi.getState()
-  const { clipId, start, end } = resolveWorkArea(clip, sceneTiming, workArea)
-  function commit(field: 'fps' | 'start' | 'end', value: number) {
-    try {
-      const patch = { [field]: value }
-      editor.run(clip ? setClipTiming(clip.id, patch) : setSceneTiming(patch))
-      ui.setPlaying(false)
-    } catch (error) {
-      ui.setError(error instanceof Error ? error.message : String(error))
-    }
-  }
+  const { start, end } = resolveWorkArea(timing, workArea ?? savedArea)
   return (
     <>
-      <SettingsGroup title={clip ? `Clip · ${clip.name}` : 'Animation Defaults'}>
+      <SettingsGroup title="Scene timeline">
         <Setting label="Frame rate">
           <NumberField
             appearance="inspector"
-            label={clip ? 'Clip frame rate' : 'Scene frame rate'}
+            label="Scene frame rate"
             value={timing.fps}
             step="any"
             min={0}
             unit="fps"
-            onCommit={(value) => commit('fps', value)}
+            onCommit={(value) => commitTiming('fps', value)}
           />
         </Setting>
         <Setting label="Start frame">
           <NumberField
             appearance="inspector"
-            label={clip ? 'Clip start frame' : 'Scene start frame'}
+            label="Scene start frame"
             value={timing.start}
             max={timing.end}
-            onCommit={(value) => commit('start', value)}
+            onCommit={(value) => commitTiming('start', value)}
           />
         </Setting>
         <Setting label="End frame">
           <NumberField
             appearance="inspector"
-            label={clip ? 'Clip end frame' : 'Scene end frame'}
+            label="Scene end frame"
             value={timing.end}
             min={timing.start}
-            onCommit={(value) => commit('end', value)}
+            onCommit={(value) => commitTiming('end', value)}
           />
         </Setting>
         <Setting label="Duration">
@@ -218,7 +167,7 @@ function CompositionFields({
             value={start}
             min={timing.start}
             max={end}
-            onCommit={(value) => ui.setWorkArea({ clipId, start: value, end })}
+            onCommit={(value) => commitWorkArea({ start: value, end })}
           />
         </Setting>
         <Setting label="End frame">
@@ -228,7 +177,7 @@ function CompositionFields({
             value={end}
             min={start}
             max={timing.end}
-            onCommit={(value) => ui.setWorkArea({ clipId, start, end: value })}
+            onCommit={(value) => commitWorkArea({ start, end: value })}
           />
         </Setting>
         <Setting label="Reset range">
@@ -237,7 +186,7 @@ function CompositionFields({
             aria-label="Reset preview range"
             title="Reset preview range"
             disabled={start === timing.start && end === timing.end}
-            onClick={() => ui.setWorkArea(null)}
+            onClick={() => commitWorkArea(null)}
           >
             <Icon name="rotate" size={15} />
           </button>

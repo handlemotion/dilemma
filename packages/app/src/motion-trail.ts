@@ -24,7 +24,7 @@ export function sampleMotionTrail(
   const target = motionTrailTarget(state)
   if (!target) return null
   const { character, clip, joint } = target
-  const { start, end } = resolveWorkArea(clip, state.doc.sceneTiming, workArea)
+  const { start, end } = resolveWorkArea(state.doc.sceneTiming, workArea ?? state.doc.workArea)
   const control = selectedControl(character.skeleton, character.rig, joint)
   const tracks = evaluatedTracks(clip).filter((track) => track.joint === joint.joint)
   const keys = new Set<number>()

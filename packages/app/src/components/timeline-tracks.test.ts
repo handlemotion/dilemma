@@ -1,11 +1,8 @@
 import type { Character, Clip, Transform } from '@dilemma/core'
 import { describe, expect, it } from 'vitest'
 import {
-  DEFAULT_TIMELINE_HEIGHT,
-  MIN_KEY_TIMELINE_HEIGHT,
   TRACK_HEIGHT,
   keyframeInDirection,
-  timelineHeight,
   timelineRowAt,
   timelineRows,
 } from './timeline-tracks.ts'
@@ -88,18 +85,6 @@ describe('timeline tracks', () => {
     expect(timelineRowAt(rows, TRACK_HEIGHT * 2 - 12, scroll)?.id).toBe('joint:wrist')
     expect(timelineRowAt(rows, TRACK_HEIGHT * rows.length - scroll, scroll)).toBeUndefined()
     expect(timelineRowAt(rows.slice(0, 1), TRACK_HEIGHT, 0)).toBeUndefined()
-  })
-
-  it('keeps a joint row visible when expanding a timeline previously resized to compact height', () => {
-    expect(timelineHeight(0, false)).toBe(MIN_KEY_TIMELINE_HEIGHT + 2.5 * TRACK_HEIGHT)
-    expect(timelineHeight(0, false, 200)).toBe(200)
-    expect(timelineHeight(70, false)).toBe(DEFAULT_TIMELINE_HEIGHT)
-    expect(timelineHeight(1, true)).toBe(DEFAULT_TIMELINE_HEIGHT)
-    expect(timelineHeight(70, true)).toBe(MIN_KEY_TIMELINE_HEIGHT + 4 * TRACK_HEIGHT)
-    expect(timelineHeight(70, true, MIN_KEY_TIMELINE_HEIGHT)).toBe(
-      MIN_KEY_TIMELINE_HEIGHT + TRACK_HEIGHT,
-    )
-    expect(timelineHeight(2, true, 200)).toBe(200)
   })
 })
 

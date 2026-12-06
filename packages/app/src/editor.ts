@@ -40,6 +40,8 @@ function followSelection(state: EditorState, before: EditorState) {
   const patch: Partial<typeof ui> = {}
   if (ui.activeTimelineRow && !kept(ui.activeTimelineRow)) patch.activeTimelineRow = null
   if (ui.timelineRange && !kept(ui.timelineRange)) patch.timelineRange = null
+  // Curve points name a joint, property and axis but not a take, so they'd land on the next one.
+  if (ui.curveSelection.length && clipId !== before.playhead.clipId) patch.curveSelection = []
   if (Object.keys(patch).length) useUi.setState(patch)
 }
 

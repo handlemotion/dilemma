@@ -30,6 +30,23 @@ import {
   type WorkspaceDrag,
 } from './dock-layout.ts'
 
+const PROPERTY_TOOLS: Partial<Record<KeyProperty, TransformMode>> = {
+  translations: 'translate',
+  rotations: 'rotate',
+  scales: 'scale',
+}
+
+/** The property a transform tool edits. */
+export function toolProperty(mode: TransformMode): KeyProperty {
+  return mode === 'ik'
+    ? 'ikTarget'
+    : mode === 'translate'
+      ? 'translations'
+      : mode === 'scale'
+        ? 'scales'
+        : 'rotations'
+}
+
 export const PLAYBACK_SPEEDS = [0.25, 0.5, 1, 1.5, 2] as const
 
 type PlaybackSpeed = (typeof PLAYBACK_SPEEDS)[number]
@@ -152,8 +169,13 @@ interface UiState {
   historyPreview: number | null
   timelineMode: 'keys' | 'curves'
   setTimelineMode(mode: UiState['timelineMode']): void
-  curveProperty: KeyProperty | null
-  setCurveProperty(property: UiState['curveProperty']): void
+  /**
+   * The selected property, one for every panel: the timeline tints its rows, the inspector its
+   * section, and the viewport's gizmo edits it. Picking a Transform property picks its tool, and
+   * picking a tool picks its property.
+   */
+  selectedProperty: KeyProperty
+  selectProperty(property: KeyProperty): void
   curveRows: CurveRows | null
   setCurveRows(rows: CurveRows | null): void
   curveSelection: CurvePoint[]
@@ -267,8 +289,14 @@ export const useUi = create<UiState>((set) => ({
   timelineMode: 'keys',
   setTimelineMode: (timelineMode) =>
     set({ timelineMode, timelineRange: null, selectedContact: null, curveSelection: [] }),
-  curveProperty: null,
-  setCurveProperty: (curveProperty) => set({ curveProperty, curveSelection: [] }),
+  selectedProperty: 'rotations',
+  selectProperty: (selectedProperty) =>
+    set(({ rigSetup, transformDraft }) => {
+      const transformMode = PROPERTY_TOOLS[selectedProperty]
+      // Rig setup holds the rotate tool, and a drag in flight keeps the tool it started with.
+      const keepTool = !transformMode || rigSetup || transformDraft
+      return { selectedProperty, curveSelection: [], ...(!keepTool && { transformMode }) }
+    }),
   curveRows: null,
   setCurveRows: (curveRows) => set({ curveRows }),
   curveSelection: [],
@@ -330,7 +358,8 @@ export const useUi = create<UiState>((set) => ({
   setViewportMarquee: (viewportMarquee) => set({ viewportMarquee }),
   rigSetup: null,
   transformMode: 'rotate',
-  setTransformMode: (transformMode) => set({ transformMode }),
+  setTransformMode: (transformMode) =>
+    set({ transformMode, selectedProperty: toolProperty(transformMode) }),
   transformDraft: null,
   assets: new Map(),
   fps: 0,

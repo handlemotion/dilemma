@@ -125,6 +125,10 @@ interface Entry {
 }
 
 const PICK_RADIUS_PX = 12
+/** Find frames a lone joint this far around it, in meters, so its neighbours show too. */
+const JOINT_FRAME_RADIUS = 0.6
+/** Room Find leaves around what it frames, so nothing touches the viewport's edges. */
+const FIND_MARGIN = 1.3
 const BONE_RADIUS_PX = 6
 const DRAG_THRESHOLD_PX = 4
 const RIG_OVERVIEW_TURN = Math.PI / 12
@@ -437,6 +441,14 @@ export class Viewport {
     for (const ref of selected) {
       const entry = this.entries.get(ref.characterId)
       if (!entry) continue
+      // A rigid object has one joint at its pivot: frame the object it moves instead.
+      if (entry.skeleton.count === 1) {
+        const bounds = new Box3().expandByObject(entry.assets.root, true)
+        if (!bounds.isEmpty()) {
+          points.push(bounds.min, bounds.max)
+          continue
+        }
+      }
       const control = this.selectedPoseControl(entry)?.control
       points.push(
         control
@@ -445,7 +457,9 @@ export class Viewport {
       )
     }
     if (points.length === 0) return
-    const sphere = points.length === 1 ? new Sphere(points[0], 0.25) : framingSphere(points)
+    const sphere =
+      points.length === 1 ? new Sphere(points[0], JOINT_FRAME_RADIUS) : framingSphere(points)
+    sphere.radius = Math.max(JOINT_FRAME_RADIUS, sphere.radius * FIND_MARGIN)
     this.rig.frame(sphere)
   }
 

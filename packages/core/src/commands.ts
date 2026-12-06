@@ -242,8 +242,8 @@ export function setClipTiming(
     if (
       excludesKeys(clip.limb?.targets) ||
       Object.values(clip.controls ?? {}).some(excludesKeys) ||
-      clip.tracks.some((track) =>
-        TRANSFORM_CHANNELS.some((channel) => excludesKeys(track[channel])),
+      [clip.tracks, ...(clip.layers ?? []).map((layer) => layer.tracks)].some((tracks) =>
+        tracks.some((track) => TRANSFORM_CHANNELS.some((channel) => excludesKeys(track[channel]))),
       )
     ) {
       throw new Error(
@@ -581,4 +581,33 @@ function editClip(
       return { doc: { ...doc, clips }, inverse: editClip(id, label, () => previous, index) }
     },
   }
+}
+
+/** Preserve the authored transform pass beneath subsequent edits. */
+export function storeTransformLayer(clipId: string, id: string): Command {
+  return editPoseClip(clipId, 'Store transform layer', (clip) => {
+    const layers = clip.layers ?? []
+    if (!clip.tracks.length || layers.some((layer) => layer.id === id))
+      throw new Error('Choose a new layer for the keyed transforms.')
+    return {
+      ...clip,
+      layers: [
+        ...layers,
+        { id, name: `Layer ${layers.length + 1}`, muted: false, tracks: clip.tracks },
+      ],
+      tracks: [],
+    }
+  })
+}
+
+export function toggleTransformLayer(clipId: string, id: string): Command {
+  return editPoseClip(clipId, 'Toggle transform layer', (clip) => {
+    if (!clip.layers?.some((layer) => layer.id === id)) throw new Error('Missing transform layer.')
+    return {
+      ...clip,
+      layers: clip.layers.map((layer) =>
+        layer.id === id ? { ...layer, muted: !layer.muted } : layer,
+      ),
+    }
+  })
 }

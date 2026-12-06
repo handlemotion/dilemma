@@ -135,7 +135,7 @@ it('loads a version-seven rig, its control keys, pins and contacts under the new
       },
     ],
   })
-  expect(doc.version).toBe(9)
+  expect(doc.version).toBe(10)
   expect(doc.characters[0]?.rig).toEqual(
     buildRig(humanoid, {
       'spine/hips': 1,
@@ -169,6 +169,6 @@ it('loads a version-eight rig saved before limbs had FK controls', () => {
     characters: [{ id: 'a', name: 'a', source: { uri: 'a.glb' }, skeleton: humanoid, rig: saved }],
     clips: [],
   })
-  expect(doc.version).toBe(9)
+  expect(doc.version).toBe(10)
   expect(doc.characters[0]?.rig).toEqual(current)
 })

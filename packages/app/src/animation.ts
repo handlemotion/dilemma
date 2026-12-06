@@ -557,8 +557,11 @@ function keyDeletion() {
   const start = Math.min(range.anchor, range.edge)
   const end = Math.max(range.anchor, range.edge)
   const { doc } = editor.getState()
-  const joints =
-    range.rowId === 'character'
+  const property = TRANSFORM_CHANNELS.find((channel) => range.rowId === `property:${channel}`)
+  const channels = property ? [property] : TRANSFORM_CHANNELS
+  const joints = property
+    ? [0]
+    : range.rowId === 'character'
       ? clip.tracks.map((track) => track.joint)
       : range.rowId === 'ik' || range.rowId.startsWith('control:')
         ? []
@@ -582,13 +585,13 @@ function keyDeletion() {
     !clip.tracks.some(
       (track) =>
         joints.includes(track.joint) &&
-        TRANSFORM_CHANNELS.some((channel) =>
+        channels.some((channel) =>
           keyFrames(track[channel]).some((frame) => frame >= start && frame <= end),
         ),
     )
   )
     return undefined
-  return { clipId: clip.id, joints, start, end, limb, controls }
+  return { clipId: clip.id, joints, start, end, limb, controls, channels }
 }
 
 export function deleteKeys(): boolean {
@@ -621,6 +624,7 @@ export function deleteKeys(): boolean {
   ui.setPlaying(false)
   editor.run(
     deleteClipKeys(target.clipId, target.joints, target.start, target.end, {
+      channels: target.channels,
       limb: target.limb,
       controls: target.controls,
     }),

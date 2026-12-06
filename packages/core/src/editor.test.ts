@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   addCharacter,
+  storeTransformLayer,
+  toggleTransformLayer,
   deleteClipKeys,
   deleteRotationKeys,
   deleteTransformKeys,
@@ -236,6 +238,30 @@ describe('Editor', () => {
 })
 
 describe('migrate', () => {
+  it('preserves v9 keys, validates stored layers and undoes muting', () => {
+    const legacy = {
+      ...emptyDocument(),
+      version: 9,
+      characters: [character('a')],
+      clips: [clip('c', 'a')],
+    }
+    const editor = new Editor()
+    editor.load(migrate(legacy))
+    editor.run(setTransformKey('c', 0, 7, { channel: 'translations', value: [1, 2, 3] }))
+    const keyed = editor.getState().doc
+    editor.run(storeTransformLayer('c', 'pass'))
+    const stored = editor.getState().doc
+    expect(stored.clips[0]?.tracks).toEqual([])
+    expect(stored.clips[0]?.layers?.[0]?.tracks).toEqual(keyed.clips[0]?.tracks)
+    expect(migrate(JSON.parse(JSON.stringify(stored)))).toEqual(stored)
+    expect(() => editor.run(setClipTiming('c', { end: 6 }))).toThrow()
+    editor.run(toggleTransformLayer('c', 'pass'))
+    expect(editor.getState().doc.clips[0]?.layers?.[0]?.muted).toBe(true)
+    editor.undo()
+    expect(editor.getState().doc).toEqual(stored)
+    editor.undo()
+    expect(editor.getState().doc).toEqual(keyed)
+  })
   it('accepts the current version and rejects unknown ones', () => {
     expect(migrate(emptyDocument())).toEqual(emptyDocument())
     expect(() => migrate({ version: 99 })).toThrow(DocumentVersionError)
@@ -328,7 +354,7 @@ describe('migrate', () => {
       characters: [mannequin],
       clips: [source],
     })
-    expect(migrated.version).toBe(9)
+    expect(migrated.version).toBe(10)
     expect(migrated.clips).toEqual([
       { ...source, contacts: [{ ...source.contacts[0], effector: 'leg.L/ik' }] },
     ])

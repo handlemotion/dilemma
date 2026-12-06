@@ -102,6 +102,8 @@ const migrations: Record<number, (doc: Record<string, unknown>) => Record<string
         })
       : doc['clips'],
   }),
+  // Version 10 keeps existing tracks as the editable top layer.
+  9: (doc) => doc,
   // Version 9 adds FK controls to limbs. Refit each rig from its own picks.
   8: (doc) => ({
     ...doc,
@@ -288,15 +290,29 @@ function validateDocument(doc: Record<string, unknown>): void {
       invalid()
     }
     ids.add(id)
-    const joints = new Set<number>()
-    for (const rawTrack of array(clip['tracks'])) {
-      const track = object(rawTrack)
-      const joint = integer(track['joint'])
-      if (joint < 0 || joint >= parents.length || joints.has(joint)) invalid()
-      joints.add(joint)
-      for (const name of channels) {
-        if (track[name] === undefined) continue
-        validateChannel(track[name], name === 'rotations' ? 4 : 3, start, end)
+    const trackSets = [clip['tracks']]
+    const layerIds = new Set<string>()
+    if (clip['layers'] !== undefined) {
+      for (const rawLayer of array(clip['layers'])) {
+        const layer = object(rawLayer)
+        const layerId = string(layer['id'])
+        if (layerIds.has(layerId) || typeof layer['muted'] !== 'boolean') invalid()
+        layerIds.add(layerId)
+        string(layer['name'])
+        trackSets.push(layer['tracks'])
+      }
+    }
+    for (const rawTracks of trackSets) {
+      const joints = new Set<number>()
+      for (const rawTrack of array(rawTracks)) {
+        const track = object(rawTrack)
+        const joint = integer(track['joint'])
+        if (joint < 0 || joint >= parents.length || joints.has(joint)) invalid()
+        joints.add(joint)
+        for (const name of channels) {
+          if (track[name] === undefined) continue
+          validateChannel(track[name], name === 'rotations' ? 4 : 3, start, end)
+        }
       }
     }
     if (clip['controls'] !== undefined) {

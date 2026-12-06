@@ -1,3 +1,4 @@
+import { evaluatedTracks } from '@dilemma/core'
 import { multiplyQuaternion, rotate } from './limb.ts'
 import {
   CONTROL_IDS,
@@ -161,7 +162,7 @@ function createLimbScratch() {
 export const CONTACT_STRIDE = 9
 
 export function compileClip(clip: Clip, jointCount: number): CompiledClip {
-  const tracks = clip.tracks.map((track): CompiledTrack => {
+  const tracks = evaluatedTracks(clip).map((track): CompiledTrack => {
     if (track.joint < 0 || track.joint >= jointCount) {
       throw new Error(`Clip ${clip.name} has a track for missing joint ${track.joint}.`)
     }

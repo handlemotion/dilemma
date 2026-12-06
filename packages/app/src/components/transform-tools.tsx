@@ -27,6 +27,8 @@ export const transformTools = viewportTransforms
 
 export function ProjectTools({ run }: { run(action: MenuAction): void }) {
   const { canUndo, canRedo, doc, playhead } = useEditorState()
+  const poseUndo = useUi((s) => s.poseUndo.length > 0)
+  const poseRedo = useUi((s) => s.poseRedo.length > 0)
   const loading = useUi((s) => s.loading)
 
   return (
@@ -35,13 +37,13 @@ export function ProjectTools({ run }: { run(action: MenuAction): void }) {
         <ToolbarAction
           icon={<ActionIcon name="undo" />}
           label="Undo"
-          disabled={!canUndo}
+          disabled={!canUndo && !poseUndo}
           run={() => run('undo')}
         />
         <ToolbarAction
           icon={<ActionIcon name="redo" />}
           label="Redo"
-          disabled={!canRedo}
+          disabled={!canRedo && !poseRedo}
           run={() => run('redo')}
         />
       </div>

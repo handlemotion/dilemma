@@ -37,6 +37,14 @@ editor.subscribe((state) => {
       ui.setTimelineRange(null)
     }
   }
+  if (
+    (ui.poseUndo.length || ui.poseRedo.length) &&
+    (state.doc !== previous.doc ||
+      state.playhead.frame !== previous.playhead.frame ||
+      state.playhead.clipId !== previous.playhead.clipId)
+  ) {
+    useUi.setState({ poseUndo: [], poseRedo: [] })
+  }
   if (ui.unkeyedTransforms.length) {
     if (state.playhead.frame !== previous.playhead.frame) ui.setUnkeyedTransforms([])
     else if (state.doc !== previous.doc || state.playhead.clipId !== previous.playhead.clipId) {
@@ -53,6 +61,21 @@ editor.subscribe((state) => {
   }
   previous = state
 })
+
+/** Finish undoing a manual pose on this frame before stepping through document edits. */
+export function stepEditHistory(direction: 'undo' | 'redo'): boolean {
+  const ui = useUi.getState()
+  const undo = direction === 'undo'
+  const stack = undo ? ui.poseUndo : ui.poseRedo
+  const pose = stack.at(-1)
+  if (!pose) return undo ? editor.undo() : editor.redo()
+  useUi.setState({
+    unkeyedTransforms: pose,
+    poseUndo: undo ? stack.slice(0, -1) : [...ui.poseUndo, ui.unkeyedTransforms],
+    poseRedo: undo ? [...ui.poseRedo, ui.unkeyedTransforms] : stack.slice(0, -1),
+  })
+  return true
+}
 
 export function useEditorState(): EditorState
 export function useEditorState<T>(select: (state: EditorState) => T): T

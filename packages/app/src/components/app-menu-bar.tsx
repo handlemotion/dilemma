@@ -2,7 +2,6 @@ import { Menu } from '@base-ui/react/menu'
 import { Menubar } from '@base-ui/react/menubar'
 import type { ReactNode } from 'react'
 import type { MenuAction } from '../../electron/ipc.ts'
-import { newAnimationLayer } from '../animation.ts'
 import { bridge } from '../bridge.ts'
 import { editor, useEditorState } from '../editor.ts'
 import { useUi } from '../ui-store.ts'
@@ -12,6 +11,8 @@ const itemClass =
 
 export function AppMenuBar({ run }: { run(action: MenuAction): void }) {
   const { doc, playhead, selection, canUndo, canRedo } = useEditorState()
+  const poseUndo = useUi((s) => s.poseUndo.length > 0)
+  const poseRedo = useUi((s) => s.poseRedo.length > 0)
   const loading = useUi((s) => s.loading)
   const playing = useUi((s) => s.playing)
   const loop = useUi((s) => s.loopPlayback)
@@ -22,6 +23,11 @@ export function AppMenuBar({ run }: { run(action: MenuAction): void }) {
         Boolean(state.timelineRange && state.timelineRange.rowId !== 'preview'),
   )
   const active = doc.clips.find((clip) => clip.id === playhead.clipId)
+  const layerRow = useUi((state) => state.activeTimelineRow)
+  const hasLayer =
+    active?.layers?.some(
+      (l) => layerRow?.clipId === active.id && layerRow.rowId === `layer:${l.id}`,
+    ) ?? false
   const owner = selection.joints[0]?.characterId ?? active?.characterId ?? doc.characters[0]?.id
   const takes = doc.clips.filter((clip) => clip.characterId === owner)
   const hasCharacter = doc.characters.length > 0
@@ -79,13 +85,13 @@ export function AppMenuBar({ run }: { run(action: MenuAction): void }) {
         <Command
           label="Undo"
           shortcut={`${command}Z`}
-          disabled={!canUndo}
+          disabled={!canUndo && !poseUndo}
           onClick={() => run('undo')}
         />
         <Command
           label="Redo"
           shortcut={`${shifted}Z`}
-          disabled={!canRedo}
+          disabled={!canRedo && !poseRedo}
           onClick={() => run('redo')}
         />
       </AppMenu>
@@ -127,7 +133,22 @@ export function AppMenuBar({ run }: { run(action: MenuAction): void }) {
             </Menu.Portal>
           </Menu.SubmenuRoot>
         )}
-        <Command label="Add Animation Layer" disabled={!hasCharacter} onClick={newAnimationLayer} />
+        <Command
+          label="Duplicate Selected Layer"
+          shortcut={command + 'D'}
+          disabled={!hasLayer}
+          onClick={() => run('duplicateLayer')}
+        />
+        <Command
+          label="Delete Selected Layer"
+          disabled={!hasLayer}
+          onClick={() => run('deleteLayer')}
+        />
+        <Command
+          label="Add Animation Layer"
+          disabled={!hasCharacter}
+          onClick={() => run('newLayer')}
+        />
         <Command
           label="Set Key"
           shortcut="S"

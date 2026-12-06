@@ -162,6 +162,8 @@ interface UiState {
   showMotionTrails: boolean
   setShowMotionTrails(visible: boolean): void
   unkeyedTransforms: readonly TransformPreview[]
+  poseUndo: readonly (readonly TransformPreview[])[]
+  poseRedo: readonly (readonly TransformPreview[])[]
   setUnkeyedTransforms(transforms: readonly TransformPreview[]): void
   loading: string | null
   error: string | null
@@ -265,7 +267,10 @@ export const useUi = create<UiState>((set) => ({
   showMotionTrails: false,
   setShowMotionTrails: (showMotionTrails) => set({ showMotionTrails }),
   unkeyedTransforms: [],
-  setUnkeyedTransforms: (unkeyedTransforms) => set({ unkeyedTransforms }),
+  poseUndo: [],
+  poseRedo: [],
+  setUnkeyedTransforms: (unkeyedTransforms) =>
+    set({ unkeyedTransforms, poseUndo: [], poseRedo: [] }),
   loading: null,
   error: null,
   projectPath: null,
@@ -289,7 +294,11 @@ export const useUi = create<UiState>((set) => ({
   assets: new Map(),
   fps: 0,
   setPlaying: (playing) =>
-    set(playing ? { playing, historyPreview: null, unkeyedTransforms: [] } : { playing }),
+    set(
+      playing
+        ? { playing, historyPreview: null, unkeyedTransforms: [], poseUndo: [], poseRedo: [] }
+        : { playing },
+    ),
   setLoading: (loading) => set({ loading }),
   setError: (error) => set({ error }),
   setProjectPath: (projectPath) => set({ projectPath }),

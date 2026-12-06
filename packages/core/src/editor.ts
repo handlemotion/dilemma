@@ -87,6 +87,14 @@ export class Editor {
     return this.revisions[index]
   }
 
+  /** A new manual pose edit starts a new branch even before it is keyed. */
+  discardRedo(): void {
+    const { current, steps } = this.state.history
+    if (current === steps.length) return
+    this.revisions.length = current + 1
+    this.commit({ history: { current, steps: steps.slice(0, current) } })
+  }
+
   undo(): boolean {
     return this.jump(this.state.history.current - 1, false)
   }

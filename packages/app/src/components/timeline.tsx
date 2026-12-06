@@ -322,7 +322,11 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
     return new Set(
       rows
         .filter((row) => {
-          if (row.id === 'character') return !expanded && selectedJoints.size > 0
+          if (row.id === 'character')
+            return (
+              (!expanded && selectedJoints.size > 0) ||
+              selection.objects.includes(character?.id ?? '')
+            )
           if (row.layer) return pickedLayers.has(row.layer.id)
           return row.axis !== undefined
             ? row.id === activeRow?.rowId && row.owner === selectedLayer?.id
@@ -386,12 +390,6 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
   }, [timecode])
 
   useEffect(() => {
-    const previous = useUi.getState()
-    if (previous.timelineRange && previous.timelineRange.clipId !== clipId)
-      previous.setTimelineRange(null)
-    if (previous.activeTimelineRow && previous.activeTimelineRow.clipId !== clipId)
-      previous.setActiveTimelineRow(null)
-
     function clearSelection(event: KeyboardEvent) {
       if (event.key !== 'Escape' || event.target instanceof HTMLInputElement) return
       const ui = useUi.getState()

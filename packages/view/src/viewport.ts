@@ -440,10 +440,7 @@ export class Viewport {
     const points: Vector3[] = []
     const selected = this.state?.selection.joints ?? []
     if (!selected.length) {
-      const bounds = new Box3()
-      for (const { assets } of this.entries.values()) {
-        bounds.expandByObject(assets.root, true)
-      }
+      const bounds = this.objectBounds()
       if (!bounds.isEmpty()) points.push(bounds.min, bounds.max)
     }
     for (const ref of selected) {
@@ -550,11 +547,15 @@ export class Viewport {
       )
       entry.overlay.setSelected(set)
       const control = this.selectedPoseControl(entry)?.control
+      // A picked object outlines all of its skin, the way its joints would together.
+      const whole = state.selection.objects.includes(entry.character.id)
       this.outline.select(
         entry.assets.root,
         this.setupPreview || entry.character.hidden
           ? new Set()
-          : outlinedJoints(entry.skeleton, set, control),
+          : whole
+            ? new Set(entry.character.skeleton.joints.keys())
+            : outlinedJoints(entry.skeleton, set, control),
       )
     }
   }
@@ -959,9 +960,23 @@ export class Viewport {
     return best?.ref ?? null
   }
 
-  /** The middle of the selected joints, for the view to turn about. */
+  /** The meshes of the selected objects, or of every object when none is selected. */
+  private objectBounds(): Box3 {
+    const picked = this.state?.selection.objects ?? []
+    const bounds = new Box3()
+    for (const { assets, character } of this.entries.values()) {
+      if (!picked.length || picked.includes(character.id)) bounds.expandByObject(assets.root, true)
+    }
+    return bounds
+  }
+
+  /** The middle of the selected joints or objects, for the view to turn about. */
   private selectionCenter(): Vector3 | null {
     if (this.setupPreview) return null
+    if (this.state?.selection.objects.length) {
+      const bounds = this.objectBounds()
+      return bounds.isEmpty() ? null : bounds.getCenter(new Vector3())
+    }
     const selected = this.state?.selection.joints ?? []
     if (selected.length === 0) return null
     const center = new Vector3()

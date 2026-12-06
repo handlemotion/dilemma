@@ -40,6 +40,8 @@ import {
 import {
   channelColors,
   channelId,
+  channelValue,
+  formatChannelValue,
   jointChannels,
   rowChannels,
   uniqueChannels,
@@ -60,7 +62,9 @@ import {
 } from './timeline-tracks.ts'
 import { dragContact, type ContactDragMode } from './timeline-contacts.ts'
 import { formatTimelineTime, parseTimelineTime } from './timeline-timecode.ts'
-import { TimelineZoom } from './timeline-zoom.tsx'
+import { HistoryBar } from './history-bar.tsx'
+import { TimelineStatus } from './status-bar.tsx'
+import { FOOTER_HEIGHT, TimelineZoom } from './timeline-zoom.tsx'
 import {
   panTimelineView,
   resolveTimelineView,
@@ -156,6 +160,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
   const lead = selection.joints.findLast((ref) => ref.characterId === character?.id)
   const curveProperty = useUi((s) => s.curveProperty)
   const curveRows = useUi((s) => s.curveRows)
+  const curveDraft = useUi((s) => s.curveDraft)
   const transformMode = useUi((s) => s.transformMode)
   const graph = useMemo(() => {
     if (!showCurves) return null
@@ -986,6 +991,20 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                 }
                 const joint = row.joint
                 const rowSelected = selectedRows.has(row.id)
+                const value =
+                  clip && character && row.axis !== undefined && row.property && joint !== null
+                    ? formatChannelValue(
+                        row.property,
+                        channelValue(
+                          clip,
+                          character.skeleton.joints[joint]!.rest,
+                          { layerId: row.owner, joint, property: row.property, axis: row.axis },
+                          frame,
+                          curveDraft?.clipId === clip.id ? curveDraft.edits : undefined,
+                        ),
+                      )
+                    : undefined
+                const curveColor = graph?.rowColors.get(row.id)
                 return (
                   <button
                     key={row.id}
@@ -995,6 +1014,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                       height: TRACK_HEIGHT,
                       boxShadow: `inset 3px 0 ${trackColor(row)}`,
                       paddingLeft: 18 + Math.min(10, row.depth) * 10,
+                      ...(value && { paddingRight: 72 }),
                     }}
                     data-timeline-track
                     aria-pressed={rowSelected}
@@ -1007,12 +1027,14 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                     onKeyDown={(event) => handleTimelineKey(event, row.id)}
                   >
                     {row.name}
-                    {graph?.rowColors.has(row.id) && (
+                    {value && (
                       <span
                         aria-hidden="true"
-                        className="absolute top-1/2 right-2 h-0.5 w-3 -translate-y-1/2 rounded-full"
-                        style={{ background: graph.rowColors.get(row.id) }}
-                      />
+                        className={`absolute top-1/2 right-2 -translate-y-1/2 tabular-nums ${curveColor ? '' : 'text-faint'}`}
+                        style={curveColor ? { color: curveColor } : undefined}
+                      >
+                        {value}
+                      </span>
                     )}
                   </button>
                 )
@@ -1285,15 +1307,32 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
               )
             }}
           />
-          <TimelineZoom
-            scene={doc.sceneTiming}
-            frame={frame}
-            view={view}
-            stored={storedView}
-            zoom={zoomView}
-            canvasId="timeline-frames"
-          />
         </>
+      )}
+      <div
+        className="flex min-w-0 items-center border-t border-r border-line px-2"
+        style={{ height: FOOTER_HEIGHT }}
+      >
+        <HistoryBar />
+      </div>
+      {graph ? (
+        <div
+          className="flex min-w-0 items-center justify-end border-t border-line"
+          style={{ height: FOOTER_HEIGHT }}
+        >
+          <TimelineStatus />
+        </div>
+      ) : (
+        <TimelineZoom
+          scene={doc.sceneTiming}
+          frame={frame}
+          view={view}
+          stored={storedView}
+          zoom={zoomView}
+          canvasId="timeline-frames"
+        >
+          <TimelineStatus />
+        </TimelineZoom>
       )}
     </div>
   )

@@ -22,7 +22,6 @@ import {
   ViewportDropTargets,
   ViewportGrip,
 } from './components/panel-header.tsx'
-import { StatusBar } from './components/status-bar.tsx'
 import { Timeline } from './components/timeline.tsx'
 import { transformTools } from './components/transform-tools.tsx'
 import {
@@ -139,7 +138,7 @@ export function App() {
       className="relative grid h-full"
       style={{
         gridTemplateColumns: workspaceColumns[viewportPosition],
-        gridTemplateRows: `32px 40px minmax(0, 1fr) min(${timelineSize}px, max(${MIN_KEY_TIMELINE_HEIGHT}px, 55vh)) minmax(22px, auto)`,
+        gridTemplateRows: `32px 40px minmax(0, 1fr) min(${timelineSize}px, max(${MIN_KEY_TIMELINE_HEIGHT}px, 55vh))`,
       }}
       onDragOver={(e) => {
         if (!e.dataTransfer.types.includes('Files')) return
@@ -231,7 +230,6 @@ export function App() {
         <PanelDivider panel="timeline" label="Resize timeline" min={MIN_KEY_TIMELINE_HEIGHT} />
         <Timeline />
       </section>
-      <StatusBar />
     </div>
   )
 }

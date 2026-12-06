@@ -2,6 +2,8 @@ import {
   axisCurves,
   clipForLayer,
   CURVE_AXES,
+  curveValue,
+  rotationAxes,
   groupCommands,
   keyChannel,
   setAxisCurves,
@@ -13,6 +15,7 @@ import {
   type CurveKey,
   type KeyChannel,
   type KeyProperty,
+  type Transform,
 } from '@dilemma/core'
 import type { TimelineRow } from './timeline-tracks.ts'
 
@@ -170,6 +173,35 @@ export function channelEdits(
     edits.set(key, edit)
   })
   return [...edits.values()]
+}
+
+/** The value a channel's own curve holds at `frame`, or its rest value when it has no keys. */
+export function channelValue(
+  clip: Clip,
+  rest: Transform,
+  channel: CurveChannel,
+  frame: number,
+  draft: readonly ChannelEdit[] = [],
+): number {
+  const { property, axis } = channel
+  const key = groupKey(channel)
+  const edited = draft.find((edit) => groupKey(edit) === key)
+  const keys = edited ? edited.curves[axis] : channelGroups(clip, [channel]).get(key)!.curves[axis]
+  const fallback =
+    property === 'rotations'
+      ? rotationAxes(rest.rotation)[axis]
+      : property === 'scales'
+        ? rest.scale[axis]
+        : property === 'translations'
+          ? rest.translation[axis]
+          : 0
+  return curveValue(keys, frame) ?? fallback
+}
+
+export function formatChannelValue(property: KeyProperty, value: number): string {
+  if (property === 'rotations') return `${value.toFixed(1)}°`
+  if (property === 'scales') return value.toFixed(2)
+  return `${value.toFixed(2)} m`
 }
 
 /** One undo step for edits that may span several properties and layers. */

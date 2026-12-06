@@ -1,15 +1,12 @@
 import { useUi } from '../ui-store.ts'
-import { HistoryBar } from './history-bar.tsx'
 
-export function StatusBar() {
+/** Unkeyed edits and the last error, shown in the timeline footer. */
+export function TimelineStatus() {
   const error = useUi((s) => s.error)
   const unkeyed = useUi((s) => s.unkeyedTransforms.length > 0)
+  if (!error && !unkeyed) return null
   return (
-    <footer
-      data-timeline-footer
-      className="col-span-full flex min-w-0 items-center gap-3 border-t border-line bg-panel px-2"
-    >
-      <HistoryBar />
+    <div className="flex min-w-0 shrink items-center gap-3 px-2">
       {unkeyed && (
         <span role="status" className="text-xs text-amber-800" title="Press S to key these edits">
           Unkeyed
@@ -30,6 +27,6 @@ export function StatusBar() {
           </button>
         </div>
       )}
-    </footer>
+    </div>
   )
 }

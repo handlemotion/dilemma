@@ -1,7 +1,7 @@
 import { FileTree, useFileTree, useFileTreeSelector } from '@pierre/trees/react'
 import type { Character, JointRef } from '@dilemma/core'
 import { useLayoutEffect, useMemo, useRef, type CSSProperties, type MouseEvent } from 'react'
-import { deleteObjects, selectJoints } from '../animation.ts'
+import { deleteObjects, selectJoints, selectObjects } from '../animation.ts'
 import { editor, useEditorState } from '../editor.ts'
 import { Icon } from '../icons/central.tsx'
 import characterIcon from '../icons/outliner-character.svg?raw'
@@ -105,6 +105,7 @@ export function Outliner() {
   const characters = useEditorState((s) => s.doc.characters)
   const hasCharacters = characters.length > 0
   const selected = useEditorState((s) => s.selection.joints)
+  const selectedObjects = useEditorState((s) => s.selection.objects)
   const focus = useUi((s) => s.outlinerFocus)
   const setFocus = useUi((s) => s.setOutlinerFocus)
   const nodes = useMemo(() => treeNodes(characters), [characters])
@@ -132,7 +133,10 @@ export function Outliner() {
   }, [visible])
 
   const lead = selected.at(-1)
-  const selectedNode = lead && [...nodes.values()].find((node) => sameJoint(node.joint, lead))
+  const leadObject = selectedObjects.at(-1)
+  const selectedNode = [...nodes.values()].find((node) =>
+    lead ? sameJoint(node.joint, lead) : leadObject !== undefined && node.objectId === leadObject,
+  )
   const selectedPath =
     selectedNode && visible.has(selectedNode.path.slice(prefix.length))
       ? selectedNode.path.slice(prefix.length)
@@ -161,17 +165,27 @@ export function Outliner() {
     },
     onSelectionChange(paths) {
       if (syncing.current) return
-      const joints = paths.flatMap((path) => {
-        const joint = liveRows.current.get(path.replace(/\/$/, ''))?.joint
-        return joint ? [joint] : []
-      })
-      const current = editor.getState().selection.joints
-      if (
-        current.length !== joints.length ||
-        joints.some((joint, i) => !sameJoint(current[i], joint))
-      ) {
-        selectJoints(joints)
+      const rows = paths.flatMap((path) => liveRows.current.get(path.replace(/\/$/, '')) ?? [])
+      const current = editor.getState().selection
+      // A row picks its joint, keeping the control a joint was picked by in another panel.
+      const joints = rows.flatMap(({ joint }) =>
+        joint ? [current.joints.find((ref) => sameJoint(ref, joint)) ?? joint] : [],
+      )
+      if (joints.length) {
+        if (
+          current.joints.length !== joints.length ||
+          joints.some((joint, i) => current.joints[i] !== joint)
+        )
+          selectJoints(joints)
+        return
       }
+      const objects = rows.flatMap(({ objectId }) => objectId ?? [])
+      if (
+        current.objects.length !== objects.length ||
+        objects.some((id, i) => current.objects[i] !== id) ||
+        current.joints.length
+      )
+        selectObjects(objects)
     },
   })
   const allExpanded = useFileTreeSelector(
@@ -197,17 +211,18 @@ export function Outliner() {
     syncing.current = true
     const paths = new Set(
       [...visible].flatMap(([path, node]) =>
-        node.joint && selected.some((joint) => sameJoint(node.joint, joint)) ? [path] : [],
+        (node.joint && selected.some((joint) => sameJoint(node.joint, joint))) ||
+        (node.objectId && selectedObjects.includes(node.objectId))
+          ? [path]
+          : [],
       ),
     )
     for (const path of model.getSelectedPaths()) {
-      const key = path.replace(/\/$/, '')
-      if (!selected.length && visible.get(key)?.objectId) continue
-      if (!paths.has(key)) model.getItem(path)?.deselect()
+      if (!paths.has(path.replace(/\/$/, ''))) model.getItem(path)?.deselect()
     }
     for (const path of paths) model.getItem(path)?.select()
     syncing.current = false
-  }, [model, selected, visible])
+  }, [model, selected, selectedObjects, visible])
 
   useLayoutEffect(() => {
     const path = pendingReveal.current
@@ -337,10 +352,7 @@ export function Outliner() {
                   )
               )
                 return
-              const ids = model
-                .getSelectedPaths()
-                .flatMap((path) => visible.get(path.replace(/\/$/, ''))?.objectId ?? [])
-              if (deleteObjects(ids)) {
+              if (deleteObjects()) {
                 event.preventDefault()
                 event.stopPropagation()
               }

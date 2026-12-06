@@ -370,6 +370,7 @@ export const useUi = create<UiState>((set) => ({
   projectDirty: false,
   viewportSettings: {
     cameraLocked: false,
+    viewCamera: null,
     floorGrid: true,
     shading: 'materials',
     skeletonInPose: false,

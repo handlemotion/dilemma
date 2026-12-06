@@ -195,12 +195,19 @@ export function clipsFor(doc: DilemmaDocument, characterId: string): Clip[] {
   return doc.clips.filter((c) => c.characterId === characterId)
 }
 
-export type PrimitiveShape = 'cube' | 'sphere'
+/** Objects the app builds itself rather than loading from a file. A camera is one too. */
+export type PrimitiveShape = 'cube' | 'sphere' | 'camera'
 
 export function primitiveShape(uri: string): PrimitiveShape | undefined {
   if (uri === 'primitive:cube') return 'cube'
   if (uri === 'primitive:sphere') return 'sphere'
+  if (uri === 'primitive:camera') return 'camera'
   return undefined
+}
+
+/** A camera looks down its joint's -Z with +Y up, as a glTF camera does. */
+export function isCamera(character: Pick<Character, 'source'>): boolean {
+  return primitiveShape(character.source.uri) === 'camera'
 }
 
 /** Bring transform-only clips with the same timebase into one editable layer stack. */

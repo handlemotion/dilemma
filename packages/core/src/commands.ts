@@ -17,6 +17,7 @@ import {
   type SampledKeyChannel,
   type SceneTiming,
   type TransformChannel,
+  type Transform,
   type TransformKey,
   type Vec3,
 } from './document.ts'
@@ -155,6 +156,42 @@ export function setCharacterHidden(id: string, hidden: boolean): Command {
       return {
         doc: { ...doc, characters },
         inverse: setCharacterHidden(id, character.hidden === true),
+      }
+    },
+  }
+}
+
+/** Where a joint sits with no keys on it. A camera keeps an unkeyed move here. */
+export function setJointRest(
+  id: string,
+  joint: number,
+  rest: Transform,
+  label = 'Move object',
+): Command {
+  return {
+    label,
+    apply(doc) {
+      const index = doc.characters.findIndex((character) => character.id === id)
+      const character = doc.characters[index]
+      const previous = character?.skeleton.joints[joint]
+      if (!character || !previous) throw new Error(`No joint ${joint} on ${id}.`)
+      if (![...rest.translation, ...rest.rotation, ...rest.scale].every(Number.isFinite)) {
+        throw new Error('A rest transform needs finite numbers.')
+      }
+      const joints = [...character.skeleton.joints]
+      joints[joint] = {
+        ...previous,
+        rest: {
+          translation: [...rest.translation],
+          rotation: [...rest.rotation],
+          scale: [...rest.scale],
+        },
+      }
+      const characters = [...doc.characters]
+      characters[index] = { ...character, skeleton: { ...character.skeleton, joints } }
+      return {
+        doc: { ...doc, characters },
+        inverse: setJointRest(id, joint, previous.rest, label),
       }
     },
   }

@@ -17,6 +17,7 @@ import { activeClip, selectJoints } from './animation.ts'
 import { bridge } from './bridge.ts'
 import { rememberBrowserSource } from './browser-session.ts'
 import { editor } from './editor.ts'
+import { activeViewport } from './components/viewport-panel.tsx'
 import { closeRigSetup, openRigSetup } from './rig-setup.ts'
 import { useUi } from './ui-store.ts'
 import { FBX_BAKE_FPS, type OpenedFile } from '../electron/ipc.ts'
@@ -48,12 +49,24 @@ function fileOperation(activity: string, run: () => Promise<void>): Promise<void
   return fileQueue
 }
 
+const PRIMITIVE_NAMES: Record<PrimitiveShape, string> = {
+  cube: 'Cube',
+  sphere: 'Sphere',
+  camera: 'Camera',
+}
+
+/** A camera starts where the view is and the viewport looks through it, ready to frame the shot. */
 export function addPrimitive(shape: PrimitiveShape) {
   const { doc } = editor.getState()
-  const base = shape === 'cube' ? 'Cube' : 'Sphere'
+  const base = PRIMITIVE_NAMES[shape]
   let name: string = base
   for (let n = 2; doc.characters.some((c) => c.name === name); n++) name = `${base} ${n}`
-  const character = createPrimitive(shape, name)
+  const view = shape === 'camera' ? activeViewport()?.viewTransform() : undefined
+  const character = createPrimitive(
+    shape,
+    name,
+    view && { translation: view.translation, rotation: view.rotation, scale: [1, 1, 1] },
+  )
   const clip = {
     id: crypto.randomUUID(),
     name,
@@ -69,6 +82,7 @@ export function addPrimitive(shape: PrimitiveShape) {
   selectJoints([{ characterId: character.id, joint: 0 }])
   ui.setTimelineObjectExpanded(character.id, true)
   ui.setTransformMode('translate')
+  if (shape === 'camera') ui.setViewportSettings({ viewCamera: character.id })
 }
 
 export function importCharacter(file?: File | OpenedFile): Promise<void> {

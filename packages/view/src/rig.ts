@@ -38,7 +38,6 @@ export type Scrolling = 'auto' | 'trackpad' | 'wheel'
 
 /** What stays put as the view turns: the middle of the view, or the selected joints. */
 export type Pivot = 'view' | 'selection'
-export type CameraDrag = 'pan' | 'turn'
 
 export type NavigationPreferences = Buttons & {
   scrolling: Scrolling
@@ -108,6 +107,8 @@ export class Rig {
     private canvas: HTMLCanvasElement,
     /** What the view turns about when the pivot is the selection: null for none. */
     private selectionCenter: () => Vector3 | null,
+    /** Called as the hand starts or keeps moving the view, before the controls see it. */
+    private onInput: () => void = () => {},
   ) {
     const controls = new CameraControls(camera, canvas)
     this.controls = controls
@@ -126,35 +127,6 @@ export class Rig {
   setPreferences(preferences: NavigationPreferences): void {
     this.preferences = preferences
     this.apply()
-  }
-
-  beginShortcutDrag(action: CameraDrag): ((deltaX: number, deltaY: number) => void) | null {
-    if (this.locked || this.active) return null
-    const controls = this.controls
-    let started = false
-    return (deltaX, deltaY) => {
-      const height = this.canvas.clientHeight
-      if (this.locked || height === 0 || (deltaX === 0 && deltaY === 0)) return
-      if (!started) {
-        started = true
-        const position = controls.getPosition(new Vector3(), false)
-        const target = controls.getTarget(new Vector3(), false)
-        void controls.setLookAt(position.x, position.y, position.z, target.x, target.y, target.z)
-        if (action === 'turn') this.orbitAroundSelection()
-      }
-      if (action === 'pan') {
-        const halfHeight =
-          controls.distance * Math.tan(MathUtils.degToRad(this.camera.getEffectiveFOV()) / 2)
-        const scale = (controls.truckSpeed * halfHeight) / height
-        void controls.truck(-deltaX * scale, -deltaY * scale)
-      } else {
-        const scale = (-2 * Math.PI) / height
-        void controls.rotate(
-          deltaX * scale * controls.azimuthRotateSpeed,
-          deltaY * scale * controls.polarRotateSpeed,
-        )
-      }
-    }
   }
 
   setLocked(locked: boolean): void {
@@ -272,6 +244,7 @@ export class Rig {
         controls.enabled = false
         return
       }
+      this.onInput()
       controls.mouseButtons.left = actions.left ? DRAGGED[actions.left] : ACTION.NONE
       controls.mouseButtons.middle = DRAGGED[actions.middle]
       controls.mouseButtons.right = DRAGGED[actions.right]
@@ -285,6 +258,7 @@ export class Rig {
       const down = event.clientY - zooming.last - (event.altKey ? event.movementX : 0)
       zooming.last = event.clientY
       if (down === 0) return
+      this.onInput()
       // Up the window zooms in, as a wheel turned away does, on where the drag began.
       // (Off a Mac the controls count a wheel's pixels for a third as much.)
       sendWheel(ACTION.DOLLY, {
@@ -303,6 +277,7 @@ export class Rig {
       if (passed.has(event)) return
       swallow(event)
       if (this.locked) return
+      this.onInput()
       const { scrolling, wheelReversed } = this.preferences
       const pinch = event.ctrlKey
       const trackpad =

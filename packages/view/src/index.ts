@@ -4,7 +4,6 @@ export {
   DEFAULT_NAVIGATION,
   TURN_SPEED,
   ZOOM_SPEED,
-  type CameraDrag,
   type NavigationPreferences,
   type Pivot,
   type Scrolling,

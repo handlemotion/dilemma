@@ -32,7 +32,7 @@ interface Ghost {
   bones: Bone[]
   material: MeshLambertMaterial
   /** Each ghost mesh beside the mesh it copies, to follow where that mesh sits. */
-  parts: { source: SkinnedMesh; meshes: SkinnedMesh[] }[]
+  parts: { source: SkinnedMesh; skeleton: Skeleton; meshes: SkinnedMesh[] }[]
 }
 
 const TINTS = { past: new Color('#e07f86'), future: new Color('#62bd9c') }
@@ -76,6 +76,12 @@ export class OnionSkins {
   }
 
   set(skins: readonly OnionSkin[], bodyOf: (characterId: string) => Body | undefined): void {
+    // A character that left the viewport, or came back with new meshes, lets its ghosts go.
+    for (const [id, { body, ghosts }] of this.bodies) {
+      if (bodyOf(id)?.root === body.root) continue
+      ghosts.forEach((ghost) => this.drop(ghost))
+      this.bodies.delete(id)
+    }
     const used = new Map<string, number>()
     for (const skin of skins) {
       const body = bodyOf(skin.characterId)
@@ -154,7 +160,7 @@ export class OnionSkins {
         group.add(mesh)
         return mesh
       })
-      parts.push({ source, meshes })
+      parts.push({ source, skeleton, meshes })
     })
     this.group.add(group)
     return { group, bones: ghostBones, material, parts }
@@ -163,5 +169,6 @@ export class OnionSkins {
   private drop(ghost: Ghost): void {
     this.group.remove(ghost.group)
     ghost.material.dispose()
+    for (const { skeleton } of ghost.parts) skeleton.dispose()
   }
 }

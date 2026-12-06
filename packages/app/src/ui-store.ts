@@ -272,7 +272,7 @@ export const useUi = create<UiState>((set) => ({
   setLoopPlayback: (loopPlayback) => set({ loopPlayback }),
   playbackSpeed: 1,
   setPlaybackSpeed: (playbackSpeed) => set({ playbackSpeed }),
-  autoKey: true,
+  autoKey: false,
   setAutoKey: (autoKey) => set({ autoKey }),
   showMotionTrails: false,
   setShowMotionTrails: (showMotionTrails) => set({ showMotionTrails }),

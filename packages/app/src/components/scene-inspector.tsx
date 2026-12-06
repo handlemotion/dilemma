@@ -210,7 +210,7 @@ function CompositionFields({ timing }: { timing: SceneTiming }) {
         </Setting>
       </SettingsGroup>
       <SettingsGroup title="Keying">
-        <SettingSwitch label="Auto Key" checked={autoKey} onChange={ui.setAutoKey} />
+        <SettingSwitch label="Key All Changes" checked={autoKey} onChange={ui.setAutoKey} />
       </SettingsGroup>
     </>
   )

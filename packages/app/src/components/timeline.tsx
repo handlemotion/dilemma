@@ -27,6 +27,7 @@ import {
   editEffectorContact,
   selectJoints,
   selectedContact,
+  toggleAxisKey,
 } from '../animation.ts'
 import { commitWorkArea, editor, useEditorState } from '../editor.ts'
 import { Icon } from '../icons/central.tsx'
@@ -1080,7 +1081,16 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                       )
                     : undefined
                 const curveColor = graph?.rowColors.get(row.id)
-                return (
+                const keyTarget =
+                  clip && row.axis !== undefined && row.property && joint !== null
+                    ? { layerId: row.owner, joint, property: row.property, axis: row.axis }
+                    : undefined
+                // A property sits under its layer: the key toggle takes the chevron's slot
+                // and the name lines up with the layer name.
+                const nested = row.depth >= 2
+                const keyedHere = row.frames.includes(frame)
+                const keyAction = `${keyedHere ? 'Remove' : 'Add'} ${row.name} key at frame ${frame}`
+                const rowButton = (
                   <button
                     key={row.id}
                     type="button"
@@ -1088,7 +1098,11 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                     style={{
                       height: TRACK_HEIGHT,
                       boxShadow: `inset 3px 0 ${trackColor(row)}`,
-                      paddingLeft: 18 + Math.min(10, row.depth) * 10,
+                      paddingLeft: keyTarget
+                        ? nested
+                          ? 32
+                          : 28
+                        : 18 + Math.min(10, row.depth) * 10,
                       ...(value && { paddingRight: 72 }),
                     }}
                     data-timeline-track
@@ -1112,6 +1126,23 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                       </span>
                     )}
                   </button>
+                )
+                if (!keyTarget) return rowButton
+                return (
+                  <div key={row.id} className="relative">
+                    {rowButton}
+                    <button
+                      type="button"
+                      className={`shell-icon absolute top-1/2 z-10 size-5 -translate-y-1/2 ${keyedHere ? '[&_path]:fill-current' : 'text-faint'}`}
+                      style={{ left: nested ? 8 : 5, ...(keyedHere && { color: row.color }) }}
+                      aria-label={keyAction}
+                      aria-pressed={keyedHere}
+                      title={keyAction}
+                      onClick={() => toggleAxisKey(keyTarget)}
+                    >
+                      <Icon name="keyframe" size={12} />
+                    </button>
+                  </div>
                 )
                 function clickRow() {
                   if (!character) return

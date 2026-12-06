@@ -1,5 +1,5 @@
 import type { SceneTiming } from '@dilemma/core'
-import { useRef } from 'react'
+import { useRef, type ReactNode } from 'react'
 import { useUi } from '../ui-store.ts'
 import {
   panTimelineView,
@@ -10,7 +10,7 @@ import {
   type FrameSpan,
 } from './timeline-view.ts'
 
-const FOOTER_HEIGHT = 22
+export const FOOTER_HEIGHT = 22
 /** How close to a thumb end a press grabs that end instead of the thumb. */
 const EDGE = 6
 /** The narrowest the navigator thumb draws, so it can always be grabbed and dragged. */
@@ -24,14 +24,24 @@ interface TimelineZoomProps {
   stored: FrameSpan | null
   zoom(factor: number): void
   canvasId: string
+  /** Status shown after the navigator. */
+  children?: ReactNode
 }
 
 const set = (next: FrameSpan | null) => useUi.getState().setTimelineView(next)
 
 type NavDrag = { pointer: number; x: number; from: FrameSpan; part: 'start' | 'end' | 'move' }
 
-/** The zoom slider under the track names and the navigator under the frames, as in After Effects. */
-export function TimelineZoom({ scene, frame, view, stored, zoom, canvasId }: TimelineZoomProps) {
+/** The zoom slider and navigator under the frames, as in After Effects. */
+export function TimelineZoom({
+  scene,
+  frame,
+  view,
+  stored,
+  zoom,
+  canvasId,
+  children,
+}: TimelineZoomProps) {
   const span = Math.max(1, scene.end - scene.start)
   const level = zoomLevel(scene, stored)
   const drag = useRef<NavDrag | null>(null)
@@ -45,12 +55,14 @@ export function TimelineZoom({ scene, frame, view, stored, zoom, canvasId }: Tim
   }
 
   return (
-    <>
+    <div
+      className="flex min-w-0 items-center border-t border-line"
+      style={{ height: FOOTER_HEIGHT }}
+    >
       <div
         role="group"
         aria-label="Timeline zoom"
-        className="flex items-center gap-1 border-t border-r border-line px-1.5"
-        style={{ height: FOOTER_HEIGHT }}
+        className="flex w-40 shrink-0 items-center gap-1 px-1.5"
       >
         <button
           type="button"
@@ -102,8 +114,7 @@ export function TimelineZoom({ scene, frame, view, stored, zoom, canvasId }: Tim
         aria-valuetext={`Frames ${Math.round(view.start)} to ${Math.round(view.end)}`}
         title="Drag to pan the timeline. Drag an end to zoom. Double-click to show the whole scene."
         tabIndex={0}
-        className="relative touch-none border-t border-line outline-none focus-visible:ring-1 focus-visible:ring-primary focus-visible:ring-inset"
-        style={{ height: FOOTER_HEIGHT }}
+        className="relative min-w-0 flex-1 self-stretch touch-none outline-none focus-visible:ring-1 focus-visible:ring-primary focus-visible:ring-inset"
         onKeyDown={(event) => {
           if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
           event.preventDefault()
@@ -164,6 +175,7 @@ export function TimelineZoom({ scene, frame, view, stored, zoom, canvasId }: Tim
           }}
         />
       </div>
-    </>
+      {children}
+    </div>
   )
 }

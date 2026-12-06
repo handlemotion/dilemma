@@ -97,6 +97,8 @@ describe('timeline tracks', () => {
     const named = { id: 'custom', name: 'Animation', base: false, muted: false, tracks }
     const layered = { ...primitiveClip, tracks: [], layers: [named] }
     expect(rowShape(timelineRows(cube, layered))).toEqual(transform(1))
+    const muted = { ...layered, layers: [{ ...named, muted: true }] }
+    expect(rowShape(timelineRows(cube, muted))).toEqual([['Animation', 1, 1], ...transform(2)])
     const second = { ...named, id: 'second', name: 'Second' }
     expect(rowShape(timelineRows(cube, { ...layered, layers: [named, second] }))).toEqual([
       ['Second', 1, 1],

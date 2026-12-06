@@ -160,9 +160,9 @@ export function timelineRows(
   const palette = ['#8745e8', '#4089e5', '#ce584a', '#29937d', '#bc8519']
   const primitive = primitiveShape(character.source.uri)
   // An object with one layer lists its properties straight under it; layers show once there
-  // are two.
+  // are two. A muted sole layer keeps its row, which holds its only unmute control.
   const isGrouped = (layer: TransformLayer) =>
-    (clip.layers?.length ?? 0) > 1 &&
+    ((clip.layers?.length ?? 0) > 1 || layer.muted) &&
     !layer.base &&
     !(
       primitive &&

@@ -1,4 +1,5 @@
 import {
+  axisCurves,
   migrate,
   setSceneWorkArea,
   emptyDocument,
@@ -16,6 +17,7 @@ import {
   selectedLayers,
   selectJoints,
   selectLayerHeader,
+  keyProperty,
   toggleAxisKey,
   toggleLayers,
 } from './animation.ts'
@@ -130,6 +132,53 @@ it('adds and removes a key on one axis at the playhead', () => {
   expect(editor.getState().history.steps.at(-1)).toBe('Key position Y at frame 5')
   toggleAxisKey(target)
   expect(positionY()?.map(({ frame }) => frame)).toEqual([0])
+})
+
+it('keys a property with no keys at the value it shows, and clears its staged edit', () => {
+  const character: Character = {
+    id: 'ball',
+    name: 'Ball',
+    source: { uri: 'primitive:sphere' },
+    skeleton: {
+      joints: [
+        {
+          id: 'root',
+          name: 'Root',
+          parent: -1,
+          rest: { translation: [0, 1, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+        },
+      ],
+    },
+  }
+  const joint = { characterId: character.id, joint: 0 }
+  const clip = {
+    id: 'take',
+    name: 'Ball',
+    characterId: character.id,
+    ...emptyDocument().sceneTiming,
+    tracks: [],
+  }
+  editor.load({ ...emptyDocument(), characters: [character], clips: [clip] })
+  editor.setPlayhead({ clipId: clip.id, frame: 4 })
+  selectJoints([joint])
+  const edit = beginTransform(joint)
+  edit.preview({ channel: 'translations', value: [2, 1, 0] })
+  edit.finish(true)
+  expect(useUi.getState().unkeyedTransforms).toHaveLength(1)
+
+  keyProperty({ layerId: undefined, joint: 0, property: 'translations' })
+  const position = axisCurves(activeClip()?.tracks[0]?.translations, 'translations')
+  expect(position.map((axis) => axis.map(({ frame, value }) => [frame, value]))).toEqual([
+    [[4, 2]],
+    [[4, 1]],
+    [[4, 0]],
+  ])
+  expect(useUi.getState().unkeyedTransforms).toEqual([])
+
+  keyProperty({ layerId: undefined, joint: 0, property: 'scales' })
+  const scale = axisCurves(activeClip()?.tracks[0]?.scales, 'scales')
+  expect(scale.map((axis) => axis.map(({ value }) => value))).toEqual([[1], [1], [1]])
+  expect(editor.getState().history.steps.at(-1)).toBe('Key scale at frame 4')
 })
 
 function positionY() {

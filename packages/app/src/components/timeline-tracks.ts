@@ -21,6 +21,9 @@ import {
   type JointRef,
   type JointTrack,
   type TransformLayer,
+  type Transform,
+  type Vec3,
+  type Quat,
 } from '@dilemma/core'
 
 /** Track rows match the header and the bar above the timeline, so every row lines up at 36 px. */
@@ -32,6 +35,7 @@ export const DEFAULT_TIMELINE_HEIGHT = MIN_KEY_TIMELINE_HEIGHT + 6 * TRACK_HEIGH
 export type TimelineRowId =
   | `layer:${string}`
   | `axis:${string}`
+  | `unkeyed:${string}`
   | `property:${TransformChannel}`
   | 'preview'
   | 'character'
@@ -64,7 +68,29 @@ export const PREVIEW_ROW: TimelineRow = {
   frames: [],
 }
 
-export function timelineRows(character: Character, clip: Clip): TimelineRow[] {
+export const PROPERTY_LABELS: Record<TransformChannel, string> = {
+  translations: 'Position',
+  rotations: 'Rotation',
+  scales: 'Scale',
+}
+
+export interface TimelineRowOptions {
+  /** Joints whose Transform group shows when the clip has layers: the selection. */
+  selected?: readonly number[]
+  /** List only properties with keys, as before the Transform group showed. */
+  animatedOnly?: boolean
+}
+
+/**
+ * The rows for one object. A primitive, and each selected joint when the clip has layers,
+ * always lists Position, Rotation and Scale: a property with no keys gets one row whose key
+ * toggle keys it, and a keyed property gets a row per animated axis.
+ */
+export function timelineRows(
+  character: Character,
+  clip: Clip,
+  { selected = [], animatedOnly = false }: TimelineRowOptions = {},
+): TimelineRow[] {
   const joints = character.skeleton.joints
   const summary = new Set<number>()
   const framesByJoint = new Map<number, Set<number>>()
@@ -131,56 +157,85 @@ export function timelineRows(character: Character, clip: Clip): TimelineRow[] {
   }
   const palette = ['#8745e8', '#4089e5', '#ce584a', '#29937d', '#bc8519']
   const primitive = primitiveShape(character.source.uri)
+  const isGrouped = (layer: TransformLayer) =>
+    !layer.base &&
+    !(
+      primitive &&
+      layer.base === undefined &&
+      clip.layers?.length === 1 &&
+      !layer.muted &&
+      layer.name === 'Animation'
+    )
+  // The Transform group sits in every named layer, or in the object's own tracks when it has none.
+  const anyGrouped = clip.layers?.some(isGrouped) ?? false
+  const transform = animatedOnly
+    ? []
+    : primitive
+      ? [0]
+      : clip.layers?.length
+        ? selected.filter((joint) => joints[joint])
+        : []
   function appendTracks(tracks: JointTrack[], index: number, layer?: TransformLayer) {
-    const grouped =
-      layer &&
-      !layer.base &&
-      !(
-        primitive &&
-        layer.base === undefined &&
-        clip.layers?.length === 1 &&
-        !layer.muted &&
-        layer.name === 'Animation'
-      )
+    const grouped = layer && isGrouped(layer)
+    const always =
+      grouped || (!anyGrouped && (layer ? clip.layers?.length === 1 : !clip.layers?.length))
+        ? transform
+        : []
     const frames = new Set<number>()
     const children: TimelineRow[] = []
     const color = layer?.muted ? '#9093a2' : palette[index % palette.length]!
-    for (const track of tracks) {
-      const joint = joints[track.joint]
+    const order = [
+      ...tracks.map((track) => track.joint),
+      ...always.filter((joint) => !tracks.some((track) => track.joint === joint)),
+    ]
+    for (const jointIndex of order) {
+      const joint = joints[jointIndex]
       if (!joint) continue
+      const track = tracks.find((entry) => entry.joint === jointIndex)
+      const prefix = joints.length === 1 ? '' : joint.name + ' · '
       for (const property of TRANSFORM_CHANNELS) {
-        const channel = track[property]
-        if (!channel) continue
-        const curves = axisCurves(channel, property)
-        const rest =
-          property === 'rotations'
-            ? rotationAxes(joint.rest.rotation)
-            : property === 'scales'
-              ? joint.rest.scale
-              : joint.rest.translation
-        const varying = CURVE_AXES.filter((axis) =>
-          curves[axis].some((key) => Math.abs(key.value - rest[axis]) > 1e-6),
-        )
-        const axes = channel.curves || !varying.length ? CURVE_AXES : varying
-        for (const f of keyFrames(channel)) frames.add(f)
-        for (const axis of axes) {
-          if (!curves[axis].length) continue
-          const label = { translations: 'Position', rotations: 'Rotation', scales: 'Scale' }[
-            property
-          ]
-          const prefix = joints.length === 1 ? '' : joint.name + ' · '
+        const channel = track?.[property]
+        const label = PROPERTY_LABELS[property]
+        const before = children.length
+        if (channel) {
+          const curves = axisCurves(channel, property)
+          const rest =
+            property === 'rotations'
+              ? rotationAxes(joint.rest.rotation)
+              : property === 'scales'
+                ? joint.rest.scale
+                : joint.rest.translation
+          const varying = CURVE_AXES.filter((axis) =>
+            curves[axis].some((key) => Math.abs(key.value - rest[axis]) > 1e-6),
+          )
+          const axes = channel.curves || !varying.length ? CURVE_AXES : varying
+          for (const f of keyFrames(channel)) frames.add(f)
+          for (const axis of axes) {
+            if (!curves[axis].length) continue
+            children.push({
+              id: `axis:${JSON.stringify([layer?.id ?? null, jointIndex, property, axis])}`,
+              name: prefix + label + ' ' + 'XYZ'[axis],
+              ...(layer && { owner: layer.id }),
+              joint: jointIndex,
+              property,
+              axis,
+              color,
+              depth: grouped ? 2 : 1,
+              frames: curves[axis].map((k) => k.frame),
+            })
+          }
+        }
+        if (children.length === before && always.includes(jointIndex))
           children.push({
-            id: `axis:${JSON.stringify([layer?.id ?? null, track.joint, property, axis])}`,
-            name: prefix + label + ' ' + 'XYZ'[axis],
+            id: `unkeyed:${JSON.stringify([layer?.id ?? null, jointIndex, property])}`,
+            name: prefix + label,
             ...(layer && { owner: layer.id }),
-            joint: track.joint,
+            joint: jointIndex,
             property,
-            axis,
             color,
             depth: grouped ? 2 : 1,
-            frames: curves[axis].map((k) => k.frame),
+            frames: [],
           })
-        }
       }
     }
     for (const f of frames) summary.add(f)
@@ -224,6 +279,30 @@ export function timelineRows(character: Character, clip: Clip): TimelineRow[] {
       pending.push({ joint: child, depth: depth + 1 })
   }
   return rows
+}
+
+/** A property's three axes on one row, such as `0, 1.5, 0 m` or `0, 45, 0°`. */
+export function formatTransformValue(property: TransformChannel, axes: readonly number[]): string {
+  const digits = property === 'rotations' ? 1 : 2
+  const text = axes
+    .map((value) => {
+      const fixed = Number(value.toFixed(digits))
+      return String(Object.is(fixed, -0) ? 0 : fixed)
+    })
+    .join(', ')
+  return text + { translations: ' m', rotations: '°', scales: '' }[property]
+}
+
+/** The axes a property shows with no keys: a staged edit, or the joint's rest pose. Rotations in degrees. */
+export function restAxes(
+  rest: Transform,
+  property: TransformChannel,
+  staged?: readonly number[],
+): Vec3 {
+  if (property === 'rotations')
+    return rotationAxes(staged?.length === 4 ? (staged as Quat) : rest.rotation)
+  if (staged?.length === 3) return staged as Vec3
+  return property === 'scales' ? rest.scale : rest.translation
 }
 
 function sortedFrames(frames?: Set<number>): number[] {

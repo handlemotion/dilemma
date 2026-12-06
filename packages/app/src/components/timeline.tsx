@@ -28,6 +28,7 @@ import {
   selectJoints,
   selectedContact,
   toggleAxisKey,
+  keyProperty,
 } from '../animation.ts'
 import { commitWorkArea, editor, useEditorState } from '../editor.ts'
 import { useViewTiming } from '../sequence.ts'
@@ -62,6 +63,8 @@ import {
   keyframeInDirection,
   marqueeHitsRow,
   timelineRows,
+  formatTransformValue,
+  restAxes,
   type TimelineRow,
   type TimelineRowId,
 } from './timeline-tracks.ts'
@@ -166,9 +169,18 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
   const { start, end, fps } = timing
   const workArea = useUi((s) => s.workArea)
   const frame = playheadFrame
+  const animatedOnly = useUi((s) => s.animatedPropertiesOnly)
+  const staged = useUi((s) => s.unkeyedTransforms)
+  const selectedJointList = useMemo(
+    () => selection.joints.filter((j) => j.characterId === character?.id).map((j) => j.joint),
+    [selection.joints, character?.id],
+  )
   const allRows = useMemo(
-    () => (character && clip ? timelineRows(character, clip) : [PREVIEW_ROW]),
-    [character, clip],
+    () =>
+      character && clip
+        ? timelineRows(character, clip, { selected: selectedJointList, animatedOnly })
+        : [PREVIEW_ROW],
+    [character, clip, selectedJointList, animatedOnly],
   )
   const selectedLayer = useUi((s) => editingLayer(clip ?? undefined, s.selectedLayer))
   const renamingLayer = useUi((s) => s.renamingLayer)
@@ -1079,6 +1091,25 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                         ),
                       )
                     : undefined
+                const propertyTarget =
+                  clip && character && row.axis === undefined && row.property && joint !== null
+                    ? { layerId: row.owner, joint, property: row.property }
+                    : undefined
+                const unkeyedValue =
+                  propertyTarget &&
+                  formatTransformValue(
+                    propertyTarget.property,
+                    restAxes(
+                      character!.skeleton.joints[joint!]!.rest,
+                      propertyTarget.property,
+                      staged.find(
+                        (edit) =>
+                          edit.joint.characterId === character!.id &&
+                          edit.joint.joint === joint &&
+                          edit.key.channel === propertyTarget.property,
+                      )?.key.value,
+                    ),
+                  )
                 const curveColor = graph?.rowColors.get(row.id)
                 const keyTarget =
                   clip && row.axis !== undefined && row.property && joint !== null
@@ -1097,12 +1128,14 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                     style={{
                       height: TRACK_HEIGHT,
                       boxShadow: `inset 3px 0 ${trackColor(row)}`,
-                      paddingLeft: keyTarget
-                        ? nested
-                          ? 32
-                          : 28
-                        : 18 + Math.min(10, row.depth) * 10,
+                      paddingLeft:
+                        keyTarget || propertyTarget
+                          ? nested
+                            ? 32
+                            : 28
+                          : 18 + Math.min(10, row.depth) * 10,
                       ...(value && { paddingRight: 72 }),
+                      ...(unkeyedValue && { paddingRight: 8 + unkeyedValue.length * 7 }),
                     }}
                     data-timeline-track
                     aria-pressed={rowSelected}
@@ -1115,17 +1148,36 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                     onKeyDown={(event) => handleTimelineKey(event, row.id)}
                   >
                     {row.name}
-                    {value && (
+                    {(value ?? unkeyedValue) && (
                       <span
                         aria-hidden="true"
                         className={`absolute top-1/2 right-2 -translate-y-1/2 tabular-nums ${curveColor ? '' : 'text-faint'}`}
                         style={curveColor ? { color: curveColor } : undefined}
                       >
-                        {value}
+                        {value ?? unkeyedValue}
                       </span>
                     )}
                   </button>
                 )
+                if (propertyTarget) {
+                  const action = `Key ${row.name} at frame ${frame}`
+                  return (
+                    <div key={row.id} className="relative">
+                      {rowButton}
+                      <button
+                        type="button"
+                        className="shell-icon absolute top-1/2 z-10 size-5 -translate-y-1/2 text-faint"
+                        style={{ left: nested ? 8 : 5 }}
+                        aria-label={action}
+                        aria-pressed={false}
+                        title={action}
+                        onClick={() => keyProperty(propertyTarget)}
+                      >
+                        <Icon name="keyframe" size={12} />
+                      </button>
+                    </div>
+                  )
+                }
                 if (!keyTarget) return rowButton
                 return (
                   <div key={row.id} className="relative">

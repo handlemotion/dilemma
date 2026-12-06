@@ -8,6 +8,7 @@ import {
   editSelectedLayer,
   selectedLayers,
   keySelection,
+  toggleAnimatedProperties,
   newAnimationLayer,
 } from './animation.ts'
 import { bridge } from './bridge.ts'
@@ -109,6 +110,7 @@ export function App() {
       newAnimationLayer()
       focusSelectedLayer()
     } else if (action === 'keySelection') keySelection()
+    else if (action === 'toggleAnimatedProperties') toggleAnimatedProperties()
     else if (action === 'deleteKeys') deleteKeys()
     else if (action === 'togglePlayback') {
       const ui = useUi.getState()
@@ -483,6 +485,8 @@ function useShortcuts(run: (action: MenuAction) => void): void {
         const viewport = activeViewport()
         if (!viewport?.cancelTransform() && !viewport?.cancelSelection()) editor.select([])
       } else if (e.key.toLowerCase() === 's' && !mod && !e.altKey && !e.repeat) keySelection()
+      else if (e.key.toLowerCase() === 'u' && !mod && !e.altKey && !e.repeat)
+        toggleAnimatedProperties()
       else if (
         (e.key === 'Delete' || e.key === 'Backspace') &&
         !mod &&

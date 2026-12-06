@@ -480,6 +480,55 @@ export function toggleAxisKey(target: {
   editor.run(setAxisCurves(clip.id, joint, property, curves, label, layerId))
 }
 
+/** Lists only keyed properties in the timeline, or every Transform property again, and opens the object. */
+export function toggleAnimatedProperties(): void {
+  const ui = useUi.getState()
+  ui.toggleAnimatedPropertiesOnly()
+  const clip = activeClip()
+  if (clip) ui.setExpandedTimelineCharacter(clip.characterId)
+}
+
+/** Keys every axis of a property with no keys yet, at the value it shows, in the given layer. */
+export function keyProperty(target: {
+  layerId: string | undefined
+  joint: number
+  property: TransformChannel
+}): void {
+  const clip = activeClip()
+  const character = clip && findCharacter(editor.getState().doc, clip.characterId)
+  const ui = useUi.getState()
+  if (!clip || !character || ui.rigSetup || ui.transformDraft) return
+  const { layerId, joint, property } = target
+  const rest = character.skeleton.joints[joint]?.rest
+  if (!rest) return
+  const staged = ui.unkeyedTransforms.find(
+    (edit) =>
+      edit.joint.characterId === character.id &&
+      edit.joint.joint === joint &&
+      edit.key.channel === property,
+  )
+  const value =
+    staged?.key.channel === property
+      ? staged.key.value
+      : { translations: rest.translation, rotations: rest.rotation, scales: rest.scale }[property]
+  const key = { channel: property, value } as TransformKey
+  const frame = keyFrame()
+  const name = { translations: 'position', rotations: 'rotation', scales: 'scale' }[property]
+  ui.setPlaying(false)
+  editor.run(
+    setTransformKeys(
+      clip.id,
+      frame,
+      [{ joint, key }],
+      [],
+      `Key ${name} at frame ${frame}`,
+      layerId,
+    ),
+    { clipId: clip.id, frame },
+  )
+  if (staged) ui.setUnkeyedTransforms(ui.unkeyedTransforms.filter((edit) => edit !== staged))
+}
+
 function channelHasKeys(channel: KeyChannel | undefined): boolean {
   return !!(channel?.curves?.some((axis) => axis.length) || channel?.frames?.length)
 }

@@ -2,6 +2,7 @@ import type { Character, Clip, Transform } from '@dilemma/core'
 import { describe, expect, it } from 'vitest'
 import {
   TRACK_HEIGHT,
+  formatTransformValue,
   keyframeInDirection,
   marqueeHitsRow,
   timelineRowAt,
@@ -76,6 +77,8 @@ describe('timeline tracks', () => {
     const primitiveClip = { ...clip, tracks }
     const baseRows = timelineRows(cube, primitiveClip).slice(1)
     expect(baseRows.map((row) => [row.name, row.depth])).toEqual([
+      ['Position', 1],
+      ['Rotation', 1],
       ['Scale X', 1],
       ['Scale Z', 1],
     ])
@@ -83,9 +86,49 @@ describe('timeline tracks', () => {
     const namedRows = timelineRows(cube, { ...primitiveClip, tracks: [], layers: [named] }).slice(1)
     expect(namedRows.map((row) => [row.name, row.depth])).toEqual([
       ['Animation', 1],
+      ['Position', 2],
+      ['Rotation', 2],
       ['Scale X', 2],
       ['Scale Z', 2],
     ])
+    const animated = timelineRows(cube, primitiveClip, { animatedOnly: true }).slice(1)
+    expect(animated.map((row) => row.name)).toEqual(['Scale X', 'Scale Z'])
+  })
+
+  it('always lists an unanimated object’s Transform group, each property with its own key toggle', () => {
+    const sphere = {
+      ...character,
+      source: { uri: 'primitive:sphere' },
+      skeleton: { joints: [character.skeleton.joints[0]!] },
+    }
+    const rows = timelineRows(sphere, { ...clip, tracks: [] })
+    expect(rows.map((row) => [row.id, row.property, row.axis])).toEqual([
+      ['character', undefined, undefined],
+      ['unkeyed:[null,0,"translations"]', 'translations', undefined],
+      ['unkeyed:[null,0,"rotations"]', 'rotations', undefined],
+      ['unkeyed:[null,0,"scales"]', 'scales', undefined],
+    ])
+    expect(timelineRows(sphere, { ...clip, tracks: [] }, { animatedOnly: true })).toHaveLength(1)
+  })
+
+  it('lists the Transform group of selected joints in each named layer of a rig', () => {
+    const layer = { id: 'l1', name: 'Layer 1', base: false, muted: false, tracks: [] }
+    const base = { id: 'b', name: 'Object transforms', base: true, muted: false, tracks: [] }
+    const layered = { ...clip, tracks: [], layers: [base, layer] }
+    expect(timelineRows(character, layered).map((row) => row.name)).toEqual(['Dancer', 'Layer 1'])
+    expect(timelineRows(character, layered, { selected: [3] }).map((row) => row.name)).toEqual([
+      'Dancer',
+      'Layer 1',
+      'Wrist · Position',
+      'Wrist · Rotation',
+      'Wrist · Scale',
+    ])
+  })
+
+  it('formats a property’s three axes on one row', () => {
+    expect(formatTransformValue('translations', [0, 1.5, -0.001])).toBe('0, 1.5, 0 m')
+    expect(formatTransformValue('rotations', [0, 45, 12.34])).toBe('0, 45, 12.3°')
+    expect(formatTransformValue('scales', [1, 1, 1])).toBe('1, 1, 1')
   })
 
   it('resolves rows correctly at the pinned summary boundary and after a partial scroll', () => {

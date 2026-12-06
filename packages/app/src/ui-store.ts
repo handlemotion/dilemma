@@ -168,6 +168,9 @@ interface UiState {
   setSelectedContact(contact: UiState['selectedContact']): void
   activeTimelineRow: TimelineRowRef | null
   expandedTimelineCharacterId: string | null
+  /** The timeline lists only properties with keys, like After Effects' U. */
+  animatedPropertiesOnly: boolean
+  toggleAnimatedPropertiesOnly(): void
   setActiveTimelineRow(row: TimelineRowRef | null): void
   setExpandedTimelineCharacter(id: string | null): void
   setTimelineRange(range: TimelineRange | null): void
@@ -275,6 +278,9 @@ export const useUi = create<UiState>((set) => ({
   setSelectedContact: (selectedContact) => set({ selectedContact }),
   activeTimelineRow: null,
   expandedTimelineCharacterId: null,
+  animatedPropertiesOnly: false,
+  toggleAnimatedPropertiesOnly: () =>
+    set((state) => ({ animatedPropertiesOnly: !state.animatedPropertiesOnly })),
   setActiveTimelineRow: (activeTimelineRow) => set({ activeTimelineRow }),
   setExpandedTimelineCharacter: (expandedTimelineCharacterId) =>
     set({ expandedTimelineCharacterId }),

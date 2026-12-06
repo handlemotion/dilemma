@@ -142,6 +142,14 @@ const glyphs = {
       <circle cx="16.5" cy="4.5" r="1.75" />
     </>
   ),
+  motionPathView: (
+    <>
+      <rect x="2.75" y="3.75" width="14.5" height="12.5" rx="2" />
+      <rect x="4.75" y="5.75" width="5.5" height="3.75" rx="0.75" />
+      <path d="M6.25 14c2-.5 3.25-1.75 4.75-3.5s2.5-2.25 4-2.25" />
+      <circle cx="11" cy="10.5" r="1" />
+    </>
+  ),
 }
 
 export type ActionIconName = keyof typeof glyphs

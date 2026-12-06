@@ -2,7 +2,7 @@ import { useMemo, useRef } from 'react'
 import type { MenuAction } from '../../electron/ipc.ts'
 import { keySelection, resetSelection, resetTarget } from '../animation.ts'
 import { useEditorState } from '../editor.ts'
-import { motionTrailTarget } from '../motion-trail.ts'
+import { motionPathSources } from '../motion-path.ts'
 import { endTween, previewTween, tweenTarget } from '../tween.ts'
 import { useUi } from '../ui-store.ts'
 import { ToolButton, ToolTip } from './tool-button.tsx'
@@ -253,21 +253,33 @@ export function ResetTools() {
 
 export function MotionDisplayTools() {
   const state = useEditorState()
-  const showTrails = useUi((s) => s.showMotionTrails)
+  const mode = useUi((s) => s.motionPaths)
   const rigSetup = useUi((s) => Boolean(s.rigSetup))
-  const canTrail = Boolean(motionTrailTarget(state))
+  const canShow = motionPathSources(state).length > 0
+  const toggle = (next: 'object' | 'camera') =>
+    useUi.getState().setMotionPaths(mode === next ? 'off' : next)
+  const hint = canShow || mode !== 'off' ? undefined : 'Select an object or joint with animation'
   return (
     <div role="group" aria-label="Motion display">
       <ToolButton
-        label="Motion Trails"
-        hint={
-          canTrail || showTrails ? undefined : 'Select one joint or pose control in an active clip'
-        }
+        label="Motion Paths"
+        hint={hint}
         demo="motionTrails"
         icon="motionTrails"
-        pressed={showTrails && !rigSetup}
-        disabled={rigSetup || (!canTrail && !showTrails)}
-        onClick={() => useUi.getState().setShowMotionTrails(!showTrails)}
+        pressed={mode === 'object' && !rigSetup}
+        disabled={rigSetup || (!canShow && mode !== 'object')}
+        onClick={() => toggle('object')}
+      />
+      <ToolButton
+        label="Motion Paths Only"
+        hint={
+          hint ??
+          'Hides the objects to show their paths alone, with the shot through its camera at the top left'
+        }
+        icon="motionPathView"
+        pressed={mode === 'camera' && !rigSetup}
+        disabled={rigSetup || (!canShow && mode !== 'camera')}
+        onClick={() => toggle('camera')}
       />
     </div>
   )

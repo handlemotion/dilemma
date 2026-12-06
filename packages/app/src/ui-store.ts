@@ -48,6 +48,8 @@ export function toolProperty(mode: TransformMode): KeyProperty {
         : 'rotations'
 }
 
+export type MotionPathMode = 'off' | 'object' | 'camera'
+
 export const PLAYBACK_SPEEDS = [0.25, 0.5, 1, 1.5, 2] as const
 
 type PlaybackSpeed = (typeof PLAYBACK_SPEEDS)[number]
@@ -217,8 +219,9 @@ interface UiState {
   setPlaybackSpeed(speed: PlaybackSpeed): void
   autoKey: boolean
   setAutoKey(autoKey: boolean): void
-  showMotionTrails: boolean
-  setShowMotionTrails(visible: boolean): void
+  /** Motion paths drawn on the objects, or around the shot's camera with its view inset. */
+  motionPaths: MotionPathMode
+  setMotionPaths(mode: MotionPathMode): void
   /** The Tween dial while it is dragged, from -100 (the previous key) to 100 (the next). */
   tweenDrag: number | null
   setTweenDrag(value: number | null): void
@@ -352,8 +355,8 @@ export const useUi = create<UiState>((set) => ({
   setPlaybackSpeed: (playbackSpeed) => set({ playbackSpeed }),
   autoKey: false,
   setAutoKey: (autoKey) => set({ autoKey }),
-  showMotionTrails: false,
-  setShowMotionTrails: (showMotionTrails) => set({ showMotionTrails }),
+  motionPaths: 'off',
+  setMotionPaths: (motionPaths) => set({ motionPaths }),
   tweenDrag: null,
   setTweenDrag: (tweenDrag) => set({ tweenDrag }),
   unkeyedTransforms: [],

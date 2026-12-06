@@ -96,6 +96,8 @@ const recovery = new Recovery(app.getPath('userData'))
 const unsaved = new WeakSet<WebContents>()
 /** Pages whose window is closing for good: they keep nothing aside any more. */
 const released = new WeakSet<WebContents>()
+/** Pages that chose to restore kept work and have not yet loaded it. */
+const restoring = new WeakSet<WebContents>()
 let quitting = false
 app.on('before-quit', () => {
   quitting = true
@@ -136,7 +138,9 @@ async function confirmClose(window: BrowserWindow, crashed: boolean): Promise<bo
     if (response === 0 && !(await saveFromPage(contents))) return false
   }
   released.add(contents)
-  await recovery.clear().catch((error: unknown) => console.error(error))
+  // (work the page chose to restore but never loaded stays, to be offered again)
+  if (!restoring.has(contents))
+    await recovery.clear().catch((error: unknown) => console.error(error))
   return true
 }
 
@@ -205,6 +209,11 @@ function createWindow(): BrowserWindow {
   let mayClose = false
   window.webContents.on('render-process-gone', () => {
     crashed = true
+  })
+  // A reloaded page is a new page: its own unsaved work is what the close prompt asks about.
+  window.webContents.on('did-start-loading', () => {
+    crashed = false
+    unsaved.delete(window.webContents)
   })
   window.on('close', (event) => {
     if (mayClose) return
@@ -469,11 +478,30 @@ void app.whenReady().then(() => {
       await recovery.clear()
       return null
     }
-    const doc = migrate(kept.doc)
-    const dir = kept.projectPath ? path.dirname(kept.projectPath) : app.getPath('home')
-    const sources = await sourcesOf(doc, dir)
-    if (kept.projectPath) projectFiles.add(kept.projectPath)
-    return { path: kept.projectPath, doc, sources }
+    restoring.add(event.sender)
+    try {
+      const doc = migrate(kept.doc)
+      const dir = kept.projectPath ? path.dirname(kept.projectPath) : app.getPath('home')
+      const sources = await sourcesOf(doc, dir)
+      if (kept.projectPath) projectFiles.add(kept.projectPath)
+      return { path: kept.projectPath, doc, sources }
+    } catch (error) {
+      restoring.delete(event.sender)
+      const aside = await recovery.setAside()
+      throw new Error(
+        `${error instanceof Error ? error.message : String(error)}${aside ? ` The unsaved work was kept in ${aside}.` : ''}`,
+        { cause: error },
+      )
+    }
+  })
+  ipcMain.handle(Channels.recovered, async (event, done: unknown) => {
+    if (!restoring.has(event.sender)) return null
+    restoring.delete(event.sender)
+    return done === true ? null : recovery.setAside()
+  })
+  ipcMain.on(Channels.discardRecovery, (event) => {
+    if (!released.has(event.sender) && !restoring.has(event.sender))
+      recovery.clear().catch((error: unknown) => console.error(error))
   })
 
   buildMenu()

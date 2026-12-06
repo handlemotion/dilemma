@@ -16,6 +16,8 @@ export const Channels = {
   autosave: 'dilemma:autosave',
   dirty: 'dilemma:dirty',
   recover: 'dilemma:recover',
+  recovered: 'dilemma:recovered',
+  discardRecovery: 'dilemma:discard-recovery',
   saveBeforeClose: 'dilemma:save-before-close',
   savedBeforeClose: 'dilemma:saved-before-close',
 } as const
@@ -81,6 +83,10 @@ export interface DilemmaBridge {
   setDirty(dirty: boolean): void
   /** Work kept from a session that did not end cleanly, if the user chooses to restore it. */
   recover(): Promise<OpenedProject | null>
+  /** Whether recovered work loaded. If not, it is set aside: resolves where, or null. */
+  recovered(loaded: boolean): Promise<string | null>
+  /** The work is back to what was saved: drop what autosave kept. */
+  discardRecovery(): void
   /** Save before the window closes. The listener resolves whether the work is now saved. */
   onSaveBeforeClose(listener: () => Promise<boolean>): () => void
 }

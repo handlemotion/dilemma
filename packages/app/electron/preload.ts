@@ -20,6 +20,8 @@ const bridge: DilemmaBridge = {
   autosave: (document, path) => ipcRenderer.send(Channels.autosave, document, path),
   setDirty: (dirty) => ipcRenderer.send(Channels.dirty, dirty),
   recover: () => ipcRenderer.invoke(Channels.recover),
+  recovered: (loaded) => ipcRenderer.invoke(Channels.recovered, loaded),
+  discardRecovery: () => ipcRenderer.send(Channels.discardRecovery),
   onSaveBeforeClose(listener) {
     const handler = () =>
       void listener().then(

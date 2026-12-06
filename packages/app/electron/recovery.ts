@@ -57,6 +57,23 @@ export class Recovery {
   }
 
   /**
+   * Move what was kept out of the way, as `recovery-<when>.json` beside it, where no later
+   * keep or clear touches it: for work that could not be restored. Where it went, or null.
+   */
+  setAside(): Promise<string | null> {
+    return this.#then(async () => {
+      const aside = this.file.replace(/\.json$/, `-${this.#now()}.json`)
+      try {
+        await fs.rename(this.file, aside)
+        return aside
+      } catch (error) {
+        if (missing(error)) return null
+        throw error
+      }
+    })
+  }
+
+  /**
    * Work kept after the last clean save or exit, to offer back at launch. A recovery file
    * that is stale is removed; one that cannot be read is set aside, never written over.
    */

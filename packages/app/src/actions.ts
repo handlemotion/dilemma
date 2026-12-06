@@ -38,7 +38,10 @@ const unsubscribeProject = editor.subscribe(({ doc }) => {
   else autosave?.saved()
 })
 const unsubscribeDirty = useUi.subscribe((ui, before) => {
-  if (ui.projectDirty !== before.projectDirty) bridge?.setDirty(ui.projectDirty)
+  if (ui.projectDirty === before.projectDirty) return
+  bridge?.setDirty(ui.projectDirty)
+  // Back to what was saved, by undo or by opening another project: nothing is left to recover.
+  if (!ui.projectDirty && autosave) bridge?.discardRecovery()
 })
 import.meta.hot?.dispose(() => {
   unsubscribeProject()
@@ -60,9 +63,23 @@ export async function protectWork(): Promise<void> {
   })
   try {
     const recovered = await desktop.recover()
-    if (recovered) await openProject(recovered)
+    if (recovered) {
+      await openProject(recovered)
+      const loaded = useUi.getState().projectDirty
+      const aside = await desktop.recovered(loaded)
+      if (aside) {
+        const ui = useUi.getState()
+        ui.setError(
+          `${ui.error ?? 'Could not restore unsaved work.'} The unsaved work was kept in ${aside}.`,
+        )
+      }
+    }
   } catch (error) {
-    useUi.getState().setError(error instanceof Error ? error.message : String(error))
+    const message = error instanceof Error ? error.message : String(error)
+    // (without the "Error invoking remote method" Electron puts before errors from main)
+    useUi
+      .getState()
+      .setError(message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))
   } finally {
     autosave ??= autosaver(() => {
       const ui = useUi.getState()

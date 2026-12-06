@@ -84,6 +84,18 @@ describe('Recovery', () => {
     expect(fs.existsSync(recovery.file)).toBe(false)
   })
 
+  it('moves work it could not restore where later keeps and clears leave it', async () => {
+    const recovery = new Recovery(dir, now)
+    await recovery.keep(doc, null)
+    time = 9000
+    const aside = await recovery.setAside()
+    expect(aside).toBe(path.join(dir, 'recovery-9000.json'))
+    await recovery.keep({ ...doc, n: 2 }, null)
+    await recovery.clear()
+    expect(JSON.parse(fs.readFileSync(aside!, 'utf8')).doc).toEqual(doc)
+    expect(await recovery.setAside()).toBeNull()
+  })
+
   it('creates the folder it keeps work in', async () => {
     const recovery = new Recovery(path.join(dir, 'userData'), now)
     await recovery.keep(doc, null)

@@ -475,7 +475,7 @@ body {
 }
 
 .viewport-toaster [data-sonner-toast][data-expanded='false'][data-front='false'] .viewport-notice {
-  background: color-mix(in oklab, var(--color-notice), black 45%);
+  background: color-mix(in oklab, var(--color-notice), black 22%);
   color: transparent;
 }
 

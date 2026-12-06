@@ -21,7 +21,8 @@ export type TransformMode = 'translate' | 'rotate' | 'scale' | 'ik'
 export interface TransformEvents {
   transformStart(joint: JointRef): void
   transformChange(key: PoseKey | null): void
-  transformEnd(commit: boolean): void
+  /** `reason` says why a drag ended other than by a release, for the debug log. */
+  transformEnd(commit: boolean, reason?: string): void
 }
 
 /** Adapts three.js handles to changes in one joint's local transform. */
@@ -79,10 +80,9 @@ export class TransformGizmo {
   }
 
   setMode(mode: TransformMode): void {
-    if (mode === this.mode) return
-    this.cancel()
+    // A mode key pressed mid-drag waits for the release instead of throwing the drag away.
     this.mode = mode
-    this.setEditMode(mode)
+    if (!this.dragging) this.setEditMode(mode)
   }
 
   private setEditMode(mode: TransformMode): void {
@@ -111,8 +111,9 @@ export class TransformGizmo {
     this.world.fromArray(pose.world, joint.joint * WORLD_STRIDE)
     this.proxy.position.setFromMatrixPosition(this.world)
     const kind = this.control ? controlKind(this.control) : undefined
-    this.fk = kind === 'fk'
-    // A control decides its own handle; W, E and R pick the handle for plain joints.
+    // E turns a hand, foot or the hips on its own rotation track; W moves it again.
+    const turn = this.mode === 'rotate' && (kind === 'target' || kind === 'translation')
+    this.fk = kind === 'fk' || turn
     this.setEditMode(
       kind === 'rotation' || this.fk
         ? 'rotate'
@@ -232,15 +233,15 @@ export class TransformGizmo {
     return true
   }
 
-  finish(pointerId: number): boolean {
-    return pointerId === this.draggingPointer && this.end(true)
+  finish(pointerId: number, reason?: string): boolean {
+    return pointerId === this.draggingPointer && this.end(true, reason)
   }
 
-  cancel(pointerId = this.draggingPointer): boolean {
-    return pointerId === this.draggingPointer && this.end(false)
+  cancel(pointerId = this.draggingPointer, reason = 'cancelled'): boolean {
+    return pointerId === this.draggingPointer && this.end(false, reason)
   }
 
-  private end(commit: boolean): boolean {
+  private end(commit: boolean, reason?: string): boolean {
     const pointer = this.draggingPointer
     if (pointer === null) return false
     this.draggingPointer = null
@@ -248,7 +249,7 @@ export class TransformGizmo {
     this.directTranslate = false
     this.controls.pointerUp(null)
     if (this.canvas.hasPointerCapture(pointer)) this.canvas.releasePointerCapture(pointer)
-    this.events.transformEnd(commit)
+    this.events.transformEnd(commit, reason)
     return true
   }
 

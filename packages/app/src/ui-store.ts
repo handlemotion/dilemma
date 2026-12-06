@@ -14,7 +14,6 @@ import {
 import type {
   TransformMode,
   TransformPreview,
-  ViewportControlHover,
   ViewportDisplay,
   ViewportMarquee,
 } from '@dilemma/view'
@@ -170,8 +169,6 @@ interface UiState {
   projectDirty: boolean
   viewportSettings: ViewportSettings
   setViewportSettings(settings: Partial<ViewportSettings>): void
-  hoveredControl: ViewportControlHover | null
-  setHoveredControl(hover: ViewportControlHover | null): void
   viewportMarquee: ViewportMarquee | null
   setViewportMarquee(rect: ViewportMarquee | null): void
   rigSetup: RigSetupDraft | null
@@ -284,9 +281,6 @@ export const useUi = create<UiState>((set) => ({
   },
   setViewportSettings: (settings) =>
     set((state) => ({ viewportSettings: { ...state.viewportSettings, ...settings } })),
-  hoveredControl: null,
-  setHoveredControl: (hoveredControl) =>
-    set((state) => (state.hoveredControl === hoveredControl ? state : { hoveredControl })),
   viewportMarquee: null,
   setViewportMarquee: (viewportMarquee) => set({ viewportMarquee }),
   rigSetup: null,

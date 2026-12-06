@@ -89,8 +89,12 @@ export function bakeLimbDrag(
     const b = after.local
     const dot =
       a[o]! * b[o]! + a[o + 1]! * b[o + 1]! + a[o + 2]! * b[o + 2]! + a[o + 3]! * b[o + 3]!
+    // Imported rest rotations are not always unit length, so compare directions only.
+    const lengths =
+      Math.hypot(a[o]!, a[o + 1]!, a[o + 2]!, a[o + 3]!) *
+      Math.hypot(b[o]!, b[o + 1]!, b[o + 2]!, b[o + 3]!)
     // About a hundredth of a degree: below that a change is solver noise, not the drag.
-    if (1 - Math.abs(dot) <= 1e-8) continue
+    if (!lengths || 1 - Math.abs(dot) / lengths <= 1e-8) continue
     const value: [number, number, number, number] = [b[o]!, b[o + 1]!, b[o + 2]!, b[o + 3]!]
     const owner = owners.get(joint)
     if (owner) controlKeys.push({ channel: 'control', control: owner, value })

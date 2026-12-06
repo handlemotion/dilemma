@@ -1,5 +1,5 @@
 import { debugLog } from '../debug-log.ts'
-import { CONTROL_LABELS, RIG_ROLES, setAxisCurves, type JointRef } from '@dilemma/core'
+import { RIG_ROLES, setAxisCurves, type JointRef } from '@dilemma/core'
 import { Viewport, type RigSetupPreview } from '@dilemma/view'
 import { useCallback, useEffect, useRef } from 'react'
 import { beginTransform, selectJoints } from '../animation.ts'
@@ -60,7 +60,6 @@ export function ViewportPanel() {
   const guide = useRef<HTMLElement>(null)
   const view = useRef<Viewport>(null)
   const marquee = useUi((s) => s.viewportMarquee)
-  const hovered = useUi((s) => s.hoveredControl)
   const setup = useUi((s) => s.rigSetup)
   const setupCharacter = useEditorState(({ doc }) =>
     doc.characters.find(({ id }) => id === setup?.characterId),
@@ -113,14 +112,14 @@ export function ViewportPanel() {
         selectJoints([...joints, ...hits.filter((joint) => !existing.has(jointKey(joint)))])
       },
       marquee: useUi.getState().setViewportMarquee,
-      hoverControl: useUi.getState().setHoveredControl,
       transformStart(joint) {
         transform = beginTransform(joint)
       },
       transformChange(key) {
         transform?.preview(key)
       },
-      transformEnd(commit) {
+      transformEnd(commit, reason) {
+        if (reason) debugLog('transform interrupted', { reason, commit })
         transform?.finish(commit)
         transform = undefined
       },
@@ -251,19 +250,6 @@ export function ViewportPanel() {
           guideRef={attachGuide}
           returnFocus={() => canvas.current?.focus()}
         />
-      )}
-      {hovered && (
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-full rounded-md bg-ink px-1.5 py-0.5 text-[11px] whitespace-nowrap text-white"
-          style={{
-            left: `clamp(45px, ${hovered.x}px, calc(100% - 45px))`,
-            top: Math.max(22, hovered.y - 14),
-          }}
-        >
-          {CONTROL_LABELS[hovered.control]}
-          {hovered.outOfReach && ' · Out of reach'}
-        </span>
       )}
       {marquee && (
         <div

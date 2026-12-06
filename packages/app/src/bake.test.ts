@@ -234,3 +234,54 @@ it('commits a staged hand drag as FK keys when the handle is keyed by hand', asy
   editor.load(emptyDocument())
   useUi.setState(useUi.getInitialState())
 })
+
+it('leaves joints the drag did not move unkeyed when their rest rotation is not unit length', () => {
+  const target = character()
+  const s = Math.SQRT1_2 * 0.99995
+  target.skeleton.joints.push({
+    parent: 8,
+    id: 'helper',
+    name: 'helper',
+    rest: { translation: [0.1, 0, 0], rotation: [0, 0, s, s], scale: [1, 1, 1] },
+  })
+  const { pose: rest } = solved(target, undefined, 4)
+  const foot = CONTROL_IDS.indexOf('leg.L/ik')
+  const baked = bakeLimbDrag(target, undefined, 4, [], {
+    joint: 3,
+    key: {
+      channel: 'control',
+      control: 'leg.L/ik',
+      value: [
+        rest.controlPositions[foot * 3]!,
+        rest.controlPositions[foot * 3 + 1]! + 0.2,
+        rest.controlPositions[foot * 3 + 2]! + 0.1,
+      ],
+    },
+  })
+  expect(baked.keys.length).toBeGreaterThan(0)
+  expect(baked.keys.map(({ joint }) => joint)).not.toContain(12)
+})
+
+it('resets a hips rotation made with E, and labels the step', async () => {
+  const { editor } = await import('./editor.ts')
+  const { useUi } = await import('./ui-store.ts')
+  const { activeClip, beginTransform, resetSelection, resetTarget, selectJoints } =
+    await import('./animation.ts')
+  const { emptyDocument } = await import('@dilemma/core')
+  const target = character()
+  editor.load({ ...emptyDocument(), characters: [target] })
+  const joint = { characterId: target.id, joint: 0, control: 'spine/hips' as const }
+  selectJoints([joint])
+  useUi.getState().setAutoKey(true)
+  const edit = beginTransform(joint)
+  edit.preview({ channel: 'rotations', value: [0, Math.SQRT1_2, 0, Math.SQRT1_2] })
+  edit.finish(true)
+  const hips = () => activeClip()?.tracks.find((track) => track.joint === 0)?.rotations?.values
+  expect(hips()?.[1]).toBeCloseTo(Math.SQRT1_2)
+  expect(resetTarget(editor.getState())?.rotation).toBe(true)
+  resetSelection('rotation')
+  expect(hips()).toEqual([0, 0, 0, 1])
+  expect(editor.getState().history.steps.at(-1)).toBe('Reset hips at frame 0')
+  editor.load(emptyDocument())
+  useUi.setState(useUi.getInitialState())
+})

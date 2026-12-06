@@ -21,6 +21,7 @@ import {
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js'
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js'
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js'
+import { SELECTION_COLOR } from './selection-outline.ts'
 
 const HIT_TOLERANCE = 7
 const FK_PICK_BIAS = 4
@@ -146,7 +147,7 @@ export class PoseControls {
     right: strokeMaterial('#d23c3c'),
     pinned: strokeMaterial('#12816a'),
     warning: strokeMaterial('#d9802a'),
-    selected: strokeMaterial('#101418', 2.25),
+    selected: strokeMaterial(SELECTION_COLOR, 2.5),
   }
   private geometries = new Map<Shape, LineSegmentsGeometry>()
   private tetherMaterial = new LineBasicMaterial({

@@ -1,8 +1,9 @@
 import {
   CONTROL_IDS,
+  controlKind,
   selectedControl,
-  type ControlId,
   type Character,
+  type ControlId,
   type Clip,
   type EditorState,
   type JointRef,
@@ -44,6 +45,7 @@ import { JointOverlay } from './joints.ts'
 import { MotionTrail, type MotionTrailData } from './motion-trail.ts'
 import { MeshPicker } from './picking.ts'
 import { PoseControls } from './pose-controls.ts'
+import { SelectionOutline } from './selection-outline.ts'
 import { framingSphere, Rig, type CameraDrag, type NavigationPreferences } from './rig.ts'
 import { TransformGizmo, type TransformEvents, type TransformMode } from './transform-gizmo.ts'
 
@@ -58,7 +60,6 @@ export interface ViewportEvents extends TransformEvents {
   pick(joint: JointRef | null, additive: boolean): void
   pickBox(joints: JointRef[], additive: boolean): void
   marquee(rect: ViewportMarquee | null): void
-  hoverControl(hover: ViewportControlHover | null): void
 }
 
 export interface ViewportMarquee {
@@ -66,13 +67,6 @@ export interface ViewportMarquee {
   y: number
   width: number
   height: number
-}
-
-export interface ViewportControlHover {
-  control: ControlId
-  outOfReach: boolean
-  x: number
-  y: number
 }
 
 export interface RigSetupPreview {
@@ -148,6 +142,7 @@ export class Viewport {
   private camera = new PerspectiveCamera(35, 1, 0.01, 1000)
   private grid = new GridHelper(10, 20, '#afb6c3', '#c1c7d2')
   private motionTrail = new MotionTrail()
+  private outline = new SelectionOutline()
   private clay = new MeshStandardMaterial({ color: '#a9aeb8', roughness: 0.8 })
   private wireframe = new MeshBasicMaterial({ color: '#535c6b', wireframe: true })
   private rig: Rig
@@ -192,7 +187,6 @@ export class Viewport {
     this.gizmo = new TransformGizmo(this.scene, this.camera, canvas, events)
     canvas.addEventListener('pointerdown', this.onPointerDown)
     canvas.addEventListener('pointermove', this.onPointerMove)
-    canvas.addEventListener('pointerleave', this.clearControlHover)
     canvas.addEventListener('pointerup', this.onPointerUp)
     canvas.addEventListener('pointercancel', this.onPointerCancel)
     canvas.addEventListener('lostpointercapture', this.onPointerCancel)
@@ -207,10 +201,10 @@ export class Viewport {
     this.resize.disconnect()
     this.rig.dispose()
     this.gizmo.dispose()
+    this.outline.dispose()
     this.cancelSelection()
     this.canvas.removeEventListener('pointerdown', this.onPointerDown)
     this.canvas.removeEventListener('pointermove', this.onPointerMove)
-    this.canvas.removeEventListener('pointerleave', this.clearControlHover)
     this.canvas.removeEventListener('pointerup', this.onPointerUp)
     this.canvas.removeEventListener('pointercancel', this.onPointerCancel)
     this.canvas.removeEventListener('lostpointercapture', this.onPointerCancel)
@@ -276,7 +270,6 @@ export class Viewport {
   }
 
   setTransformMode(mode: TransformMode): void {
-    this.clearControlHover()
     this.transformMode = mode
     this.gizmo.setMode(mode)
   }
@@ -284,11 +277,11 @@ export class Viewport {
   setRigSetupPreview(preview: RigSetupPreview | null): void {
     const previous = this.setupPreview
     if (Boolean(preview) !== Boolean(previous)) {
-      this.cancelTransform()
+      this.cancelTransform('rig setup changed')
       this.cancelSelection()
-      this.clearControlHover()
     }
     this.setupPreview = preview
+    if (Boolean(preview) !== Boolean(previous) && this.state) this.paintSelection(this.state)
     this.canvas.style.cursor = preview?.picking ? 'crosshair' : ''
     this.updateGizmo()
     const controls = this.rig.controls
@@ -399,8 +392,8 @@ export class Viewport {
     }
   }
 
-  cancelTransform(): boolean {
-    const cancelled = this.gizmo.cancel()
+  cancelTransform(reason?: string): boolean {
+    const cancelled = this.gizmo.cancel(undefined, reason)
     if (cancelled) this.clearSelectionPointer()
     return cancelled
   }
@@ -477,6 +470,7 @@ export class Viewport {
         bone.matrixWorldAutoUpdate = false
       }
       this.scene.add(assets.root, overlay.group, controls.group)
+      this.outline.add(assets.root, assets.bones)
       const picker = new MeshPicker(assets.root, assets.bones)
       const entry = { character, assets, skeleton, pose, overlay, picker, controls }
       this.entries.set(character.id, entry)
@@ -493,6 +487,7 @@ export class Viewport {
 
   private remove(entry: Entry): void {
     this.scene.remove(entry.assets.root, entry.overlay.group, entry.controls.group)
+    this.outline.remove(entry.assets.root)
     entry.controls.dispose()
     entry.overlay.dispose()
     entry.picker.dispose()
@@ -506,6 +501,11 @@ export class Viewport {
           .map((r) => r.joint),
       )
       entry.overlay.setSelected(set)
+      const control = this.selectedPoseControl(entry)?.control
+      this.outline.select(
+        entry.assets.root,
+        this.setupPreview ? new Set() : outlinedJoints(entry.skeleton, set, control),
+      )
     }
   }
 
@@ -519,6 +519,7 @@ export class Viewport {
     this.last = start
     this.solveAll()
     this.renderer.render(this.scene, this.camera)
+    this.outline.render(this.renderer, this.camera)
     this.stats.frameMs = performance.now() - start
     this.frameTimes.push(now)
     while (this.frameTimes.length > 0 && now - this.frameTimes[0]! > 1000) this.frameTimes.shift()
@@ -637,7 +638,6 @@ export class Viewport {
       }
       return
     }
-    this.clearControlHover()
     const hit = this.pickControl(x, y) ?? this.pickSkeleton(x, y)
     const canTransform = !event.shiftKey && !event.ctrlKey && !event.metaKey
     // A pose handle or the center of a joint dot takes priority over a nearby axis.
@@ -674,15 +674,6 @@ export class Viewport {
     if (this.gizmo.dragging || this.rig.active) return
     if (!pointer) {
       this.gizmo.hover(event)
-      const rect = this.canvas.getBoundingClientRect()
-      const x = event.clientX - rect.left
-      const y = event.clientY - rect.top
-      const hit = this.pickControl(x, y)
-      const control = hit?.ref.control
-      this.events.hoverControl(
-        control ? { control, x, y, outOfReach: Boolean(hit?.outOfReach) } : null,
-      )
-      this.canvas.style.cursor = control ? 'grab' : ''
       return
     }
     if (pointer.id !== event.pointerId) return
@@ -727,13 +718,10 @@ export class Viewport {
     }
   }
 
-  private clearControlHover = () => {
-    this.events.hoverControl(null)
-    this.canvas.style.cursor = ''
-  }
-
+  // The system can take the pointer mid-drag (focus change, remote input). Keep
+  // what the user moved rather than snapping it back; Escape is the way to cancel.
   private onPointerCancel = (event: PointerEvent) => {
-    this.gizmo.cancel(event.pointerId)
+    this.gizmo.finish(event.pointerId, `${event.type} (${event.pointerType})`)
     if (this.selectionPointer?.id === event.pointerId) this.clearSelectionPointer()
   }
 
@@ -909,4 +897,34 @@ function jointRadius(pose: Pose, skeleton: CompiledSkeleton): number {
   const points = Array.from({ length: skeleton.count }, (_, i) => worldPosition(pose, i))
   const radius = new Sphere().setFromPoints(points).radius
   return Math.max(radius * 0.012, 0.002)
+}
+
+/**
+ * The joints whose skin the selection outline covers: each selected joint and
+ * the joints under it, up to the next joint a control owns. A pole covers the
+ * whole limb it bends.
+ */
+function outlinedJoints(
+  skeleton: CompiledSkeleton,
+  selected: ReadonlySet<number>,
+  control: ControlId | undefined,
+): Set<number> {
+  const owned = new Set(skeleton.controls)
+  const starts = new Set(selected)
+  if (control && controlKind(control) === 'bend') {
+    for (const joint of selected) {
+      const root = skeleton.parents[joint]!
+      if (root >= 0) starts.add(root)
+    }
+  }
+  const covered = new Set<number>()
+  for (let joint = 0; joint < skeleton.count; joint++) {
+    if (starts.has(joint)) {
+      covered.add(joint)
+      continue
+    }
+    const parent = skeleton.parents[joint]!
+    if (parent >= 0 && covered.has(parent) && !owned.has(joint)) covered.add(joint)
+  }
+  return covered
 }

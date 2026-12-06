@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   addCharacter,
   storeTransformLayer,
+  moveTransformEdge,
   toggleTransformLayer,
   deleteClipKeys,
   deleteRotationKeys,
@@ -238,6 +239,33 @@ describe('Editor', () => {
 })
 
 describe('migrate', () => {
+  it('retimes a stored edge across channels without crossing its next key or changing the editable pass', () => {
+    const editor = new Editor()
+    editor.run(addCharacter(character('a'), [clip('c', 'a')]))
+    for (const frame of [2, 5, 8])
+      editor.run(setTransformKey('c', 0, frame, { channel: 'translations', value: [0, frame, 0] }))
+    editor.run(
+      setAxisCurves(
+        'c',
+        0,
+        'scales',
+        [[{ frame: 2, value: 1, interpolation: 'linear' }], [], []],
+        'Key scale',
+      ),
+    )
+    editor.run(storeTransformLayer('c', 'pass'))
+    const before = editor.getState().doc
+    expect(() => editor.run(moveTransformEdge('c', { layerId: 'pass' }, 'start', 5))).toThrow()
+    editor.run(moveTransformEdge('c', { layerId: 'pass' }, 'start', 3))
+    const moved = editor.getState().doc.clips[0]!
+    const track = moved.layers![0]!.tracks[0]!
+    expect(track.translations?.frames).toEqual([3, 5, 8])
+    expect(track.scales?.curves?.[0][0]?.frame).toBe(3)
+    expect(moved.tracks).toEqual([])
+    editor.undo()
+    expect(editor.getState().doc).toEqual(before)
+  })
+
   it('preserves v9 keys, validates stored layers and undoes muting', () => {
     const legacy = {
       ...emptyDocument(),

@@ -47,7 +47,7 @@ export function primitiveAssets(character: Character): CharacterAssets {
   bone.updateMatrixWorld()
   const mesh = new SkinnedMesh(
     geometry,
-    new MeshStandardMaterial({ color: shape === 'cube' ? 0x9992de : 0x7ba8dd, roughness: 0.65 }),
+    new MeshStandardMaterial({ color: 0xb6b6b6, roughness: 0.85 }),
   )
   mesh.name = character.name
   const root = new Group()

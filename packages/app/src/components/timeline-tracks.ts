@@ -240,10 +240,10 @@ export function keyframeInDirection(
 }
 
 export function trackColor(row: TimelineRow): string {
-  if (row.layer) return row.layer.muted ? '#a0a1ac' : '#9974dc'
-  if (row.contacts) return '#4eaa97'
-  if (row.id === 'character') return '#8b78d8'
-  if (row.property === 'rotations' || row.control) return '#da9074'
-  if (row.property === 'scales' || row.id === 'ik') return '#c5a23e'
-  return '#6f9edc'
+  if (row.layer) return row.layer.muted ? '#9093a2' : '#8745e8'
+  if (row.contacts) return '#159c81'
+  if (row.id === 'character') return '#518ff1'
+  if (row.property === 'rotations' || row.control) return '#ec6860'
+  if (row.property === 'scales' || row.id === 'ik') return '#edaa12'
+  return '#4289e9'
 }

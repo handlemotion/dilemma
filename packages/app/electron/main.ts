@@ -197,7 +197,7 @@ function buildMenu(): void {
           { label: 'Play / Pause', click: () => send('togglePlayback') },
           { label: 'Toggle Loop Playback', click: () => send('toggleLoopPlayback') },
           { type: 'separator' },
-          { label: 'New Clip', click: () => send('newClip') },
+          { label: 'Add Animation Layer', click: () => send('newLayer') },
           { label: 'Set Key', click: () => send('keySelection') },
           { label: 'Delete Selected Keys', click: () => send('deleteKeys') },
         ],

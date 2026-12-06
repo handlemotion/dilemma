@@ -101,10 +101,20 @@ export function selectLayer(id: string): void {
   })
 }
 export function newAnimationLayer(): void {
-  const clip = activeClip()
-  if (!clip) return
+  let clip = activeClip()
   const id = crypto.randomUUID()
-  editor.run(addTransformLayer(clip.id, id))
+  const ui = useUi.getState()
+  ui.setPlaying(false)
+  if (!clip) {
+    const { doc, selection, playhead } = editor.getState()
+    const owner = selection.joints[0]?.characterId ?? doc.characters[0]?.id
+    if (!owner) return
+    clip = {
+      ...blankClip(owner),
+      layers: [{ id, name: 'Layer 1', base: false, tracks: [], muted: false }],
+    }
+    editor.run(addClip(clip), { clipId: clip.id, frame: playhead.frame })
+  } else editor.run(addTransformLayer(clip.id, id))
   selectLayer(id)
   useUi.getState().setExpandedTimelineCharacter(clip.characterId)
 }
@@ -126,16 +136,6 @@ function blankClip(characterId: string): Clip {
     ...doc.sceneTiming,
     tracks: [],
   }
-}
-
-export function newClip(): void {
-  const { doc, selection } = editor.getState()
-  const characterId =
-    selection.joints[0]?.characterId ?? activeClip()?.characterId ?? doc.characters[0]?.id
-  if (!characterId) return
-  const clip = blankClip(characterId)
-  useUi.getState().setPlaying(false)
-  editor.run(addClip(clip), { clipId: clip.id, frame: clip.start })
 }
 
 function keyFrame(): number {

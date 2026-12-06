@@ -2,7 +2,7 @@ import { debugLog } from './debug-log.ts'
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import type { MenuAction } from '../electron/ipc.ts'
 import { exportAnimation, importCharacter, openProject, saveProject } from './actions.ts'
-import { deleteKeys, deleteObjects, keySelection, newClip } from './animation.ts'
+import { deleteKeys, deleteObjects, keySelection, newAnimationLayer } from './animation.ts'
 import { bridge } from './bridge.ts'
 import { AppMenuBar } from './components/app-menu-bar.tsx'
 import { Inspector } from './components/inspector.tsx'
@@ -57,7 +57,7 @@ export function App() {
     else if (action === 'undo') debugLog('undo', { applied: editor.undo() })
     else if (action === 'redo') editor.redo()
     else if (action === 'frame') activeViewport()?.frameSelection()
-    else if (action === 'newClip') newClip()
+    else if (action === 'newLayer') newAnimationLayer()
     else if (action === 'keySelection') keySelection()
     else if (action === 'deleteKeys') deleteKeys()
     else if (action === 'togglePlayback') {

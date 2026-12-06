@@ -1,4 +1,3 @@
-import { Select } from '@base-ui/react/select'
 import {
   moveTransformEdge,
   renameTransformLayer,
@@ -92,7 +91,6 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
   const timelineRange = useUi((s) => s.timelineRange)
   const clipId = clip?.id ?? null
   const { start, end, fps } = doc.sceneTiming
-  const takes = doc.clips.filter((take) => take.characterId === character?.id)
   const workArea = useUi((s) => s.workArea)
   const frame = playheadFrame
   const allRows = useMemo(
@@ -629,7 +627,6 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
           workEnd={workEnd}
           seek={seek}
           controls={controls}
-          clipPicker={takes.length > 1 && <ClipSelect clips={takes} value={clipId} />}
         />
       </div>
     )
@@ -674,7 +671,6 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                 {summary.name}
               </span>
             )}
-            {takes.length > 1 && <ClipSelect clips={takes} value={clipId} />}
           </div>
           <div id="timeline-joint-tracks" role="group" aria-label="Joint tracks" hidden={!expanded}>
             {expanded &&
@@ -1048,51 +1044,6 @@ function cursorFor(mode: string, dragging = false): string {
   if (mode === 'start' || mode === 'end') return 'ew-resize'
   if (mode === 'move') return dragging ? 'grabbing' : 'grab'
   return mode === 'scrub' ? 'ew-resize' : 'crosshair'
-}
-
-function ClipSelect({ clips, value }: { clips: Clip[]; value: string | null }) {
-  return (
-    <Select.Root
-      value={value}
-      onValueChange={(id) => {
-        const clip = clips.find((c) => c.id === id)
-        if (!clip) return
-        useUi.getState().setPlaying(false)
-        useUi.getState().setTimelineRange(null)
-        useUi.getState().setActiveTimelineRow(null)
-        editor.setPlayhead({ clipId: clip.id })
-      }}
-      items={clips.map((c) => ({ value: c.id, label: c.name }))}
-    >
-      <Select.Trigger aria-label="Clip" title="Choose clip" className="shell-icon">
-        <Select.Icon aria-hidden="true">
-          <Icon name="chevronDown" size={14} />
-        </Select.Icon>
-      </Select.Trigger>
-      <Select.Portal>
-        <Select.Positioner
-          align="end"
-          side="top"
-          sideOffset={4}
-          alignItemWithTrigger={false}
-          className="z-50"
-        >
-          <Select.Popup className="min-w-32 max-w-64 rounded border border-line bg-raised py-1 text-[12px] text-ink shadow-xl">
-            {clips.map((c) => (
-              <Select.Item
-                key={c.id}
-                value={c.id}
-                className="selection-tint relative isolate cursor-default truncate px-2 py-1 outline-none data-highlighted:bg-line data-selected:font-semibold"
-                title={c.name}
-              >
-                <Select.ItemText>{c.name}</Select.ItemText>
-              </Select.Item>
-            ))}
-          </Select.Popup>
-        </Select.Positioner>
-      </Select.Portal>
-    </Select.Root>
-  )
 }
 
 function draw(

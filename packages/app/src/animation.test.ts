@@ -7,7 +7,13 @@ import {
   type TransformKey,
 } from '@dilemma/core'
 import { afterEach, expect, it } from 'vitest'
-import { activeClip, beginTransform, keySelection, newClip, selectJoints } from './animation.ts'
+import {
+  activeClip,
+  beginTransform,
+  keySelection,
+  newAnimationLayer,
+  selectJoints,
+} from './animation.ts'
 import { editor } from './editor.ts'
 import { useUi } from './ui-store.ts'
 
@@ -71,7 +77,7 @@ it('keeps manual pose edits off the timeline until keyed and discards them on se
   expect(activeClip()).toBeUndefined()
 })
 
-it('records the destination clip and frame for first-key and new-clip history steps', () => {
+it('records the destination clip and frame for first-key and new-layer history steps', () => {
   const character: Character = {
     id: 'rig',
     name: 'Rig',
@@ -92,13 +98,14 @@ it('records the destination clip and frame for first-key and new-clip history st
   editor.setPlayhead({ frame: 13 })
   keySelection()
   const first = activeClip()!
-  newClip()
+  newAnimationLayer()
   const second = activeClip()!
-  expect(second.id).not.toBe(first.id)
+  expect(second.id).toBe(first.id)
+  expect(second.layers?.at(-1)?.name).toBe('Layer 1')
   editor.jump(1)
   expect(editor.getState().playhead).toEqual({ clipId: first.id, frame: 13 })
   editor.jump(2)
-  expect(editor.getState().playhead).toEqual({ clipId: second.id, frame: second.start })
+  expect(editor.getState().playhead).toEqual({ clipId: second.id, frame: 13 })
 })
 
 it('keeps each object’s take and its manual edits when selection changes', () => {

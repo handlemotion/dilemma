@@ -302,6 +302,7 @@ export const useUi = create<UiState>((set) => ({
 export function editingLayer(clip: Clip | undefined, selected = useUi.getState().selectedLayer) {
   return (
     (selected?.clipId === clip?.id && clip?.layers?.find((l) => l.id === selected?.id)) ||
+    clip?.layers?.findLast((layer) => !layer.muted) ||
     clip?.layers?.at(-1)
   )
 }

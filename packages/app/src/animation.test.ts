@@ -11,8 +11,12 @@ import {
   activeClip,
   beginTransform,
   keySelection,
+  editSelectedLayer,
   newAnimationLayer,
+  selectedLayers,
   selectJoints,
+  selectLayerHeader,
+  toggleLayers,
 } from './animation.ts'
 import { editor, stepEditHistory } from './editor.ts'
 import { useUi } from './ui-store.ts'
@@ -159,4 +163,67 @@ it('keeps each object’s take and its manual edits when selection changes', () 
   expect(editor.getState().playhead).toEqual({ clipId: '1', frame: 42 })
   keySelection()
   expect(activeClip()?.tracks[0]?.scales).toEqual({ frames: [42], values: [2, 1, 1] })
+})
+
+it('picks layers with Shift and Cmd and edits them together', () => {
+  const character: Character = {
+    id: 'rig',
+    name: 'Rig',
+    source: { uri: 'rig.glb' },
+    skeleton: {
+      joints: [
+        {
+          id: 'root',
+          name: 'Root',
+          parent: -1,
+          rest: { translation: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+        },
+      ],
+    },
+  }
+  editor.load({ ...emptyDocument(), characters: [character] })
+  selectJoints([{ characterId: character.id, joint: 0 }])
+  for (let n = 0; n < 4; n++) newAnimationLayer()
+  // The timeline lists the newest layer first.
+  const [d, c, b, a] = activeClip()!
+    .layers!.map((layer) => layer.id)
+    .toReversed()
+  const order = [d!, c!, b!, a!]
+
+  selectLayerHeader(order[0]!)
+  selectLayerHeader(order[2]!, 'range')
+  expect(selectedLayers()).toEqual(order.slice(0, 3))
+  selectLayerHeader(order[1]!, 'toggle')
+  expect(selectedLayers()).toEqual([order[0], order[2]])
+  selectLayerHeader(order[3]!, 'toggle')
+  expect(selectedLayers()).toEqual([order[0], order[2], order[3]])
+  expect(useUi.getState().activeTimelineRow?.rowId).toBe(`layer:${order[3]}`)
+  selectLayerHeader(order[1]!, 'range')
+  expect(selectedLayers()).toEqual(order.slice(1))
+  selectLayerHeader(order[1]!)
+  expect(selectedLayers()).toEqual([order[1]])
+
+  selectLayerHeader(order[2]!, 'range')
+  toggleLayers(order[1]!)
+  expect(
+    activeClip()!
+      .layers!.filter((layer) => layer.muted)
+      .map((layer) => layer.id),
+  ).toEqual([order[2], order[1]])
+  expect(stepEditHistory('undo')).toBe(true)
+  expect(activeClip()!.layers!.some((layer) => layer.muted)).toBe(false)
+
+  expect(editSelectedLayer('duplicateLayer')).toBe(true)
+  expect(activeClip()!.layers).toHaveLength(6)
+  expect(selectedLayers()).toHaveLength(2)
+  expect(selectedLayers()).not.toContain(order[1])
+
+  expect(editSelectedLayer('deleteLayer')).toBe(true)
+  expect(
+    activeClip()!
+      .layers!.map((layer) => layer.id)
+      .toReversed(),
+  ).toEqual(order)
+  expect(stepEditHistory('undo')).toBe(true)
+  expect(activeClip()!.layers).toHaveLength(6)
 })

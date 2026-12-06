@@ -114,6 +114,8 @@ export const COMPOSITION_GRIDS = [
 /** UI and render-resource state. Never document state: that lives in the editor. */
 interface UiState {
   selectedLayer: { clipId: string; id: string } | null
+  /** Layers picked with Shift or Cmd. The active timeline row stays the lead layer. */
+  layerSelection: LayerSelection | null
   renamingLayer: string | null
   layerDisclosure: Record<string, boolean>
 
@@ -200,6 +202,7 @@ interface UiState {
 
 export const useUi = create<UiState>((set) => ({
   selectedLayer: null,
+  layerSelection: null,
   renamingLayer: null,
   layerDisclosure: {},
   outlinerFocus: null,
@@ -313,6 +316,23 @@ export const useUi = create<UiState>((set) => ({
   setAssets: (assets) => set({ assets }),
   setFps: (fps) => set({ fps }),
 }))
+
+export interface LayerSelection {
+  clipId: string
+  ids: readonly string[]
+  anchor: string
+}
+
+/** The selected layer ids in timeline order, or the lead layer alone when nothing else is picked. */
+export function selectedLayerIds(
+  clipId: string | null | undefined,
+  row: TimelineRowRef | null,
+  picked: LayerSelection | null,
+): readonly string[] {
+  if (!clipId || row?.clipId !== clipId || !row.rowId.startsWith('layer:')) return []
+  const lead = row.rowId.slice('layer:'.length)
+  return picked?.clipId === clipId && picked.ids.includes(lead) ? picked.ids : [lead]
+}
 
 export function editingLayer(clip: Clip | undefined, selected = useUi.getState().selectedLayer) {
   return (

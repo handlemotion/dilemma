@@ -126,6 +126,8 @@ interface UiState {
   layerSelection: LayerSelection | null
   renamingLayer: string | null
   layerDisclosure: Record<string, boolean>
+  /** Open Transform properties, by `[clipId, rowId]`. Unset: open when the property has keys. */
+  propertyDisclosure: Record<string, boolean>
 
   outlinerFocus: string | null
   setOutlinerFocus(focus: string | null): void
@@ -224,6 +226,7 @@ export const useUi = create<UiState>((set) => ({
   layerSelection: null,
   renamingLayer: null,
   layerDisclosure: {},
+  propertyDisclosure: {},
   outlinerFocus: null,
   setOutlinerFocus: (outlinerFocus) => set({ outlinerFocus }),
   dockLayout: defaultDockLayout,

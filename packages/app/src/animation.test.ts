@@ -18,6 +18,7 @@ import {
   selectJoints,
   selectLayerHeader,
   keyProperty,
+  togglePropertyKey,
   toggleObjectHidden,
   toggleAxisKey,
   toggleLayers,
@@ -190,6 +191,18 @@ it('keys a property with no keys at the value it shows, and clears its staged ed
   const scale = axisCurves(activeClip()?.tracks[0]?.scales, 'scales')
   expect(scale.map((axis) => axis.map(({ value }) => value))).toEqual([[1], [1], [1]])
   expect(editor.getState().history.steps.at(-1)).toBe('Key scale at frame 4')
+
+  // A keyed property's toggle keys every axis at a new frame, then removes them again.
+  editor.setPlayhead({ frame: 9 })
+  togglePropertyKey({ layerId: undefined, joint: 0, property: 'scales' })
+  expect(scaleFrames()).toEqual([
+    [4, 9],
+    [4, 9],
+    [4, 9],
+  ])
+  togglePropertyKey({ layerId: undefined, joint: 0, property: 'scales' })
+  expect(scaleFrames()).toEqual([[4], [4], [4]])
+  expect(editor.getState().history.steps.at(-1)).toBe('Remove scale at frame 9')
 })
 
 it('hides an object through an undoable command and keeps the lock in UI state', () => {
@@ -220,6 +233,9 @@ it('hides an object through an undoable command and keeps the lock in UI state',
   useUi.getState().toggleObjectLock('box')
   expect(useUi.getState().lockedObjects).toEqual([])
 })
+
+const scaleFrames = () =>
+  axisCurves(activeClip()?.tracks[0]?.scales, 'scales').map((axis) => axis.map((k) => k.frame))
 
 function positionY() {
   return activeClip()?.tracks[0]?.translations?.curves?.[1]

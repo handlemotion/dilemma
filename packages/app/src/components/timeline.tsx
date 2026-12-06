@@ -28,7 +28,7 @@ import {
   selectJoints,
   selectedContact,
   toggleAxisKey,
-  keyProperty,
+  togglePropertyKey,
   toggleObjectHidden,
 } from '../animation.ts'
 import { commitWorkArea, editor, useEditorState } from '../editor.ts'
@@ -186,14 +186,27 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
   const selectedLayer = useUi((s) => editingLayer(clip ?? undefined, s.selectedLayer))
   const renamingLayer = useUi((s) => s.renamingLayer)
   const disclosure = useUi((s) => s.layerDisclosure)
+  const propertyDisclosure = useUi((s) => s.propertyDisclosure)
   const rows = useMemo(() => {
     if (!expanded) return allRows.slice(0, 1)
     const open = (id: string) =>
       disclosure[JSON.stringify([clipId, id])] ?? id === selectedLayer?.id
+    // A Transform property opens to its axes by default once it has keys.
+    const headers = new Map(allRows.map((row) => [row.id, row]))
+    const openProperty = (id: string) =>
+      propertyDisclosure[JSON.stringify([clipId, id])] ??
+      Boolean(headers.get(id as TimelineRowId)?.frames.length)
     return allRows
       .filter((row) => !row.owner || row.depth === 1 || open(row.owner))
-      .map((row) => (row.layer ? { ...row, open: open(row.layer.id) } : row))
-  }, [allRows, expanded, clipId, disclosure, selectedLayer])
+      .filter((row) => !row.group || openProperty(row.group))
+      .map((row) =>
+        row.layer
+          ? { ...row, open: open(row.layer.id) }
+          : row.id.startsWith('transform:')
+            ? { ...row, open: openProperty(row.id) }
+            : row,
+      )
+  }, [allRows, expanded, clipId, disclosure, selectedLayer, propertyDisclosure])
   const summary = allRows[0]!
   const selectedJoints = useMemo(
     () =>
@@ -1082,48 +1095,120 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                 }
                 const joint = row.joint
                 const rowSelected = selectedRows.has(row.id)
+                const rest = joint !== null ? character?.skeleton.joints[joint]?.rest : undefined
+                const draft = clip && curveDraft?.clipId === clip.id ? curveDraft.edits : undefined
                 const value =
-                  clip && character && row.axis !== undefined && row.property && joint !== null
+                  clip && rest && row.axis !== undefined && row.property && joint !== null
                     ? formatChannelValue(
                         row.property,
                         channelValue(
                           clip,
-                          character.skeleton.joints[joint]!.rest,
+                          rest,
                           { layerId: row.owner, joint, property: row.property, axis: row.axis },
                           frame,
-                          curveDraft?.clipId === clip.id ? curveDraft.edits : undefined,
+                          draft,
                         ),
                       )
                     : undefined
                 const propertyTarget =
-                  clip && character && row.axis === undefined && row.property && joint !== null
+                  clip && rest && row.id.startsWith('transform:') && row.property && joint !== null
                     ? { layerId: row.owner, joint, property: row.property }
                     : undefined
-                const unkeyedValue =
-                  propertyTarget &&
-                  formatTransformValue(
-                    propertyTarget.property,
-                    restAxes(
-                      character!.skeleton.joints[joint!]!.rest,
-                      propertyTarget.property,
-                      staged.find(
-                        (edit) =>
-                          edit.joint.characterId === character!.id &&
-                          edit.joint.joint === joint &&
-                          edit.key.channel === propertyTarget.property,
-                      )?.key.value,
-                    ),
-                  )
                 const curveColor = graph?.rowColors.get(row.id)
                 const keyTarget =
                   clip && row.axis !== undefined && row.property && joint !== null
                     ? { layerId: row.owner, joint, property: row.property, axis: row.axis }
                     : undefined
-                // A property sits under its layer: the key toggle takes the chevron's slot
-                // and the name lines up with the layer name.
+                // A property's key toggle sits under its parent's chevron and its name lines up
+                // with the parent's name. The axes of an open property indent one step further.
                 const nested = row.depth >= 2
+                const nameInset = (nested ? 32 : 31) + (row.group ? 14 : 0)
                 const keyedHere = row.frames.includes(frame)
                 const keyAction = `${keyedHere ? 'Remove' : 'Add'} ${row.name} key at frame ${frame}`
+                const keyButton = (onClick: () => void) => (
+                  <button
+                    type="button"
+                    className={`shell-icon absolute top-1/2 left-2 z-10 size-5 -translate-y-1/2 ${keyedHere ? '[&_path]:fill-current' : 'text-faint'}`}
+                    style={keyedHere ? { color: row.color } : undefined}
+                    aria-label={keyAction}
+                    aria-pressed={keyedHere}
+                    title={keyAction}
+                    onClick={onClick}
+                  >
+                    <Icon name="keyframe" size={12} />
+                  </button>
+                )
+                if (propertyTarget && clip && rest) {
+                  const { property } = propertyTarget
+                  const pending = staged.find(
+                    (edit) =>
+                      edit.joint.characterId === character!.id &&
+                      edit.joint.joint === joint &&
+                      edit.key.channel === property,
+                  )?.key.value
+                  const axes = pending
+                    ? restAxes(rest, property, pending)
+                    : CURVE_AXES.map((axis) =>
+                        channelValue(clip, rest, { ...propertyTarget, axis }, frame, draft),
+                      )
+                  const axisToggle = `${row.open ? 'Hide' : 'Show'} ${row.name} X, Y and Z`
+                  return (
+                    <div
+                      key={row.id}
+                      className="timeline-row relative isolate flex items-center gap-0.5 border-b border-line pr-2 text-muted hover:bg-control"
+                      style={{
+                        height: TRACK_HEIGHT,
+                        boxShadow: `inset 3px 0 ${trackColor(row)}`,
+                        paddingLeft: nameInset,
+                      }}
+                      data-tinted={rowSelected ? '' : undefined}
+                    >
+                      {keyButton(() => togglePropertyKey(propertyTarget))}
+                      <button
+                        type="button"
+                        className="min-w-0 truncate text-left outline-primary hover:text-ink"
+                        data-timeline-track
+                        aria-pressed={rowSelected}
+                        title={row.name}
+                        onClick={(event) => {
+                          clickRow()
+                          pickCurveRow(row.id, event)
+                        }}
+                        onKeyDown={(event) => handleTimelineKey(event, row.id)}
+                      >
+                        {row.name}
+                      </button>
+                      <button
+                        type="button"
+                        className="shell-icon size-5 text-faint"
+                        aria-expanded={row.open}
+                        aria-label={axisToggle}
+                        title={axisToggle}
+                        onClick={() =>
+                          useUi.setState({
+                            propertyDisclosure: {
+                              ...propertyDisclosure,
+                              [JSON.stringify([clip.id, row.id])]: !row.open,
+                            },
+                          })
+                        }
+                      >
+                        <Icon
+                          name="chevronRight"
+                          size={12}
+                          className={row.open ? 'rotate-90' : ''}
+                        />
+                      </button>
+                      <span
+                        aria-hidden="true"
+                        className={`ml-auto shrink-0 pl-2 tabular-nums ${curveColor ? '' : 'text-faint'}`}
+                        style={curveColor ? { color: curveColor } : undefined}
+                      >
+                        {formatTransformValue(property, axes)}
+                      </span>
+                    </div>
+                  )
+                }
                 const rowButton = (
                   <button
                     key={row.id}
@@ -1132,14 +1217,8 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                     style={{
                       height: TRACK_HEIGHT,
                       boxShadow: `inset 3px 0 ${trackColor(row)}`,
-                      paddingLeft:
-                        keyTarget || propertyTarget
-                          ? nested
-                            ? 32
-                            : 28
-                          : 18 + Math.min(10, row.depth) * 10,
+                      paddingLeft: keyTarget ? nameInset : 18 + Math.min(10, row.depth) * 10,
                       ...(value && { paddingRight: 72 }),
-                      ...(unkeyedValue && { paddingRight: 8 + unkeyedValue.length * 7 }),
                     }}
                     data-timeline-track
                     aria-pressed={rowSelected}
@@ -1151,52 +1230,23 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                     }}
                     onKeyDown={(event) => handleTimelineKey(event, row.id)}
                   >
-                    {row.name}
-                    {(value ?? unkeyedValue) && (
+                    {row.group && row.axis !== undefined ? 'XYZ'[row.axis] : row.name}
+                    {value && (
                       <span
                         aria-hidden="true"
                         className={`absolute top-1/2 right-2 -translate-y-1/2 tabular-nums ${curveColor ? '' : 'text-faint'}`}
                         style={curveColor ? { color: curveColor } : undefined}
                       >
-                        {value ?? unkeyedValue}
+                        {value}
                       </span>
                     )}
                   </button>
                 )
-                if (propertyTarget) {
-                  const action = `Key ${row.name} at frame ${frame}`
-                  return (
-                    <div key={row.id} className="relative">
-                      {rowButton}
-                      <button
-                        type="button"
-                        className="shell-icon absolute top-1/2 z-10 size-5 -translate-y-1/2 text-faint"
-                        style={{ left: nested ? 8 : 5 }}
-                        aria-label={action}
-                        aria-pressed={false}
-                        title={action}
-                        onClick={() => keyProperty(propertyTarget)}
-                      >
-                        <Icon name="keyframe" size={12} />
-                      </button>
-                    </div>
-                  )
-                }
                 if (!keyTarget) return rowButton
                 return (
                   <div key={row.id} className="relative">
                     {rowButton}
-                    <button
-                      type="button"
-                      className={`shell-icon absolute top-1/2 z-10 size-5 -translate-y-1/2 ${keyedHere ? '[&_path]:fill-current' : 'text-faint'}`}
-                      style={{ left: nested ? 8 : 5, ...(keyedHere && { color: row.color }) }}
-                      aria-label={keyAction}
-                      aria-pressed={keyedHere}
-                      title={keyAction}
-                      onClick={() => toggleAxisKey(keyTarget)}
-                    >
-                      <Icon name="keyframe" size={12} />
-                    </button>
+                    {keyButton(() => toggleAxisKey(keyTarget))}
                   </div>
                 )
                 function clickRow() {

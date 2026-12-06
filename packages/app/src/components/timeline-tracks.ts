@@ -35,7 +35,7 @@ export const DEFAULT_TIMELINE_HEIGHT = MIN_KEY_TIMELINE_HEIGHT + 6 * TRACK_HEIGH
 export type TimelineRowId =
   | `layer:${string}`
   | `axis:${string}`
-  | `unkeyed:${string}`
+  | `transform:${string}`
   | `property:${TransformChannel}`
   | 'preview'
   | 'character'
@@ -50,6 +50,8 @@ export interface TimelineRow {
   joint: number | null
   layer?: { id: string; muted: boolean }
   owner?: string
+  /** The property row an axis row sits under in the Transform group. */
+  group?: TimelineRowId
   axis?: CurveAxis
   color?: string
   open?: boolean
@@ -83,8 +85,8 @@ export interface TimelineRowOptions {
 
 /**
  * The rows for one object. A primitive, and each selected joint when the clip has layers,
- * always lists Position, Rotation and Scale: a property with no keys gets one row whose key
- * toggle keys it, and a keyed property gets a row per animated axis.
+ * always lists Position, Rotation and Scale, keyed or not. Each property row is followed by
+ * its X, Y and Z rows, which carry `group` so the timeline can fold them away.
  */
 export function timelineRows(
   character: Character,
@@ -196,46 +198,64 @@ export function timelineRows(
       for (const property of TRANSFORM_CHANNELS) {
         const channel = track?.[property]
         const label = PROPERTY_LABELS[property]
-        const before = children.length
-        if (channel) {
+        const depth = grouped ? 2 : 1
+        const owner = layer && { owner: layer.id }
+        if (channel) for (const f of keyFrames(channel)) frames.add(f)
+        if (always.includes(jointIndex)) {
+          // The Transform group: a property row that opens into its X, Y and Z rows.
           const curves = axisCurves(channel, property)
-          const rest =
-            property === 'rotations'
-              ? rotationAxes(joint.rest.rotation)
-              : property === 'scales'
-                ? joint.rest.scale
-                : joint.rest.translation
-          const varying = CURVE_AXES.filter((axis) =>
-            curves[axis].some((key) => Math.abs(key.value - rest[axis]) > 1e-6),
-          )
-          const axes = channel.curves || !varying.length ? CURVE_AXES : varying
-          for (const f of keyFrames(channel)) frames.add(f)
-          for (const axis of axes) {
-            if (!curves[axis].length) continue
+          const header: TimelineRowId = `transform:${JSON.stringify([layer?.id ?? null, jointIndex, property])}`
+          children.push({
+            id: header,
+            name: prefix + label,
+            ...owner,
+            joint: jointIndex,
+            property,
+            color,
+            depth,
+            frames: sortedFrames(new Set(curves.flatMap((keys) => keys.map((k) => k.frame)))),
+          })
+          for (const axis of CURVE_AXES)
             children.push({
               id: `axis:${JSON.stringify([layer?.id ?? null, jointIndex, property, axis])}`,
               name: prefix + label + ' ' + 'XYZ'[axis],
-              ...(layer && { owner: layer.id }),
+              ...owner,
+              group: header,
               joint: jointIndex,
               property,
               axis,
               color,
-              depth: grouped ? 2 : 1,
+              depth,
               frames: curves[axis].map((k) => k.frame),
             })
-          }
+          continue
         }
-        if (children.length === before && always.includes(jointIndex))
+        if (!channel) continue
+        const curves = axisCurves(channel, property)
+        const rest =
+          property === 'rotations'
+            ? rotationAxes(joint.rest.rotation)
+            : property === 'scales'
+              ? joint.rest.scale
+              : joint.rest.translation
+        const varying = CURVE_AXES.filter((axis) =>
+          curves[axis].some((key) => Math.abs(key.value - rest[axis]) > 1e-6),
+        )
+        const axes = channel.curves || !varying.length ? CURVE_AXES : varying
+        for (const axis of axes) {
+          if (!curves[axis].length) continue
           children.push({
-            id: `unkeyed:${JSON.stringify([layer?.id ?? null, jointIndex, property])}`,
-            name: prefix + label,
-            ...(layer && { owner: layer.id }),
+            id: `axis:${JSON.stringify([layer?.id ?? null, jointIndex, property, axis])}`,
+            name: prefix + label + ' ' + 'XYZ'[axis],
+            ...owner,
             joint: jointIndex,
             property,
+            axis,
             color,
-            depth: grouped ? 2 : 1,
-            frames: [],
+            depth,
+            frames: curves[axis].map((k) => k.frame),
           })
+        }
       }
     }
     for (const f of frames) summary.add(f)

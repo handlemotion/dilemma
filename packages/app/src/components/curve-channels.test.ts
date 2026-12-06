@@ -51,7 +51,9 @@ const clip: Clip = {
   ],
 }
 const rows = timelineRows(cube, clip)
-const row = (name: string) => rows.find((entry) => entry.name === name)!
+// The keyed row of that name: every layer also lists its unkeyed Transform axes.
+const row = (name: string) =>
+  rows.find((entry) => entry.name === name && (entry.layer || entry.frames.length))!
 
 describe('curve channels', () => {
   it('draws one curve per property row and every keyed axis of a layer row', () => {

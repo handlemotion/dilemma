@@ -4,5 +4,12 @@
   "singleQuote": true,
   "printWidth": 100,
   "trailingComma": "all",
-  "ignorePatterns": ["LICENSE", "pnpm-lock.yaml", "fixtures/**", "**/dist/**", "**/out/**"]
+  "ignorePatterns": [
+    "LICENSE",
+    "pnpm-lock.yaml",
+    "fixtures/**",
+    "**/dist/**",
+    "**/out/**",
+    "packages/app/src/stageshow/**"
+  ]
 }

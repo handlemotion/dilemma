@@ -51,6 +51,7 @@ export function EffectorTools() {
         label="Pin Effector"
         tip={pin?.pinned ? 'Unpin Effector' : 'Pin Effector'}
         hint={needsEffector}
+        demo="pinEffector"
         icon="pinEffector"
         pressed={Boolean(pin?.pinned)}
         disabled={!pin || drafting}

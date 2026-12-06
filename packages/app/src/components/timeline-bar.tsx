@@ -96,6 +96,7 @@ function EditTools() {
         shortcut="⌘B"
         keys="Meta+B"
         hint={canSplit ? 'Cut the shot at the playhead' : 'Move the playhead inside a shot'}
+        demo="splitShot"
         icon="splitShot"
         disabled={!canSplit}
         onClick={splitAtPlayhead}
@@ -105,6 +106,7 @@ function EditTools() {
         shortcut="⌫"
         keys="Delete"
         hint={hasSelection ? 'The shots after it close the gap' : 'Select a shot'}
+        demo="deleteShot"
         icon="deleteShot"
         disabled={!hasSelection}
         onClick={deleteSelectedShot}

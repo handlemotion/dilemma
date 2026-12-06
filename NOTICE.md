@@ -38,6 +38,10 @@ Runtime dependencies have to be MIT, Apache-2.0, BSD, MPL-2.0, GPL-3.0 or AGPL-3
 
 The graph widget and tangent evaluation in `packages/app/src/components/curve-graph.ts` and `packages/core/src/curves.ts` adapt parts of [real-timeline-editor](https://github.com/v1vendi/real-timeline-editor/tree/a85c5a81f0e03d13414ee60fd98fb3cd37b6834a) by Illia Komsa, copyright (c) 2026, under the MIT License. Dilemma uses its own frame model, graph theme and command history. The [full license](licenses/real-timeline-editor.txt) ships with the desktop package.
 
+## Tooltip demos
+
+The animated tooltip demos run on a subset of the Stageshow React kit (the stage, its script API and the cursor) by Benji Taylor, copyright (c) 2026, under the MIT License. The files are in `packages/app/src/stageshow/`, changed only to satisfy this repo's stricter TypeScript options. The scenes in `packages/app/src/components/tool-demos.tsx` are our own. The [full license](licenses/stageshow.txt) ships with the desktop package.
+
 ## Test characters
 
 The skinned characters the import tests use come from the Khronos glTF Sample Assets and aren't in this repository. `pnpm fetch-assets` downloads them into `fixtures/khronos/`, each with its own LICENSE.md.

@@ -13,8 +13,8 @@ const poseActions = [
 ] as const
 
 const timingActions = [
-  { label: 'Tween', icon: 'tween' },
-  { label: 'Hold Pose', icon: 'holdPose' },
+  { label: 'Tween', icon: 'tween', demo: 'tween' },
+  { label: 'Hold Pose', icon: 'holdPose', demo: 'holdPose' },
 ] as const
 
 const COMING_SOON = 'Coming soon'
@@ -31,6 +31,7 @@ export function KeyTools({ run }: { run(action: MenuAction): void }) {
       <ToolButton
         label="Add Animation Layer"
         hint={doc.characters.length ? undefined : 'Import a character first'}
+        demo="addLayer"
         icon="newClip"
         disabled={!doc.characters.length}
         onClick={() => run('newLayer')}
@@ -43,8 +44,8 @@ export function KeyTools({ run }: { run(action: MenuAction): void }) {
         disabled={busy || !selection.joints.length}
         onClick={keySelection}
       />
-      {timingActions.map(({ label, icon }) => (
-        <ToolButton key={icon} label={label} hint={COMING_SOON} icon={icon} disabled />
+      {timingActions.map(({ label, icon, demo }) => (
+        <ToolButton key={icon} label={label} badge="Soon" demo={demo} icon={icon} disabled />
       ))}
     </div>
   )
@@ -87,10 +88,9 @@ export function MotionDisplayTools() {
       <ToolButton
         label="Motion Trails"
         hint={
-          canTrail || showTrails
-            ? 'Show the selected joint’s path over the Preview range'
-            : 'Select one joint or pose control in an active clip'
+          canTrail || showTrails ? undefined : 'Select one joint or pose control in an active clip'
         }
+        demo="motionTrails"
         icon="motionTrails"
         pressed={showTrails && !rigSetup}
         disabled={rigSetup || (!canTrail && !showTrails)}

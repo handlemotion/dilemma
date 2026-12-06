@@ -25,6 +25,13 @@ export interface EditorState {
   playhead: Playhead
   canUndo: boolean
   canRedo: boolean
+  /** Every step in the command log, oldest first. Steps from `current` on are undone. */
+  history: History
+}
+
+export interface History {
+  steps: readonly string[]
+  current: number
 }
 
 type Listener = (state: EditorState) => void
@@ -35,8 +42,8 @@ type Listener = (state: EditorState) => void
  */
 export class Editor {
   private state: EditorState
-  private undoStack: Command[] = []
-  private redoStack: Command[] = []
+  private undoStack: { label: string; inverse: Command }[] = []
+  private redoStack: { label: string; command: Command }[] = []
   private listeners = new Set<Listener>()
 
   constructor(doc: DilemmaDocument = emptyDocument()) {
@@ -46,6 +53,7 @@ export class Editor {
       playhead: { clipId: null, frame: doc.sceneTiming.start },
       canUndo: false,
       canRedo: false,
+      history: { steps: [], current: 0 },
     }
   }
 
@@ -60,27 +68,46 @@ export class Editor {
 
   run(command: Command): void {
     const { doc, inverse } = command.apply(this.state.doc)
-    this.undoStack.push(inverse)
+    this.undoStack.push({ label: command.label, inverse })
     this.redoStack = []
     this.commit({ doc: doc })
   }
 
   undo(): boolean {
-    const inverse = this.undoStack.pop()
-    if (!inverse) return false
-    const { doc, inverse: redo } = inverse.apply(this.state.doc)
-    this.redoStack.push(redo)
-    this.commit({ doc: doc })
+    const doc = this.step(-1, this.state.doc)
+    if (!doc) return false
+    this.commit({ doc })
     return true
   }
 
   redo(): boolean {
-    const command = this.redoStack.pop()
-    if (!command) return false
-    const { doc, inverse } = command.apply(this.state.doc)
-    this.undoStack.push(inverse)
-    this.commit({ doc: doc })
+    const doc = this.step(1, this.state.doc)
+    if (!doc) return false
+    this.commit({ doc })
     return true
+  }
+
+  /** Undo or redo until `current` steps are applied, as one update. */
+  jump(current: number): void {
+    let doc = this.state.doc
+    while (this.undoStack.length > current) doc = this.step(-1, doc)!
+    while (this.undoStack.length < current && this.redoStack.length) doc = this.step(1, doc)!
+    if (doc !== this.state.doc) this.commit({ doc })
+  }
+
+  private step(direction: 1 | -1, from: DilemmaDocument): DilemmaDocument | undefined {
+    if (direction < 0) {
+      const entry = this.undoStack.pop()
+      if (!entry) return undefined
+      const { doc, inverse } = entry.inverse.apply(from)
+      this.redoStack.push({ label: entry.label, command: inverse })
+      return doc
+    }
+    const entry = this.redoStack.pop()
+    if (!entry) return undefined
+    const { doc, inverse } = entry.command.apply(from)
+    this.undoStack.push({ label: entry.label, inverse })
+    return doc
   }
 
   /** Replace the whole document, as on open. Clears history. */
@@ -103,12 +130,28 @@ export class Editor {
     this.commit({ playhead: next })
   }
 
+  private history(): History {
+    const previous = this.state.history
+    const steps = [
+      ...this.undoStack.map(({ label }) => label),
+      ...this.redoStack.map(({ label }) => label).toReversed(),
+    ]
+    const current = this.undoStack.length
+    // Keep the same object when nothing changed, so selection changes do not redraw the bar.
+    return current === previous.current &&
+      steps.length === previous.steps.length &&
+      steps.every((label, index) => label === previous.steps[index])
+      ? previous
+      : { steps, current }
+  }
+
   private commit(patch: Partial<EditorState>): void {
     const next: EditorState = {
       ...this.state,
       ...patch,
       canUndo: this.undoStack.length > 0,
       canRedo: this.redoStack.length > 0,
+      history: this.history(),
     }
     if (patch.doc) {
       next.selection = pruneSelection(next.selection, next.doc)

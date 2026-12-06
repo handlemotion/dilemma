@@ -31,6 +31,8 @@ export class TransformGizmo {
   private mode: TransformMode = 'rotate'
   private editMode: TransformMode = 'rotate'
   private control: ControlId | undefined
+  /** An FK ring keys its joint's rotation track rather than a control channel. */
+  private fk = false
   private joint: JointRef | null = null
   private draggingPointer: number | null = null
   private scaleAnchor: number | null = null
@@ -98,7 +100,7 @@ export class TransformGizmo {
   ): void {
     if (this.dragging) return
     this.joint = joint
-    this.control = this.mode === 'ik' ? joint?.control : undefined
+    this.control = joint?.control
     if (!joint || !pose || !skeleton) {
       if (this.controls.object) this.controls.detach()
       return
@@ -109,8 +111,16 @@ export class TransformGizmo {
     this.world.fromArray(pose.world, joint.joint * WORLD_STRIDE)
     this.proxy.position.setFromMatrixPosition(this.world)
     const kind = this.control ? controlKind(this.control) : undefined
+    this.fk = kind === 'fk'
+    // A control decides its own handle; W, E and R pick the handle for plain joints.
     this.setEditMode(
-      kind === 'rotation' ? 'rotate' : kind === 'translation' ? 'translate' : this.mode,
+      kind === 'rotation' || this.fk
+        ? 'rotate'
+        : kind === 'translation'
+          ? 'translate'
+          : kind === 'target' || kind === 'bend'
+            ? 'ik'
+            : this.mode,
     )
     if (this.editMode === 'ik') {
       if (this.control) {
@@ -150,7 +160,8 @@ export class TransformGizmo {
       this.parentInverse.invert()
     }
 
-    const source = this.control ? pose.controlLocal : pose.authored
+    // An FK ring starts from the pose on screen, which a hand or foot drag has already baked.
+    const source = this.fk ? pose.local : this.control ? pose.controlLocal : pose.authored
     this.localPosition.fromArray(source, localOffset)
     this.localRotation.fromArray(source, localOffset + 3)
     this.localScale.fromArray(source, localOffset + 7)
@@ -305,7 +316,9 @@ export class TransformGizmo {
         key = { channel: 'scales', value: scale.toArray() }
       }
     }
-    if (key && this.control) key = { channel: 'control', control: this.control, value: key.value }
+    if (key && this.control && !this.fk) {
+      key = { channel: 'control', control: this.control, value: key.value }
+    }
     this.events.transformChange(key?.value.every(Number.isFinite) ? key : null)
   }
 }

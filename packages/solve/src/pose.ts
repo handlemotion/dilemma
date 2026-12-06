@@ -1,4 +1,11 @@
-import { bezierValue, CONTROL_IDS, EFFECTORS, rotationAxis, type PoseKey } from '@dilemma/core'
+import {
+  bezierValue,
+  CONTROL_IDS,
+  EFFECTORS,
+  FK_CONTROLS,
+  rotationAxis,
+  type PoseKey,
+} from '@dilemma/core'
 import { sampleContact, blendRotation } from './contacts.ts'
 import { solveBody } from './body.ts'
 import { applyLimb, canSolveLimb, multiplyQuaternion } from './limb.ts'
@@ -206,7 +213,13 @@ function solveControls(
     const joint = skeleton.controls[i]!
     if (joint >= 0) worldPoint(pose, joint, controlPositions, i * 3)
   }
+  for (let i = FIRST_FK; i < CONTROL_IDS.length; i++) {
+    const joint = skeleton.controls[i]!
+    if (joint >= 0) worldPoint(pose, joint, controlPositions, i * 3)
+  }
 }
+
+const FIRST_FK = CONTROL_IDS.indexOf(FK_CONTROLS[0])
 
 function worldPoint(pose: Pose, joint: number, out: Float64Array, offset: number): void {
   for (let axis = 0; axis < 3; axis++)

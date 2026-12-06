@@ -557,7 +557,7 @@ export class Viewport {
       )
       entry.controls.update(
         entry.pose,
-        this.transformMode === 'ik' && !this.setupPreview,
+        !this.setupPreview,
         this.selectedPoseControl(entry)?.control,
         this.camera,
         this.canvas.clientHeight,
@@ -586,15 +586,11 @@ export class Viewport {
   private showJointOverlay(entry: Entry): boolean {
     if (this.setupPreview)
       return this.setupPreview.picking && this.setupPreview.characterId === entry.character.id
-    return (
-      this.transformMode !== 'ik' ||
-      this.skeletonInPose ||
-      (!entry.character.rig?.confirmed && entry.pose.ik.tip >= 0)
-    )
+    // A fitted rig is posed through its controls; its joints show on request.
+    return !entry.character.rig?.confirmed || this.skeletonInPose
   }
 
   private selectedPoseControl(entry: Entry): JointRef | null {
-    if (this.transformMode !== 'ik') return null
     const joints = this.state?.selection.joints
     const selected = joints?.length === 1 ? joints[0] : undefined
     if (selected?.characterId !== entry.character.id) return null
@@ -785,7 +781,7 @@ export class Viewport {
   }
 
   private pickControl(x: number, y: number): (SkeletonHit & { outOfReach: boolean }) | null {
-    if (this.transformMode !== 'ik' || this.setupPreview) return null
+    if (this.setupPreview) return null
     let hit: (SkeletonHit & { outOfReach: boolean }) | null = null
     for (const entry of this.entries.values()) {
       const candidate = entry.controls.pick(

@@ -118,9 +118,6 @@ export function openProject(): Promise<void> {
     ui.setAssets(assets)
     savedProject = JSON.stringify(restored)
     editor.load(restored)
-    const active =
-      restored.characters.find((c) => c.id === activeClip()?.characterId) ?? restored.characters[0]
-    if (active?.rig?.confirmed && Object.keys(active.rig.joints).length) ui.setTransformMode('ik')
     ui.setProjectPath(opened.path)
   })
 }

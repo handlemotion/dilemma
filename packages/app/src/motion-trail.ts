@@ -1,6 +1,6 @@
 import { findCharacter, keyFrames, selectedControl, type EditorState } from '@dilemma/core'
 import { compileClip, compileSkeleton, createPose, solvePose, WORLD_STRIDE } from '@dilemma/solve'
-import type { MotionTrailData, TransformMode } from '@dilemma/view'
+import type { MotionTrailData } from '@dilemma/view'
 import { resolveWorkArea, useUi } from './ui-store.ts'
 
 export function motionTrailTarget({ doc, playhead, selection }: EditorState) {
@@ -14,14 +14,12 @@ export function motionTrailTarget({ doc, playhead, selection }: EditorState) {
 export function sampleMotionTrail(
   state: EditorState,
   workArea: ReturnType<typeof useUi.getState>['workArea'],
-  mode: TransformMode,
 ): MotionTrailData | null {
   const target = motionTrailTarget(state)
   if (!target) return null
   const { character, clip, joint } = target
   const { start, end } = resolveWorkArea(clip, state.doc.sceneTiming, workArea)
-  const control =
-    mode === 'ik' ? selectedControl(character.skeleton, character.rig, joint) : undefined
+  const control = selectedControl(character.skeleton, character.rig, joint)
   const fk = clip.tracks.find((track) => track.joint === joint.joint)
   const keys = new Set<number>()
   for (const channel of [

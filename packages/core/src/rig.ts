@@ -1,33 +1,99 @@
 import { type Skeleton } from './document.ts'
 import type { JointRef } from './editor.ts'
 
-export const EFFECTORS = ['leftHand', 'rightHand', 'leftFoot', 'rightFoot'] as const
+/**
+ * A rig is a list of components fitted to the character's skeleton. Each
+ * component owns a chain of joints and a few controls. Control IDs are stable
+ * `component/control` strings, so keys keep their meaning when the rig is
+ * fitted again to an updated skeleton.
+ */
+
+export const LIMBS = ['arm.L', 'arm.R', 'leg.L', 'leg.R'] as const
+export type Limb = (typeof LIMBS)[number]
+
+export const EFFECTORS = ['arm.L/ik', 'arm.R/ik', 'leg.L/ik', 'leg.R/ik'] as const
 export type Effector = (typeof EFFECTORS)[number]
 
-export const RIG_ROLES = ['hips', 'chest', 'head', ...EFFECTORS] as const
+export const RIG_ROLES = ['spine/hips', 'spine/chest', 'neck/head', ...EFFECTORS] as const
 export type RigRole = (typeof RIG_ROLES)[number]
 
-const BENDS = ['leftElbow', 'rightElbow', 'leftKnee', 'rightKnee'] as const
-export const CONTROL_IDS = [...RIG_ROLES, ...BENDS] as const
+const BENDS = ['arm.L/pole', 'arm.R/pole', 'leg.L/pole', 'leg.R/pole'] as const
+
+/**
+ * FK rings rotate one limb joint. They key that joint's rotation track, the same
+ * keys a hand or foot drag writes, so FK and IK edits never fight over a limb.
+ */
+export const FK_CONTROLS = [
+  'arm.L/clavicle',
+  'arm.R/clavicle',
+  'arm.L/shoulder',
+  'arm.R/shoulder',
+  'arm.L/elbow',
+  'arm.R/elbow',
+  'arm.L/wrist',
+  'arm.R/wrist',
+  'leg.L/hip',
+  'leg.R/hip',
+  'leg.L/knee',
+  'leg.R/knee',
+  'leg.L/ankle',
+  'leg.R/ankle',
+] as const
+export type FkControl = (typeof FK_CONTROLS)[number]
+
+export const CONTROL_IDS = [...RIG_ROLES, ...BENDS, ...FK_CONTROLS] as const
 export type ControlId = (typeof CONTROL_IDS)[number]
 
 export const CONTROL_LABELS: Record<ControlId, string> = {
-  hips: 'Hips',
-  chest: 'Chest',
-  head: 'Head',
-  leftHand: 'Left hand',
-  rightHand: 'Right hand',
-  leftFoot: 'Left foot',
-  rightFoot: 'Right foot',
-  leftElbow: 'Left elbow bend',
-  rightElbow: 'Right elbow bend',
-  leftKnee: 'Left knee bend',
-  rightKnee: 'Right knee bend',
+  'spine/hips': 'Hips',
+  'spine/chest': 'Chest',
+  'neck/head': 'Head',
+  'arm.L/ik': 'Left hand',
+  'arm.R/ik': 'Right hand',
+  'leg.L/ik': 'Left foot',
+  'leg.R/ik': 'Right foot',
+  'arm.L/pole': 'Left elbow bend',
+  'arm.R/pole': 'Right elbow bend',
+  'leg.L/pole': 'Left knee bend',
+  'leg.R/pole': 'Right knee bend',
+  'arm.L/clavicle': 'Left clavicle',
+  'arm.R/clavicle': 'Right clavicle',
+  'arm.L/shoulder': 'Left shoulder',
+  'arm.R/shoulder': 'Right shoulder',
+  'arm.L/elbow': 'Left elbow',
+  'arm.R/elbow': 'Right elbow',
+  'arm.L/wrist': 'Left wrist',
+  'arm.R/wrist': 'Right wrist',
+  'leg.L/hip': 'Left hip',
+  'leg.R/hip': 'Right hip',
+  'leg.L/knee': 'Left knee',
+  'leg.R/knee': 'Right knee',
+  'leg.L/ankle': 'Left ankle',
+  'leg.R/ankle': 'Right ankle',
 }
 
-export interface RigMapping {
+export const COMPONENT_IDS = ['spine', 'neck', ...LIMBS] as const
+export type ComponentId = (typeof COMPONENT_IDS)[number]
+
+export interface RigComponent {
+  id: ComponentId
+  /** The component's joints from root to tip. Each joint is the parent of the next. */
+  joints: number[]
+  /** The joint each control drives, keyed by the control's name inside the component. */
+  controls: Partial<Record<string, number>>
+}
+
+export interface Rig {
   confirmed: boolean
-  joints: Partial<Record<RigRole, number>>
+  components: RigComponent[]
+}
+
+/** The joint picked for each role while fitting the rig. */
+export type RigPicks = Partial<Record<RigRole, number>>
+
+function split(id: ControlId): [ComponentId, string] {
+  const slash = id.indexOf('/')
+  return [id.slice(0, slash) as ComponentId, id.slice(slash + 1)]
 }
 
 export function isEffector(id: ControlId): id is Effector {
@@ -38,23 +104,32 @@ export function bendControl(effector: Effector): (typeof BENDS)[number] {
   return BENDS[EFFECTORS.indexOf(effector)]!
 }
 
-export function controlKind(id: ControlId): 'translation' | 'rotation' | 'target' | 'bend' {
-  if (id === 'hips') return 'translation'
-  if (id === 'chest' || id === 'head') return 'rotation'
+export function isFkControl(id: ControlId): id is FkControl {
+  return FK_CONTROLS.some((control) => control === id)
+}
+
+export function controlKind(id: ControlId): 'translation' | 'rotation' | 'target' | 'bend' | 'fk' {
+  if (id === 'spine/hips') return 'translation'
+  if (id === 'spine/chest' || id === 'neck/head') return 'rotation'
+  if (isFkControl(id)) return 'fk'
   return isEffector(id) ? 'target' : 'bend'
 }
 
-export function controlJoint(skeleton: Skeleton, rig: RigMapping | undefined, id: ControlId) {
+/** The limb component a hand, foot, bend or FK control belongs to. */
+export function controlLimb(id: ControlId): Limb | undefined {
+  const component = split(id)[0]
+  return LIMBS.find((limb) => limb === component)
+}
+
+export function controlJoint(_skeleton: Skeleton, rig: Rig | undefined, id: ControlId) {
   if (!rig?.confirmed) return undefined
-  const bend = CONTROL_IDS.indexOf(id) - RIG_ROLES.length
-  if (bend < 0) return rig.joints[id as RigRole]
-  const tip = rig.joints[EFFECTORS[bend]!]
-  return tip === undefined ? undefined : skeleton.joints[tip]?.parent
+  const [component, name] = split(id)
+  return rig.components.find((entry) => entry.id === component)?.controls[name]
 }
 
 export function selectedControl(
   skeleton: Skeleton,
-  rig: RigMapping | undefined,
+  rig: Rig | undefined,
   { joint, control }: JointRef,
 ): ControlId | undefined {
   if (control) return controlJoint(skeleton, rig, control) === joint ? control : undefined
@@ -72,9 +147,19 @@ export function canMapJoint(skeleton: Skeleton, role: RigRole, joint: number): b
   )
 }
 
-export function validRigMapping(skeleton: Skeleton, { joints }: RigMapping): boolean {
+/** Joints from `ancestor` down to `joint`, or undefined when `ancestor` is not above it. */
+function chain(skeleton: Skeleton, ancestor: number, joint: number): number[] | undefined {
+  const path = [joint]
+  for (let at = joint; at !== ancestor; path.unshift(at)) {
+    at = skeleton.joints[at]?.parent ?? -1
+    if (at < 0) return undefined
+  }
+  return path
+}
+
+export function validRigPicks(skeleton: Skeleton, picks: RigPicks): boolean {
   const matched = new Set<number>()
-  for (const [role, joint] of Object.entries(joints)) {
+  for (const [role, joint] of Object.entries(picks)) {
     if (
       !RIG_ROLES.some((id) => id === role) ||
       !canMapJoint(skeleton, role as RigRole, joint) ||
@@ -83,10 +168,79 @@ export function validRigMapping(skeleton: Skeleton, { joints }: RigMapping): boo
       return false
     matched.add(joint)
   }
-  return true
+  const hips = picks['spine/hips']
+  const chest = picks['spine/chest']
+  // The chest sits above the hips, so the spine is one chain between them.
+  return hips === undefined || chest === undefined || !!chain(skeleton, hips, chest)
 }
 
-export function suggestRig(skeleton: Skeleton): RigMapping {
+/** Fit the components to the picked joints. Chains follow the skeleton's hierarchy. */
+export function buildRig(skeleton: Skeleton, picks: RigPicks, confirmed = true): Rig {
+  const components: RigComponent[] = []
+  const hips = picks['spine/hips']
+  const chest = picks['spine/chest']
+  const head = picks['neck/head']
+  let spine: number[] = []
+  if (hips !== undefined || chest !== undefined) {
+    const between = hips !== undefined && chest !== undefined && chain(skeleton, hips, chest)
+    spine = between || [hips ?? chest!]
+    const controls: RigComponent['controls'] = {}
+    if (hips !== undefined) controls['hips'] = hips
+    if (chest !== undefined && (between || hips === undefined)) controls['chest'] = chest
+    components.push({ id: 'spine', joints: spine, controls })
+  }
+  if (head !== undefined) {
+    const neck = chest !== undefined ? chain(skeleton, chest, head)?.slice(1) : undefined
+    components.push({ id: 'neck', joints: neck ?? [head], controls: { head } })
+  }
+  LIMBS.forEach((id, index) => {
+    const tip = picks[EFFECTORS[index]!]
+    if (tip === undefined) return
+    const middle = skeleton.joints[tip]!.parent
+    const root = skeleton.joints[middle]!.parent
+    const joints = [root, middle, tip]
+    const arm = id.startsWith('arm')
+    const controls: RigComponent['controls'] = arm
+      ? { ik: tip, pole: middle, shoulder: root, elbow: middle, wrist: tip }
+      : { ik: tip, pole: middle, hip: root, knee: middle, ankle: tip }
+    // An arm starts at the clavicle when one sits between the upper arm and the spine.
+    const clavicle = skeleton.joints[root]!.parent
+    if (
+      arm &&
+      clavicle >= 0 &&
+      !spine.includes(clavicle) &&
+      spine.some((joint) => chain(skeleton, joint, clavicle))
+    ) {
+      joints.unshift(clavicle)
+      controls['clavicle'] = clavicle
+    }
+    components.push({ id, joints, controls })
+  })
+  return { confirmed, components }
+}
+
+/** The joint picked for each role, read back from a rig. */
+export function rigPicks(rig: Rig): RigPicks {
+  const picks: RigPicks = {}
+  for (const role of RIG_ROLES) {
+    const [component, name] = split(role)
+    const joint = rig.components.find((entry) => entry.id === component)?.controls[name]
+    if (joint !== undefined) picks[role] = joint
+  }
+  return picks
+}
+
+/** A rig is valid when it is exactly what fitting its own picks produces. */
+export function validRig(skeleton: Skeleton, rig: Rig): boolean {
+  if (!Array.isArray(rig.components)) return false
+  const picks = rigPicks(rig)
+  return (
+    validRigPicks(skeleton, picks) &&
+    JSON.stringify(buildRig(skeleton, picks, rig.confirmed)) === JSON.stringify(rig)
+  )
+}
+
+export function suggestRig(skeleton: Skeleton): { confirmed: boolean; joints: RigPicks } {
   const names = skeleton.joints.map(({ name }) => {
     const short = name.split(/[:|]/).at(-1)!
     return short
@@ -95,7 +249,7 @@ export function suggestRig(skeleton: Skeleton): RigMapping {
       .replace(/(?:[._ -]+(?:joint|jnt|bnd|bind|def|deform|skn))+$/, '')
   })
   const parents = new Set(skeleton.joints.map(({ parent }) => parent))
-  const joints: RigMapping['joints'] = {}
+  const joints: RigPicks = {}
   for (const role of RIG_ROLES) {
     const scores = names.map((name, joint) =>
       canMapJoint(skeleton, role, joint) ? matchScore(name, role, !parents.has(joint)) : 0,
@@ -112,7 +266,7 @@ export function suggestRig(skeleton: Skeleton): RigMapping {
 function matchScore(name: string, role: RigRole, leaf: boolean): number {
   const words = name.split(/[^a-z0-9]+/).filter(Boolean)
   const compact = words.join('').replace(/^mixamorig/, '')
-  if (role === 'hips') {
+  if (role === 'spine/hips') {
     if (/^(hips?|pelvis)\d*$/.test(compact)) return 4
     if (
       words.some((w) => /^(hips?|pelvis)$/.test(w)) &&
@@ -121,16 +275,16 @@ function matchScore(name: string, role: RigRole, leaf: boolean): number {
       return 2
     return /torsojoint0?1$/.test(compact) ? 1 : 0
   }
-  if (role === 'chest') {
+  if (role === 'spine/chest') {
     if (/^(upperchest|chestup|chestupper)(?:joint)?$/.test(compact)) return 4
     if (words.includes('chest') || words.includes('chestroot') || compact === 'chest') return 3
     if (/spine0?3/.test(compact)) return 2
     return /torsojoint0?3$|spine0?2/.test(compact) ? 1 : 0
   }
-  if (role === 'head') return words.includes('head') || /^head\d*$/.test(compact) ? 1 : 0
-  const side = role.startsWith('left') ? 'left' : 'right'
+  if (role === 'neck/head') return words.includes('head') || /^head\d*$/.test(compact) ? 1 : 0
+  const side = role.includes('.L') ? 'left' : 'right'
   const short = side[0]!
-  const hand = role.endsWith('Hand')
+  const hand = role.startsWith('arm')
   const primary = hand ? 'hand' : 'foot'
   const secondary = hand ? 'wrist' : 'ankle'
   if (words.some((word) => /^(?:corrective|corr|twist|roll|helper|partial)$/.test(word))) return 0

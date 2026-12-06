@@ -15,7 +15,7 @@ export interface Contact {
 export const CONTACT_TRANSITION_FRAMES = 4
 
 export function handEffector(effector: Effector): boolean {
-  return effector === 'leftHand' || effector === 'rightHand'
+  return effector === 'arm.L/ik' || effector === 'arm.R/ik'
 }
 
 export function validPin(pin: EffectorPin): boolean {

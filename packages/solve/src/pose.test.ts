@@ -1,4 +1,4 @@
-import type { Clip, Skeleton, Vec3 } from '@dilemma/core'
+import { buildRig, type Clip, type Skeleton, type Vec3 } from '@dilemma/core'
 import { describe, expect, it } from 'vitest'
 import { compilePosePreview, jointRotation, solvePose } from './pose.ts'
 import { compileClip, compileSkeleton, createPose, WORLD_STRIDE } from './skeleton.ts'
@@ -213,10 +213,10 @@ describe('solvePose', () => {
     rig.joints[4]!.parent = 0
     for (const joint of [2, 5]) rig.joints[joint]!.rest.translation = [0, -0.4, 0.04]
     for (const joint of [3, 6]) rig.joints[joint]!.rest.translation = [0, -0.4, -0.04]
-    const skeleton = compileSkeleton(rig, {
-      confirmed: true,
-      joints: { hips: 0, leftFoot: 3, rightFoot: 6 },
-    })
+    const skeleton = compileSkeleton(
+      rig,
+      buildRig(rig, { 'spine/hips': 0, 'leg.L/ik': 3, 'leg.R/ik': 6 }),
+    )
     const left: Vec3 = [-0.15, 0.2, 0]
     const right: Vec3 = [0.15, 0.2, 0]
     const clip = compileClip(
@@ -229,12 +229,12 @@ describe('solvePose', () => {
         end: 10,
         tracks: [],
         controls: {
-          hips: { frames: [0, 10], values: [0, 1, 0, 0, 0.85, 0] },
-          rightKnee: { frames: [0], values: [0.15, 0.6, -0.4] },
+          'spine/hips': { frames: [0, 10], values: [0, 1, 0, 0, 0.85, 0] },
+          'leg.R/pole': { frames: [0], values: [0.15, 0.6, -0.4] },
         },
         pins: {
-          leftFoot: { position: left, rotation: [0, 0, 0, 1] },
-          rightFoot: { position: right, rotation: [0, s, 0, s] },
+          'leg.L/ik': { position: left, rotation: [0, 0, 0, 1] },
+          'leg.R/ik': { position: right, rotation: [0, s, 0, s] },
         },
       },
       skeleton.count,

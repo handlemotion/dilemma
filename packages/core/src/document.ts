@@ -5,9 +5,9 @@
  */
 
 import type { Contact } from './contact.ts'
-import type { ControlId, Effector, RigMapping } from './rig.ts'
+import type { ControlId, Effector, Rig } from './rig.ts'
 
-export const DOCUMENT_VERSION = 7
+export const DOCUMENT_VERSION = 9
 
 export type Vec3 = [number, number, number]
 export type Quat = [number, number, number, number]
@@ -36,7 +36,7 @@ export interface Character {
   /** Where the mesh, skin weights and shapes come from. The document stores the reference, not the data. */
   source: { uri: string }
   skeleton: Skeleton
-  rig?: RigMapping
+  rig?: Rig
 }
 
 /** Integer frames in ascending order, with one flattened value per frame. */

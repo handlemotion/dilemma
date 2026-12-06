@@ -1,7 +1,9 @@
 import {
   addClip,
   CONTROL_IDS,
+  CONTROL_LABELS,
   controlKind,
+  controlLimb,
   contactAt,
   handEffector,
   setContact,
@@ -44,6 +46,8 @@ import {
   sampleClip,
   solvePose,
 } from '@dilemma/solve'
+import { bakeLimbDrag, bakesToFk } from './bake.ts'
+import { debugLog } from './debug-log.ts'
 import { editor } from './editor.ts'
 import { useUi, type TransformDraft } from './ui-store.ts'
 
@@ -103,7 +107,13 @@ function keyFrame(joint: JointRef): number {
 
 type PoseEdit = { joint: number; key: Exclude<PoseKey, TransformKey> }
 
-function runKey(characterId: string, frame: number, changes: readonly JointKey[] | PoseEdit): void {
+function runKey(
+  characterId: string,
+  frame: number,
+  changes: readonly JointKey[] | PoseEdit,
+  controlKeys: readonly ControlKey[] = [],
+  label?: string,
+): void {
   const clip = activeClip()
   const target = clip?.characterId === characterId ? clip.id : blankClip(characterId)
   const ui = useUi.getState()
@@ -118,10 +128,53 @@ function runKey(characterId: string, frame: number, changes: readonly JointKey[]
       ? changes.key.channel === 'control'
         ? setControlKey(target, frame, changes.key)
         : setLimbTargetKey(target, changes.joint, frame, changes.key.value)
-      : setTransformKeys(target, frame, changes),
+      : setTransformKeys(target, frame, changes, controlKeys, label),
   )
   if (typeof target !== 'string') editor.setPlayhead({ clipId: target.id, frame })
   if (remaining.length) ui.setUnkeyedTransforms(remaining)
+}
+
+/** The joints whose rotations an FK ring or a baked limb control owns. */
+function fkReset(
+  character: Character,
+  clip: Clip | undefined,
+  control: ControlId,
+  joint: number,
+): number[] | undefined {
+  const kind = controlKind(control)
+  if (kind === 'fk') return [joint]
+  if (kind !== 'target' && kind !== 'bend') return undefined
+  if (!bakesToFk(clip?.characterId === character.id ? clip : undefined, control)) return undefined
+  return limbJoints(character, control)
+}
+
+function limbJoints(character: Character, control: ControlId): number[] {
+  const limb = controlLimb(control)
+  return character.rig?.components.find(({ id }) => id === limb)?.joints ?? []
+}
+
+const EDIT_VERBS: Partial<Record<PoseKey['channel'], string>> = {
+  translations: 'Move',
+  rotations: 'Rotate',
+  scales: 'Scale',
+}
+
+function describeEdit(
+  character: Character,
+  joint: JointRef,
+  channel: PoseKey['channel'],
+  frame: number,
+): string | undefined {
+  const verb = EDIT_VERBS[channel]
+  if (!verb) return undefined
+  const name = joint.control
+    ? CONTROL_LABELS[joint.control].toLowerCase()
+    : character.skeleton.joints[joint.joint]?.name
+  return `${verb} ${name} at frame ${frame}`
+}
+
+function controlJoint(rig: NonNullable<Character['rig']>): number {
+  return rig.components.find(({ id }) => id === 'spine')?.controls.hips ?? -1
 }
 
 function sameChannel(a: PoseKey, b: PoseKey): boolean {
@@ -133,10 +186,7 @@ function sameChannel(a: PoseKey, b: PoseKey): boolean {
 
 export type ResetKind = 'position' | 'rotation' | 'all'
 
-export function resetTarget(
-  state: EditorState,
-  mode: ReturnType<typeof useUi.getState>['transformMode'],
-) {
+export function resetTarget(state: EditorState) {
   const { doc, selection, playhead } = state
   const clip = doc.clips.find(({ id }) => id === playhead.clipId)
   const lead =
@@ -144,24 +194,35 @@ export function resetTarget(
     selection.joints[0]
   const character = lead && findCharacter(doc, lead.characterId)
   if (!lead || !character) return undefined
-  if (mode !== 'ik') return { lead, character, control: undefined, position: true, rotation: true }
-  if (selection.joints.length !== 1) return undefined
-  const control = selectedControl(character.skeleton, character.rig, lead)
+  const control =
+    selection.joints.length === 1
+      ? selectedControl(character.skeleton, character.rig, lead)
+      : undefined
+  if (!lead.control || !control) {
+    return { lead, character, control: undefined, position: true, rotation: true }
+  }
   if (
-    !control ||
-    (isEffector(control) &&
-      clip?.characterId === character.id &&
-      effectorHeld(clip, control, playhead.frame))
+    isEffector(control) &&
+    clip?.characterId === character.id &&
+    effectorHeld(clip, control, playhead.frame)
   )
     return undefined
-  const rotation = controlKind(control) === 'rotation'
-  return { lead, character, control, position: !rotation, rotation }
+  const kind = controlKind(control)
+  const rotation =
+    kind === 'rotation' || kind === 'fk' || (kind !== 'translation' && bakesToFk(clip, control))
+  return {
+    lead,
+    character,
+    control,
+    position: kind !== 'rotation' && kind !== 'fk',
+    rotation,
+  }
 }
 
 export function resetSelection(kind: ResetKind): void {
   const state = editor.getState()
   const ui = useUi.getState()
-  const target = resetTarget(state, ui.transformMode)
+  const target = resetTarget(state)
   if (
     !target ||
     ui.rigSetup ||
@@ -173,6 +234,21 @@ export function resetSelection(kind: ResetKind): void {
 
   const { lead, character, control } = target
   const frame = keyFrame(lead)
+  const fkJoints = control && fkReset(character, activeClip(), control, lead.joint)
+  if (fkJoints) {
+    // FK rings and baked limbs reset their rotation tracks, never an IK channel.
+    const keys: JointKey[] = fkJoints.map((joint) => ({
+      joint,
+      key: { channel: 'rotations', value: character.skeleton.joints[joint]!.rest.rotation },
+    }))
+    ui.setPlaying(false)
+    if (ui.autoKey) runKey(character.id, frame, keys)
+    else
+      stageTransforms(
+        keys.map(({ joint, key }) => ({ joint: { characterId: character.id, joint }, key })),
+      )
+    return
+  }
   if (control) {
     const rest = character.skeleton.joints[lead.joint]!.rest
     const type = controlKind(control)
@@ -367,16 +443,13 @@ export function keySelection(): void {
   const unkeyed = ui.unkeyedTransforms
     .filter(({ joint }) => joint.characterId === character.id)
     .map(({ joint, key }) => ({ joint: joint.joint, key }))
-  if (ui.transformMode === 'ik') {
-    if (selection.joints.length !== 1) return
-    const control = selectedControl(character.skeleton, character.rig, lead)
-    if (control && isEffector(control) && effectorHeld(clip, control, frame)) return
-    if (
-      !control &&
-      (character.rig?.confirmed || compiled?.limb) &&
-      compiled?.limb?.tip !== lead.joint
-    )
-      return
+  const selectedPose =
+    selection.joints.length === 1 && lead.control
+      ? selectedControl(character.skeleton, character.rig, lead)
+      : undefined
+  if (selectedPose) {
+    const control = selectedPose
+    if (isEffector(control) && effectorHeld(clip, control, frame)) return
     const pose = createPose(skeleton)
     solvePose(
       skeleton,
@@ -385,33 +458,48 @@ export function keySelection(): void {
       pose,
       unkeyed.length ? compilePosePreview(skeleton.count, unkeyed) : undefined,
     )
-    if (control) {
-      const kind = controlKind(control)
-      const offset =
-        kind === 'translation' || kind === 'rotation'
-          ? lead.joint * LOCAL_STRIDE
-          : CONTROL_IDS.indexOf(control) * 3
-      const source =
-        kind === 'translation' || kind === 'rotation' ? pose.controlLocal : pose.controlPositions
-      const value: ControlKey['value'] =
-        kind === 'rotation'
-          ? [source[offset + 3]!, source[offset + 4]!, source[offset + 5]!, source[offset + 6]!]
-          : [source[offset]!, source[offset + 1]!, source[offset + 2]!]
-      runKey(character.id, frame, {
-        joint: lead.joint,
-        key: { channel: 'control', control, value },
-      })
+    const sameClip = clip?.characterId === character.id ? clip : undefined
+    const fkKind = control && controlKind(control)
+    if (
+      control &&
+      (fkKind === 'fk' ||
+        ((fkKind === 'target' || fkKind === 'bend') && bakesToFk(sameClip, control)))
+    ) {
+      // FK rings and baked limbs key rotation tracks: commit what is staged, or the limb as shown.
+      const staged = unkeyed.filter(
+        (edit): edit is JointKey =>
+          edit.key.channel !== 'ikTarget' && edit.key.channel !== 'control',
+      )
+      const stagedControls = unkeyed.flatMap(({ key }) => (key.channel === 'control' ? [key] : []))
+      const joints = fkKind === 'fk' ? [lead.joint] : limbJoints(character, control)
+      const keys = staged.length
+        ? staged
+        : joints.map((joint): JointKey => {
+            const o = joint * LOCAL_STRIDE + 3
+            const q = pose.local
+            return {
+              joint,
+              key: { channel: 'rotations', value: [q[o]!, q[o + 1]!, q[o + 2]!, q[o + 3]!] },
+            }
+          })
+      runKey(character.id, frame, keys, stagedControls)
       return
     }
-    if (pose.ik.tip >= 0 && pose.ik.tip !== lead.joint) return
-    if (!canSolveLimb(skeleton, pose, lead.joint)) return
-    const target: [number, number, number] = [0, 0, 0]
-    if (pose.ik.tip === lead.joint) {
-      target[0] = pose.ik.target[0]!
-      target[1] = pose.ik.target[1]!
-      target[2] = pose.ik.target[2]!
-    } else jointPosition(pose, lead.joint, target)
-    runKey(character.id, frame, { joint: lead.joint, key: { channel: 'ikTarget', value: target } })
+    const kind = controlKind(control)
+    const offset =
+      kind === 'translation' || kind === 'rotation'
+        ? lead.joint * LOCAL_STRIDE
+        : CONTROL_IDS.indexOf(control) * 3
+    const source =
+      kind === 'translation' || kind === 'rotation' ? pose.controlLocal : pose.controlPositions
+    const value: ControlKey['value'] =
+      kind === 'rotation'
+        ? [source[offset + 3]!, source[offset + 4]!, source[offset + 5]!, source[offset + 6]!]
+        : [source[offset]!, source[offset + 1]!, source[offset + 2]!]
+    runKey(character.id, frame, {
+      joint: lead.joint,
+      key: { channel: 'control', control, value },
+    })
     return
   }
   // Sample the authored FK channels rather than keying the IK-adjusted pose.
@@ -527,6 +615,7 @@ export function beginTransform(joint: JointRef) {
   ui.setPlaying(false)
   let draft: TransformDraft = { joint, frame: keyFrame(joint), key: null }
   ui.setTransformDraft(draft)
+  debugLog('transform start', { joint: joint.joint, control: joint.control, frame: draft.frame })
   return {
     preview(key: PoseKey | null) {
       if (useUi.getState().transformDraft !== draft) return
@@ -535,10 +624,43 @@ export function beginTransform(joint: JointRef) {
     },
     finish(commit: boolean, forceKey = false) {
       const current = useUi.getState()
-      if (current.transformDraft !== draft) return
+      if (current.transformDraft !== draft) {
+        debugLog('transform lost', { reason: 'draft replaced or cleared before release', commit })
+        return
+      }
       current.setTransformDraft(null)
       const key = draft.key
+      debugLog('transform end', { commit, channel: key?.channel, autoKey: current.autoKey })
       if (!commit || !key) return
+      const clip = activeClip()
+      const character = findCharacter(editor.getState().doc, joint.characterId)
+      if (key.channel === 'control' && character && bakesToFk(clip, key.control)) {
+        // A hand, foot or pole drag lands in the same FK keys as the rings.
+        const staged = current.unkeyedTransforms
+          .filter((edit) => edit.joint.characterId === character.id)
+          .map((edit) => ({ joint: edit.joint.joint, key: edit.key }))
+        const sameClip = clip?.characterId === character.id ? clip : undefined
+        const { keys, controlKeys } = bakeLimbDrag(character, sameClip, draft.frame, staged, {
+          joint: joint.joint,
+          key,
+        })
+        debugLog('bake', {
+          joints: keys.map(({ joint: index }) => index),
+          controls: controlKeys.length,
+        })
+        if (!keys.length && !controlKeys.length) return
+        const label = `Pose ${CONTROL_LABELS[key.control].toLowerCase()} at frame ${draft.frame}`
+        if (forceKey || current.autoKey) runKey(character.id, draft.frame, keys, controlKeys, label)
+        else {
+          const ref = (index: number) => ({ characterId: character.id, joint: index })
+          const hips = character.rig && controlKeys.length ? controlJoint(character.rig) : -1
+          stageTransforms([
+            ...keys.map(({ joint: index, key: edit }) => ({ joint: ref(index), key: edit })),
+            ...controlKeys.map((edit) => ({ joint: ref(hips), key: edit })),
+          ])
+        }
+        return
+      }
       if (forceKey || current.autoKey) {
         runKey(
           joint.characterId,
@@ -546,6 +668,8 @@ export function beginTransform(joint: JointRef) {
           key.channel === 'ikTarget' || key.channel === 'control'
             ? { joint: joint.joint, key }
             : [{ joint: joint.joint, key }],
+          [],
+          character && describeEdit(character, joint, key.channel, draft.frame),
         )
         return
       }

@@ -21,10 +21,10 @@ import {
 import {
   controlJoint,
   controlKind,
-  validRigMapping,
+  validRig,
   type ControlId,
   type Effector,
-  type RigMapping,
+  type Rig,
 } from './rig.ts'
 import { curveValue, keyFrames, rotationAxes, validAxisCurves } from './curves.ts'
 
@@ -72,13 +72,13 @@ export function addCharacter(character: Character, clips: Clip[] = []): Command 
   }
 }
 
-export function setRigMapping(id: string, rig: RigMapping | undefined): Command {
+export function setRig(id: string, rig: Rig | undefined): Command {
   return {
     label: 'Confirm rig',
     apply(doc) {
       const index = doc.characters.findIndex((character) => character.id === id)
       const character = doc.characters[index]
-      if (!character || (rig && !validRigMapping(character.skeleton, rig))) {
+      if (!character || (rig && !validRig(character.skeleton, rig))) {
         throw new Error('Choose a distinct, valid joint for each rig role.')
       }
       const updated = { ...character }
@@ -86,7 +86,7 @@ export function setRigMapping(id: string, rig: RigMapping | undefined): Command 
       else delete updated.rig
       const characters = [...doc.characters]
       characters[index] = updated
-      return { doc: { ...doc, characters }, inverse: setRigMapping(id, character.rig) }
+      return { doc: { ...doc, characters }, inverse: setRig(id, character.rig) }
     },
   }
 }
@@ -95,6 +95,9 @@ export function setControlKey(target: Clip | string, frame: number, key: Control
   return editPoseClip(target, 'Set pose key', (clip, character) => {
     if (controlJoint(character.skeleton, character.rig, key.control) === undefined) {
       throw new Error('Confirm the rig before keying this control.')
+    }
+    if (controlKind(key.control) === 'fk') {
+      throw new Error('FK controls key their joint rotation track.')
     }
     if (!Number.isInteger(frame) || frame < clip.start || frame > clip.end) {
       throw new Error('The key must be on an integer frame within the clip.')
@@ -309,14 +312,18 @@ export function setTransformKey(
   return setTransformKeys(target, frame, [{ joint, key }])
 }
 
+/** Key joints, and any control channels the same pose edit moved, as one undo step. */
 export function setTransformKeys(
   target: Clip | string,
   frame: number,
   keys: readonly JointKey[],
+  controlKeys: readonly ControlKey[] = [],
+  name?: string,
 ): Command {
   const id = typeof target === 'string' ? target : target.id
   const single = keys.length === 1 ? keys[0] : undefined
-  const label = single ? `Set ${channelLabel[single.key.channel]} key` : 'Set transform keys'
+  const label =
+    name ?? (single ? `Set ${channelLabel[single.key.channel]} key` : 'Set transform keys')
   return editClip(id, label, (current, doc) => {
     const clip = current ?? (typeof target === 'string' ? undefined : target)
     if (!clip) throw new Error(`No clip ${id}.`)
@@ -340,7 +347,21 @@ export function setTransformKeys(
         ),
       }
     }
-    return { ...clip, tracks }
+    if (!controlKeys.length) return { ...clip, tracks }
+    const controls = { ...clip.controls }
+    for (const key of controlKeys) {
+      const kind = controlKind(key.control)
+      if (
+        !character ||
+        kind === 'fk' ||
+        controlJoint(character.skeleton, character.rig, key.control) === undefined ||
+        key.value.length !== (kind === 'rotation' ? 4 : 3) ||
+        !key.value.every(Number.isFinite)
+      )
+        throw new Error('The pose key has invalid values.')
+      controls[key.control] = insertKey(controls[key.control], frame, key.value)
+    }
+    return { ...clip, tracks, controls }
   })
 }
 

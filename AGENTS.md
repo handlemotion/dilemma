@@ -1,6 +1,6 @@
 # Dilemma, rules for agents
 
-Dilemma is an AGPL-3.0-only desktop app for 3D character animation. It imports a skinned character, lets an animator pose and key it with full-body IK and contacts, and sends the animation back to Maya and Blender. It covers bodies and hands, no faces.
+Dilemma is an AGPL-3.0-only desktop app for professional character animation, from rig setup and blocking through polish and handoff to the studio's existing pipeline.
 
 ## Layout
 
@@ -40,7 +40,3 @@ There are five packages under `packages/`, and a package only imports the ones b
 - Keep required third-party license notices with distributed assets and dependencies.
 - Blender runs as a separate command-line process. Don't copy its code in.
 - The Maya bridge lives in its own folder and links nothing from Autodesk's SDK into the app.
-
-## Roadmap
-
-[docs/roadmap.md](docs/roadmap.md) has where the product is headed, the milestones and the decisions still open. It's a direction, not a spec.

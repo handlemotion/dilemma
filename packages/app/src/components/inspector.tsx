@@ -44,12 +44,13 @@ function toKey(channel: TransformChannel, values: Vec3): TransformKey {
 }
 
 export function Inspector() {
-  const poseMode = useUi((state) => state.transformMode === 'ik')
   const { doc, selection, playhead } = useEditorState()
   const clip = doc.clips.find((item) => item.id === playhead.clipId)
   const characterId = selection.joints[0]?.characterId ?? clip?.characterId
   const character = doc.characters.find((item) => item.id === characterId) ?? doc.characters[0]
-  if (poseMode && character && (character.rig?.confirmed || !clip?.limb)) {
+  // A fitted rig shows its controls unless a plain joint is selected.
+  const plainJoint = selection.joints.some(({ control }) => !control)
+  if (character?.rig?.confirmed && !plainJoint) {
     return <PoseInspector character={character} />
   }
   return <JointInspectorPanel />

@@ -30,18 +30,17 @@ const timingActions = [
 
 export function AnimationTools() {
   const state = useEditorState()
-  const mode = useUi((s) => s.transformMode)
   const busy = useUi((s) => Boolean(s.rigSetup || s.transformDraft))
   const showTrails = useUi((s) => s.showMotionTrails)
   const rigSetup = useUi((s) => Boolean(s.rigSetup))
-  const reset = busy ? undefined : resetTarget(state, mode)
+  const reset = busy ? undefined : resetTarget(state)
   const canReset: Record<ResetKind, boolean> = {
     position: !!reset?.position,
     rotation: !!reset?.rotation,
     all: !!reset,
   }
   const canTrail = Boolean(motionTrailTarget(state))
-  const canAddContact = !busy && mode === 'ik' && Boolean(pinSelection(state))
+  const canAddContact = !busy && Boolean(pinSelection(state))
 
   return (
     <>
@@ -70,7 +69,7 @@ export function AnimationTools() {
           className="shell-icon shell-rail-icon"
           data-action-group="pose"
           aria-label="Add Contact"
-          title={canAddContact ? 'Add Contact' : 'Add Contact · Select a hand or foot in Pose mode'}
+          title={canAddContact ? 'Add Contact' : 'Add Contact · Select a hand or foot'}
           disabled={!canAddContact}
           onClick={addEffectorContact}
         >

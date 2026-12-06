@@ -6,6 +6,7 @@ import { editor, useEditorState } from '../editor.ts'
 import { ActionIcon } from '../icons/action.tsx'
 import { Icon } from '../icons/central.tsx'
 import { PLAYBACK_SPEEDS, resolveWorkArea, useUi } from '../ui-store.ts'
+import { HistoryBar } from './history-bar.tsx'
 import { NumberField } from './number-field.tsx'
 
 const speedItems = PLAYBACK_SPEEDS.map((speed) => ({ value: speed, label: `${speed}×` }))
@@ -77,6 +78,7 @@ export function StatusBar() {
           </button>
         </div>
       </div>
+      <HistoryBar />
       {error && (
         <div className="order-last flex min-w-0 basis-full items-center gap-2 xl:order-none xl:basis-0 xl:grow">
           <p role="alert" className="truncate text-red-800 select-text" title={error}>

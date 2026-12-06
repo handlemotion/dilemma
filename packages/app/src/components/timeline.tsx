@@ -1060,14 +1060,16 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
           style={{ scrollPaddingTop: TRACK_HEIGHT }}
         >
           <div
-            className={`timeline-row sticky top-0 z-10 isolate flex items-center border-b border-line bg-panel ${character?.hidden ? '[&_.truncate]:text-faint' : ''}`}
+            className={`timeline-row sticky top-0 z-10 isolate flex items-center border-b border-line bg-panel ${character && allRows.length > 1 ? 'timeline-row-hover' : ''} ${character?.hidden ? '[&_.truncate]:text-faint' : ''}`}
             data-tinted={selectedRows.has(summary.id) ? '' : undefined}
             style={{ height: TRACK_HEIGHT }}
           >
             {character && allRows.length > 1 ? (
+              // The toggle spans the whole row, so its highlight does too. The switches sit
+              // above it on the right, and the name stops short of them.
               <button
                 type="button"
-                className="flex h-full min-w-0 flex-1 items-center gap-1.5 px-2 text-left font-medium text-ink hover:bg-control focus-visible:-outline-offset-2"
+                className="absolute inset-0 flex min-w-0 items-center gap-1.5 pr-16 pl-2 text-left font-medium text-ink focus-visible:-outline-offset-2"
                 data-timeline-track
                 aria-expanded={expanded}
                 aria-controls="timeline-joint-tracks"
@@ -1246,7 +1248,8 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                 // A property's key toggle sits under its parent's chevron and its name lines up
                 // with the parent's name. The axes of an open property indent one step further.
                 const toggleInset = rowIndent(row.depth - 1)
-                const nameInset = toggleInset + 23 + (row.group ? 14 : 0)
+                // The parent's name starts after its 20px chevron and the row's 4px gap.
+                const nameInset = toggleInset + 24 + (row.group ? 14 : 0)
                 const keyedHere = row.frames.includes(frame)
                 const keyAction = `${keyedHere ? 'Remove' : 'Add'} ${row.name} key at frame ${frame}`
                 const keyButton = (onClick: () => void) => (
@@ -2118,7 +2121,7 @@ function ObjectSwitches({ id, name, hidden }: { id: string; name: string; hidden
   const eye = `${hidden ? 'Show' : 'Hide'} ${name}`
   const lock = `${locked ? 'Unlock' : 'Lock'} ${name}`
   return (
-    <div className="flex shrink-0 items-center gap-0.5 pr-1.5">
+    <div className="relative z-[1] ml-auto flex shrink-0 items-center gap-0.5 pr-1.5">
       <button
         type="button"
         className="shell-icon size-6"

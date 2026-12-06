@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "packages/app/src/components/timeline.tsx"
+        ],
+        "createdAt": "2026-12-06T18:46:26.844Z",
+        "reason": "Agent recommendation, user deferred: the 3px strip is the per-track label color (After Effects style), present on main before PR #26"
+      }
+    ]
+  }
+}

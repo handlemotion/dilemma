@@ -94,7 +94,7 @@ body {
   }
 
   .workspace-tools .shell-rail-icon > svg {
-    @apply size-[22px];
+    @apply size-5;
   }
 
   .shell-icon {

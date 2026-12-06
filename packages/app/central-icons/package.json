@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "devDependencies": {
-    "@central-icons-react/round-filled-radius-1-stroke-1.5": "1.2.39",
+    "@central-icons-react/round-outlined-radius-3-stroke-1.5": "1.2.39",
     "react": "19.3.1"
   }
 }

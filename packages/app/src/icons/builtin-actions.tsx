@@ -3,13 +3,7 @@ import { Icon } from './central.tsx'
 const glyphs = {
   undo: <Icon name="undo" size={20} />,
   redo: <Icon name="redo" size={20} />,
-  cube: (
-    <path
-      d="m10 1 7.5 4.3L10 9.6 2.5 5.3ZM2 6.6l7.3 4.2v8L2 14.6Zm16 0v8l-7.3 4.2v-8Z"
-      fill="currentColor"
-      stroke="none"
-    />
-  ),
+  cube: <path d="m10 1.7 7.3 4.2v8.2L10 18.3l-7.3-4.2V5.9Zm-7.3 4.2L10 10.1l7.3-4.2M10 10.1v8.2" />,
   sphere: (
     <>
       <circle cx="10" cy="10" r="8" />
@@ -19,51 +13,38 @@ const glyphs = {
   ),
   move: (
     <>
-      <path
-        d="M10 2l2.5 4.5h-5L10 2Zm8 8-4.5 2.5v-5L18 10Zm-8 8-2.5-4.5h5L10 18ZM2 10l4.5-2.5v5L2 10Z"
-        fill="currentColor"
-        stroke="none"
-      />
-      <circle cx="10" cy="10" r="1.5" fill="currentColor" stroke="none" />
+      <path d="M10 2l2.5 4.5h-5L10 2Zm8 8-4.5 2.5v-5L18 10Zm-8 8-2.5-4.5h5L10 18ZM2 10l4.5-2.5v5L2 10Z" />
+      <circle cx="10" cy="10" r="1.5" />
     </>
   ),
   rotate: (
     <>
       <path d="M15 5a7 7 0 1 0 2 6M15 2v3h-3" />
-      <circle cx="10" cy="10" r="1.5" fill="currentColor" stroke="none" />
+      <circle cx="10" cy="10" r="1.5" />
     </>
   ),
   scale: (
     <>
       <path d="M5 4v11h11M5 15l10-10" />
-      <rect x="3.5" y="2.5" width="3" height="3" rx="0.5" fill="currentColor" stroke="none" />
-      <rect x="3.5" y="13.5" width="3" height="3" rx="0.5" fill="currentColor" stroke="none" />
-      <rect x="13.5" y="3.5" width="3" height="3" rx="0.5" fill="currentColor" stroke="none" />
-      <rect x="14.5" y="13.5" width="3" height="3" rx="0.5" fill="currentColor" stroke="none" />
+      <rect x="3.5" y="2.5" width="3" height="3" rx="0.5" />
+      <rect x="3.5" y="13.5" width="3" height="3" rx="0.5" />
+      <rect x="13.5" y="3.5" width="3" height="3" rx="0.5" />
+      <rect x="14.5" y="13.5" width="3" height="3" rx="0.5" />
     </>
   ),
   pose: (
     <>
       <path d="m4.5 14.5 5-9 6 5" />
-      <circle cx="4.5" cy="14.5" r="2" fill="currentColor" stroke="none" />
-      <circle cx="9.5" cy="5.5" r="2" fill="currentColor" stroke="none" />
-      <rect x="13.5" y="8.5" width="4" height="4" rx="0.75" fill="currentColor" stroke="none" />
+      <circle cx="4.5" cy="14.5" r="2" />
+      <circle cx="9.5" cy="5.5" r="2" />
+      <rect x="13.5" y="8.5" width="4" height="4" rx="0.75" />
     </>
   ),
-  pinEffector: (
-    <>
-      <path d="M10 12v5" />
-      <path
-        d="M6.5 3h7v1.5h-2v4.75l2.5 2.75H6l2.5-2.75V4.5h-2V3Z"
-        fill="currentColor"
-        stroke="none"
-      />
-    </>
-  ),
+  pinEffector: <path d="M10 13v4.5M7.25 3h5.5v4.6l2.15 3.7V13H5.1v-1.7l2.15-3.7Z" />,
   importCharacter: (
     <>
-      <circle cx="6.5" cy="6" r="2.5" fill="currentColor" stroke="none" />
-      <path d="M2.5 16v-2a4 4 0 0 1 8 0v2h-8Z" fill="currentColor" stroke="none" />
+      <circle cx="6.5" cy="6" r="2.5" />
+      <path d="M2.5 16v-2a4 4 0 0 1 8 0v2h-8Z" />
       <path d="M18 9h-5m2.5-2.5L13 9l2.5 2.5" />
     </>
   ),
@@ -76,9 +57,9 @@ const glyphs = {
   rigMapping: (
     <>
       <path d="M10 5v5m-5 5v-5h10v5" />
-      <circle cx="10" cy="4.5" r="2" fill="currentColor" stroke="none" />
-      <circle cx="5" cy="15.5" r="2" fill="currentColor" stroke="none" />
-      <circle cx="15" cy="15.5" r="2" fill="currentColor" stroke="none" />
+      <circle cx="10" cy="4.5" r="2" />
+      <circle cx="5" cy="15.5" r="2" />
+      <circle cx="15" cy="15.5" r="2" />
     </>
   ),
   exportAnimation: (
@@ -89,13 +70,13 @@ const glyphs = {
   ),
   setKey: (
     <>
-      <path d="m7 5.5 4.5 4.5-4.5 4.5L2.5 10 7 5.5Z" fill="currentColor" stroke="none" />
+      <path d="m7 5.5 4.5 4.5-4.5 4.5L2.5 10 7 5.5Z" />
       <path d="M13 6h4m-2-2v4" />
     </>
   ),
   deleteKey: (
     <>
-      <path d="m7 5.5 4.5 4.5L7 14.5 2.5 10 7 5.5Z" fill="currentColor" stroke="none" />
+      <path d="m7 5.5 4.5 4.5L7 14.5 2.5 10 7 5.5Z" />
       <path d="M13 6h4" />
     </>
   ),
@@ -128,14 +109,14 @@ const glyphs = {
     <>
       <path d="M3.75 12.75V5A1.25 1.25 0 0 1 5 3.75h7.75" />
       <rect x="7.25" y="7.25" width="9" height="9" rx="1.25" />
-      <path d="m11.75 9.75 2 2-2 2-2-2 2-2Z" fill="currentColor" stroke="none" />
+      <path d="m11.75 9.75 2 2-2 2-2-2 2-2Z" />
     </>
   ),
   pastePose: (
     <>
       <path d="M7.25 5.75H5.5a1 1 0 0 0-1 1V16a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1V6.75a1 1 0 0 0-1-1h-1.75" />
       <rect x="7.25" y="3.25" width="5.5" height="3.5" rx="1" />
-      <path d="m10 9 2.75 2.75L10 14.5l-2.75-2.75L10 9Z" fill="currentColor" stroke="none" />
+      <path d="m10 9 2.75 2.75L10 14.5l-2.75-2.75L10 9Z" />
     </>
   ),
   matchWorld: (
@@ -146,33 +127,29 @@ const glyphs = {
   ),
   tween: (
     <>
-      <path
-        d="m4.25 7 3 3-3 3-3-3 3-3Zm11.5 0 3 3-3 3-3-3 3-3Z"
-        fill="currentColor"
-        stroke="none"
-      />
+      <path d="m4.25 7 3 3-3 3-3-3 3-3Zm11.5 0 3 3-3 3-3-3 3-3Z" />
       <path d="m10 8 2 2-2 2-2-2 2-2Z" />
     </>
   ),
   holdPose: (
     <>
-      <path d="m5 6.25 3.75 3.75L5 13.75 1.25 10 5 6.25Z" fill="currentColor" stroke="none" />
+      <path d="m5 6.25 3.75 3.75L5 13.75 1.25 10 5 6.25Z" />
       <path d="M10.5 10h5m.75-3.75v7.5" />
     </>
   ),
   addContact: (
     <>
       <path d="M3.25 15.25h13.5m-12-4.75a4.75 4.75 0 0 1 4.75-4.75m2.25 4.75h5m-2.5-2.5v5" />
-      <circle cx="4.75" cy="12.25" r="1.75" fill="currentColor" stroke="none" />
+      <circle cx="4.75" cy="12.25" r="1.75" />
     </>
   ),
   removeContact: <path d="m6 6 8 8m0-8-8 8" />,
   motionTrails: (
     <>
       <path d="M3.5 14.75c1.25-7.5 3.75-9.5 6.5-6.75 2.25 2.25 4.75 4 6.5-3.5" />
-      <circle cx="3.5" cy="14.75" r="1.75" fill="currentColor" stroke="none" />
-      <circle cx="10" cy="8" r="1.75" fill="currentColor" stroke="none" />
-      <circle cx="16.5" cy="4.5" r="1.75" fill="currentColor" stroke="none" />
+      <circle cx="3.5" cy="14.75" r="1.75" />
+      <circle cx="10" cy="8" r="1.75" />
+      <circle cx="16.5" cy="4.5" r="1.75" />
     </>
   ),
 }

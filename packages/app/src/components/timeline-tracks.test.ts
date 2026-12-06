@@ -44,10 +44,13 @@ const clip: Clip = {
 describe('timeline tracks', () => {
   it('selects only visible key glyphs across the pinned and scrolled regions', () => {
     const indices = Array.from({ length: 8 }, (_, i) => i)
+    // Scrolled five rows: row 5 hides under the pinned first row and row 6 sits just below it.
     const hits = (top: number, bottom: number) =>
-      indices.filter((i) => marqueeHitsRow(i, 140, top, bottom))
-    expect(hits(24, 45)).toEqual([6])
-    expect(hits(12, 45)).toEqual([0, 6])
+      indices.filter((i) =>
+        marqueeHitsRow(i, 5 * TRACK_HEIGHT, top * TRACK_HEIGHT, bottom * TRACK_HEIGHT),
+      )
+    expect(hits(0.85, 1.6)).toEqual([6])
+    expect(hits(0.4, 1.6)).toEqual([0, 6])
   })
 
   it('keeps the character summary complete while showing only each joint’s own keys', () => {

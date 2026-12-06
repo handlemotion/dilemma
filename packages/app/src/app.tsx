@@ -1,3 +1,4 @@
+import { primitiveShape } from '@dilemma/core'
 import { debugLog } from './debug-log.ts'
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import type { MenuAction } from '../electron/ipc.ts'
@@ -98,6 +99,9 @@ export function App() {
   })
   const timelineExpanded = useUi((s) => s.expandedTimelineCharacterId === timelineCharacter?.id)
   const timelineMode = useUi((s) => s.timelineMode)
+  const timelineClipLayers = useEditorState(
+    ({ doc, playhead }) => doc.clips.find((c) => c.id === playhead.clipId)?.layers?.length,
+  )
   const jointCount = timelineCharacter?.skeleton.joints.length ?? 0
   const showCurves = timelineMode === 'curves' && jointCount > 0
   const keyTimelineMin = timelineCharacter
@@ -106,7 +110,15 @@ export function App() {
   const timelineMin = showCurves ? MIN_CURVE_TIMELINE_HEIGHT : keyTimelineMin
   const timelineSize = showCurves
     ? Math.max(timelineMin, sizes.curves ?? DEFAULT_CURVE_TIMELINE_HEIGHT)
-    : Math.max(timelineMin, timelineHeight(jointCount, timelineExpanded, sizes.timeline))
+    : Math.max(
+        timelineMin,
+        timelineHeight(
+          (timelineCharacter && primitiveShape(timelineCharacter.source.uri) ? 3 : jointCount) +
+            (timelineClipLayers ?? 0),
+          timelineExpanded,
+          sizes.timeline,
+        ),
+      )
   const timelinePanel = showCurves ? 'curves' : 'timeline'
   const loading = useUi((s) => s.loading)
   const [dragging, setDragging] = useState(false)

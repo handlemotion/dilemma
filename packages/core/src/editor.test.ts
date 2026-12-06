@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
   addCharacter,
+  storeTransformLayer,
+  moveTransformEdge,
+  toggleTransformLayer,
   deleteClipKeys,
   deleteRotationKeys,
   deleteTransformKeys,
@@ -236,6 +239,57 @@ describe('Editor', () => {
 })
 
 describe('migrate', () => {
+  it('retimes a stored edge across channels without crossing its next key or changing the editable pass', () => {
+    const editor = new Editor()
+    editor.run(addCharacter(character('a'), [clip('c', 'a')]))
+    for (const frame of [2, 5, 8])
+      editor.run(setTransformKey('c', 0, frame, { channel: 'translations', value: [0, frame, 0] }))
+    editor.run(
+      setAxisCurves(
+        'c',
+        0,
+        'scales',
+        [[{ frame: 2, value: 1, interpolation: 'linear' }], [], []],
+        'Key scale',
+      ),
+    )
+    editor.run(storeTransformLayer('c', 'pass'))
+    const before = editor.getState().doc
+    expect(() => editor.run(moveTransformEdge('c', { layerId: 'pass' }, 'start', 5))).toThrow()
+    editor.run(moveTransformEdge('c', { layerId: 'pass' }, 'start', 3))
+    const moved = editor.getState().doc.clips[0]!
+    const track = moved.layers![0]!.tracks[0]!
+    expect(track.translations?.frames).toEqual([3, 5, 8])
+    expect(track.scales?.curves?.[0][0]?.frame).toBe(3)
+    expect(moved.tracks).toEqual([])
+    editor.undo()
+    expect(editor.getState().doc).toEqual(before)
+  })
+
+  it('preserves v9 keys, validates stored layers and undoes muting', () => {
+    const legacy = {
+      ...emptyDocument(),
+      version: 9,
+      characters: [character('a')],
+      clips: [clip('c', 'a')],
+    }
+    const editor = new Editor()
+    editor.load(migrate(legacy))
+    editor.run(setTransformKey('c', 0, 7, { channel: 'translations', value: [1, 2, 3] }))
+    const keyed = editor.getState().doc
+    editor.run(storeTransformLayer('c', 'pass'))
+    const stored = editor.getState().doc
+    expect(stored.clips[0]?.tracks).toEqual([])
+    expect(stored.clips[0]?.layers?.[0]?.tracks).toEqual(keyed.clips[0]?.tracks)
+    expect(migrate(JSON.parse(JSON.stringify(stored)))).toEqual(stored)
+    expect(() => editor.run(setClipTiming('c', { end: 6 }))).toThrow()
+    editor.run(toggleTransformLayer('c', 'pass'))
+    expect(editor.getState().doc.clips[0]?.layers?.[0]?.muted).toBe(true)
+    editor.undo()
+    expect(editor.getState().doc).toEqual(stored)
+    editor.undo()
+    expect(editor.getState().doc).toEqual(keyed)
+  })
   it('accepts the current version and rejects unknown ones', () => {
     expect(migrate(emptyDocument())).toEqual(emptyDocument())
     expect(() => migrate({ version: 99 })).toThrow(DocumentVersionError)
@@ -328,7 +382,7 @@ describe('migrate', () => {
       characters: [mannequin],
       clips: [source],
     })
-    expect(migrated.version).toBe(9)
+    expect(migrated.version).toBe(11)
     expect(migrated.clips).toEqual([
       { ...source, contacts: [{ ...source.contacts[0], effector: 'leg.L/ik' }] },
     ])
@@ -438,4 +492,36 @@ describe('history', () => {
     editor.run(setSceneTiming({ fps: 60 }))
     expect(editor.getState().history).toEqual({ steps: ['Set scene timing'], current: 1 })
   })
+})
+
+it('preserves a v10 editing pass and routes new transform keys into the chosen layer', () => {
+  const editing = { joint: 0, scales: { frames: [0], values: [1, 2, 1] } }
+  const stored = {
+    id: 'lift',
+    name: 'Lift',
+    muted: false,
+    tracks: [{ joint: 0, translations: { frames: [0], values: [1, 2, 3] } }],
+  }
+  const c = { ...clip('c', 'a'), tracks: [editing], layers: [stored] }
+  const doc = migrate({ ...emptyDocument(), version: 10, characters: [character('a')], clips: [c] })
+  const editor = new Editor()
+  editor.load(doc)
+  expect(doc.clips[0]!.layers?.map((l) => l.tracks)).toEqual([stored.tracks, [editing]])
+  expect(doc.clips[0]!.tracks).toEqual([])
+  editor.run(
+    setTransformKeys(
+      'c',
+      1,
+      [{ joint: 0, key: { channel: 'translations', value: [4, 5, 6] } }],
+      [],
+      undefined,
+      'lift',
+    ),
+  )
+  const updated = editor.getState().doc.clips[0]!
+  expect(updated.layers![0]!.tracks[0]!.translations?.frames).toEqual([0, 1])
+  expect(updated.layers![1]!.tracks).toEqual([editing])
+  expect(updated.tracks).toEqual([])
+  editor.undo()
+  expect(editor.getState().doc).toEqual(doc)
 })

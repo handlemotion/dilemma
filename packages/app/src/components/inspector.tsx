@@ -4,6 +4,7 @@ import {
   keyFrames,
   rotationAxes,
   type Clip,
+  type CurveAxis,
   type Joint,
   type JointRef,
   type TransformChannel,
@@ -16,7 +17,7 @@ import { Euler, MathUtils, Quaternion } from 'three'
 import { beginTransform } from '../animation.ts'
 import { useEditorState } from '../editor.ts'
 import { Icon } from '../icons/central.tsx'
-import { useUi } from '../ui-store.ts'
+import { editingLayer, useUi } from '../ui-store.ts'
 import { InspectorSection } from './inspector-section.tsx'
 import { PoseInspector } from './pose-inspector.tsx'
 import { SceneInspector } from './scene-inspector.tsx'
@@ -161,7 +162,8 @@ function JointProperties({
 }) {
   const draft = useUi((state) => state.transformDraft)
   const unkeyed = useUi((state) => state.unkeyedTransforms)
-  const track = clip?.tracks.find((entry) => entry.joint === selected.joint)
+  const layer = useUi((s) => editingLayer(clip, s.selectedLayer))
+  const track = (layer?.tracks ?? clip?.tracks)?.find((entry) => entry.joint === selected.joint)
   const preview =
     draft?.joint.characterId === selected.characterId && draft.joint.joint === selected.joint
       ? draft.key
@@ -233,13 +235,16 @@ function JointProperties({
                   step={step}
                   start={() => {
                     const edit = beginTransform(selected)
+                    let fieldValue = values[index]!
                     return {
                       preview(next) {
+                        fieldValue = next
                         const updated: Vec3 = [...values]
                         updated[index] = next
                         edit.preview(next === values[index] ? null : toKey(channel, updated))
                       },
-                      finish: edit.finish,
+                      finish: (commit) =>
+                        edit.finish(commit, false, { axis: index as CurveAxis, value: fieldValue }),
                     }
                   }}
                 />

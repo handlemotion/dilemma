@@ -1,5 +1,7 @@
 import {
   addClip,
+  primitiveShape,
+  clipForLayer,
   CONTROL_IDS,
   CONTROL_LABELS,
   controlKind,
@@ -29,6 +31,7 @@ import {
   type Clip,
   type EditorState,
   type AxisCurves,
+  type CurveAxis,
   type JointKey,
   type JointRef,
   type TransformKey,
@@ -47,9 +50,10 @@ import {
   solvePose,
 } from '@dilemma/solve'
 import { bakeLimbDrag, bakesToFk } from './bake.ts'
+import { timelineRows } from './components/timeline-tracks.ts'
 import { debugLog } from './debug-log.ts'
 import { editor } from './editor.ts'
-import { useUi, type TransformDraft } from './ui-store.ts'
+import { editingLayer, useUi, type TransformDraft } from './ui-store.ts'
 
 export function selectJoints(joints: JointRef[]): void {
   const ui = useUi.getState()
@@ -83,6 +87,9 @@ function blankClip(characterId: string): Clip {
     characterId,
     name: `Animation ${number}`,
     ...doc.sceneTiming,
+    ...(primitiveShape(findCharacter(doc, characterId)?.source.uri ?? '') && {
+      layers: [{ id: crypto.randomUUID(), name: 'Animation', muted: false, tracks: [] }],
+    }),
     tracks: [],
   }
 }
@@ -129,7 +136,14 @@ function runKey(
           ? setTransformKeys(target, frame, [], [changes.key], label)
           : setControlKey(target, frame, changes.key)
         : setLimbTargetKey(target, changes.joint, frame, changes.key.value)
-      : setTransformKeys(target, frame, changes, controlKeys, label),
+      : setTransformKeys(
+          target,
+          frame,
+          changes,
+          controlKeys,
+          label,
+          editingLayer(typeof target === 'string' ? clip : target)?.id,
+        ),
     typeof target === 'string' ? undefined : { clipId: target.id, frame },
   )
   if (remaining.length) ui.setUnkeyedTransforms(remaining)
@@ -557,8 +571,11 @@ function keyDeletion() {
   const start = Math.min(range.anchor, range.edge)
   const end = Math.max(range.anchor, range.edge)
   const { doc } = editor.getState()
-  const joints =
-    range.rowId === 'character'
+  const property = TRANSFORM_CHANNELS.find((channel) => range.rowId === `property:${channel}`)
+  const channels = property ? [property] : TRANSFORM_CHANNELS
+  const joints = property
+    ? [0]
+    : range.rowId === 'character'
       ? clip.tracks.map((track) => track.joint)
       : range.rowId === 'ik' || range.rowId.startsWith('control:')
         ? []
@@ -582,13 +599,13 @@ function keyDeletion() {
     !clip.tracks.some(
       (track) =>
         joints.includes(track.joint) &&
-        TRANSFORM_CHANNELS.some((channel) =>
+        channels.some((channel) =>
           keyFrames(track[channel]).some((frame) => frame >= start && frame <= end),
         ),
     )
   )
     return undefined
-  return { clipId: clip.id, joints, start, end, limb, controls }
+  return { clipId: clip.id, joints, start, end, limb, controls, channels }
 }
 
 export function deleteKeys(): boolean {
@@ -597,7 +614,8 @@ export function deleteKeys(): boolean {
   if (ui.timelineMode === 'curves' && ui.curveTarget) {
     const { clipId, joint, property } = ui.curveTarget
     if (clip?.id !== clipId || !ui.curveSelection.length) return false
-    const source = axisCurves(keyChannel(clip, joint, property), property)
+    const layerId = editingLayer(clip)?.id
+    const source = axisCurves(keyChannel(clipForLayer(clip, layerId), joint, property), property)
     const curves = source.map((keys, axis) =>
       keys.filter(
         (key) =>
@@ -607,7 +625,7 @@ export function deleteKeys(): boolean {
     if (curves.every((keys, axis) => keys.length === source[axis]?.length)) return false
     ui.setPlaying(false)
     if (ui.curveProperty !== property) ui.setCurveProperty(property)
-    editor.run(setAxisCurves(clipId, joint, property, curves, 'Delete curve keys'))
+    editor.run(setAxisCurves(clipId, joint, property, curves, 'Delete curve keys', layerId))
     ui.setCurveSelection([])
     return true
   }
@@ -616,11 +634,34 @@ export function deleteKeys(): boolean {
     editEffectorContact(clip.id, contact.id)
     return true
   }
+  const range = ui.timelineRange
+  if (clip && range?.clipId === clip.id && range.rowId.startsWith('axis:')) {
+    const character = findCharacter(editor.getState().doc, clip.characterId)
+    const row = character && timelineRows(character, clip).find((r) => r.id === range.rowId)
+    if (!row?.owner || row.joint === null || !row.property || row.axis === undefined) return false
+    const source = axisCurves(
+      keyChannel(clipForLayer(clip, row.owner), row.joint, row.property),
+      row.property,
+    )
+    const kept = source[row.axis].filter(
+      (key) =>
+        key.frame < Math.min(range.anchor, range.edge) ||
+        key.frame > Math.max(range.anchor, range.edge),
+    )
+    if (kept.length === source[row.axis].length) return false
+    const next: AxisCurves = [...source]
+    next[row.axis] = kept
+    ui.setPlaying(false)
+    editor.run(setAxisCurves(clip.id, row.joint, row.property, next, 'Delete axis keys', row.owner))
+    ui.setTimelineRange(null)
+    return true
+  }
   const target = keyDeletion()
   if (!target) return false
   ui.setPlaying(false)
   editor.run(
     deleteClipKeys(target.clipId, target.joints, target.start, target.end, {
+      channels: target.channels,
       limb: target.limb,
       controls: target.controls,
     }),
@@ -641,7 +682,7 @@ export function beginTransform(joint: JointRef) {
       draft = { ...draft, key }
       ui.setTransformDraft(draft)
     },
-    finish(commit: boolean, forceKey = false) {
+    finish(commit: boolean, forceKey = false, field?: { axis: CurveAxis; value: number }) {
       const current = useUi.getState()
       if (current.transformDraft !== draft) {
         debugLog('transform lost', { reason: 'draft replaced or cleared before release', commit })
@@ -653,6 +694,44 @@ export function beginTransform(joint: JointRef) {
       if (!commit || !key) return
       const clip = activeClip()
       const character = findCharacter(editor.getState().doc, joint.characterId)
+      const layer = editingLayer(clip)
+      if (
+        field &&
+        layer &&
+        clip?.characterId === joint.characterId &&
+        (forceKey || current.autoKey) &&
+        key.channel !== 'control' &&
+        key.channel !== 'ikTarget'
+      ) {
+        const channel = layer.tracks.find((track) => track.joint === joint.joint)?.[key.channel]
+        if (!channel || channel.curves) {
+          const curves: AxisCurves = [...axisCurves(channel, key.channel)]
+          const keys = curves[field.axis]
+          const previous = keys.findLast((k) => k.frame <= draft.frame)
+          const entry =
+            previous?.frame === draft.frame
+              ? { ...previous, value: field.value }
+              : {
+                  frame: draft.frame,
+                  value: field.value,
+                  interpolation: previous?.interpolation ?? ('linear' as const),
+                }
+          curves[field.axis] = [...keys.filter((k) => k.frame !== draft.frame), entry].toSorted(
+            (a, b) => a.frame - b.frame,
+          )
+          editor.run(
+            setAxisCurves(
+              clip.id,
+              joint.joint,
+              key.channel,
+              curves,
+              character && describeEdit(character, joint, key.channel, draft.frame),
+              layer.id,
+            ),
+          )
+          return
+        }
+      }
       if (key.channel === 'control' && character && bakesToFk(clip, key.control)) {
         // A hand, foot or pole drag lands in the same FK keys as the rings.
         const staged = current.unkeyedTransforms

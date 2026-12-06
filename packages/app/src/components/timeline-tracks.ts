@@ -1,4 +1,11 @@
 import {
+  primitiveShape,
+  axisCurves,
+  CURVE_AXES,
+  rotationAxes,
+  type CurveAxis,
+  evaluatedTracks,
+  type TransformChannel,
   CONTROL_IDS,
   CONTROL_LABELS,
   controlJoint,
@@ -14,7 +21,7 @@ import {
   type JointRef,
 } from '@dilemma/core'
 
-export const TRACK_HEIGHT = 36
+export const TRACK_HEIGHT = 28
 export const TIMELINE_HEADER_HEIGHT = 36
 export const MIN_KEY_TIMELINE_HEIGHT = TIMELINE_HEADER_HEIGHT + TRACK_HEIGHT + 1
 export const DEFAULT_TIMELINE_HEIGHT = MIN_KEY_TIMELINE_HEIGHT + 2.5 * TRACK_HEIGHT
@@ -22,6 +29,9 @@ export const MIN_CURVE_TIMELINE_HEIGHT = 176
 export const DEFAULT_CURVE_TIMELINE_HEIGHT = 264
 
 export type TimelineRowId =
+  | `layer:${string}`
+  | `axis:${string}`
+  | `property:${TransformChannel}`
   | 'preview'
   | 'character'
   | 'ik'
@@ -33,6 +43,12 @@ export interface TimelineRow {
   id: TimelineRowId
   name: string
   joint: number | null
+  layer?: { id: string; muted: boolean }
+  owner?: string
+  axis?: CurveAxis
+  color?: string
+  open?: boolean
+  property?: TransformChannel
   control?: ControlId
   depth: number
   frames: readonly number[]
@@ -111,6 +127,80 @@ export function timelineRows(character: Character, clip: Clip): TimelineRow[] {
       depth: 1,
       frames: targetFrames,
     })
+  }
+  const palette = ['#8745e8', '#4089e5', '#ce584a', '#29937d', '#bc8519']
+  for (const [index, layer] of [...(clip.layers ?? []).entries()].toReversed()) {
+    const frames = new Set<number>()
+    const children: TimelineRow[] = []
+    const color = layer.muted ? '#9093a2' : palette[index % palette.length]!
+    for (const track of layer.tracks) {
+      const joint = joints[track.joint]
+      if (!joint) continue
+      for (const property of TRANSFORM_CHANNELS) {
+        const channel = track[property]
+        if (!channel) continue
+        const curves = axisCurves(channel, property)
+        const rest =
+          property === 'rotations'
+            ? rotationAxes(joint.rest.rotation)
+            : property === 'scales'
+              ? joint.rest.scale
+              : joint.rest.translation
+        const varying = CURVE_AXES.filter((axis) =>
+          curves[axis].some((key) => Math.abs(key.value - rest[axis]) > 1e-6),
+        )
+        const axes = channel.curves || !varying.length ? CURVE_AXES : varying
+        for (const f of keyFrames(channel)) frames.add(f)
+        for (const axis of axes) {
+          if (!curves[axis].length) continue
+          const label = { translations: 'Position', rotations: 'Rotation', scales: 'Scale' }[
+            property
+          ]
+          const prefix = joints.length === 1 ? '' : joint.name + ' · '
+          children.push({
+            id: `axis:${JSON.stringify([layer.id, track.joint, property, axis])}`,
+            name: prefix + label + ' ' + 'XYZ'[axis],
+            owner: layer.id,
+            joint: track.joint,
+            property,
+            axis,
+            color,
+            depth: 2,
+            frames: curves[axis].map((k) => k.frame),
+          })
+        }
+      }
+    }
+    for (const f of frames) summary.add(f)
+    rows.push(
+      {
+        id: `layer:${layer.id}`,
+        name: layer.name,
+        joint: null,
+        depth: 1,
+        layer,
+        color,
+        frames: sortedFrames(frames),
+      },
+      ...children,
+    )
+  }
+  rows[0]!.frames = sortedFrames(summary)
+  if (clip.layers?.length) return rows
+  if (primitiveShape(character.source.uri)) {
+    const track = clip.tracks.find((entry) => entry.joint === 0)
+    const labels = { translations: 'Position', rotations: 'Rotation', scales: 'Scale' }
+    return [
+      ...rows,
+      ...TRANSFORM_CHANNELS.map((property): TimelineRow => ({
+        id: `property:${property}`,
+        property,
+        name: labels[property],
+        depth: 1,
+        joint: 0,
+        frames: keyFrames(track?.[property]).filter((f) => f >= clip.start && f <= clip.end),
+      })),
+    ]
   }
   const roots: number[] = []
   const children: number[][] = joints.map(() => [])
@@ -195,9 +285,19 @@ export function keyframeInDirection(
   }
   const limb = clip.limb
   if (limb && (joints.size === 0 || joints.has(limb.tip))) consider(keyFrames(limb.targets))
-  for (const track of clip.tracks) {
+  for (const track of evaluatedTracks(clip)) {
     if (joints.size > 0 && !joints.has(track.joint)) continue
     for (const channel of TRANSFORM_CHANNELS) consider(keyFrames(track[channel]))
   }
   return nearest
+}
+
+export function trackColor(row: TimelineRow): string {
+  if (row.color) return row.color
+  if (row.layer) return row.layer.muted ? '#9093a2' : '#8745e8'
+  if (row.contacts) return '#159c81'
+  if (row.id === 'character') return '#518ff1'
+  if (row.property === 'rotations' || row.control) return '#ec6860'
+  if (row.property === 'scales' || row.id === 'ik') return '#edaa12'
+  return '#4289e9'
 }

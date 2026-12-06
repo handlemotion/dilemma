@@ -13,6 +13,8 @@ import {
 const FOOTER_HEIGHT = 22
 /** How close to a thumb end a press grabs that end instead of the thumb. */
 const EDGE = 6
+/** The narrowest the navigator thumb draws, so it can always be grabbed and dragged. */
+const MIN_THUMB = 16
 
 interface TimelineZoomProps {
   scene: Pick<SceneTiming, 'start' | 'end'>
@@ -33,6 +35,7 @@ export function TimelineZoom({ scene, frame, view, stored, zoom, canvasId }: Tim
   const span = Math.max(1, scene.end - scene.start)
   const level = zoomLevel(scene, stored)
   const drag = useRef<NavDrag | null>(null)
+  const thumb = useRef<HTMLDivElement>(null)
   const left = ((view.start - scene.start) / span) * 100
   const width = ((view.end - view.start) / span) * 100
   const zoomedIn = stored !== null
@@ -112,13 +115,15 @@ export function TimelineZoom({ scene, frame, view, stored, zoom, canvasId }: Tim
           if (event.button !== 0) return
           const rect = event.currentTarget.getBoundingClientRect()
           const perPixel = span / Math.max(1, rect.width)
-          const thumbLeft = rect.left + (left / 100) * rect.width
-          const thumbRight = thumbLeft + (width / 100) * rect.width
+          // Hit test the thumb as drawn, which keeps a minimum width when zoomed far in.
+          const drawn = thumb.current?.getBoundingClientRect()
+          const thumbLeft = drawn?.left ?? rect.left
+          const thumbRight = drawn?.right ?? rect.right
+          const resizable = thumbRight - thumbLeft > EDGE * 3
           let from = view
           let part: NavDrag['part'] = 'move'
-          if (Math.abs(event.clientX - thumbLeft) <= EDGE && thumbRight - thumbLeft > EDGE * 2)
-            part = 'start'
-          else if (Math.abs(event.clientX - thumbRight) <= EDGE) part = 'end'
+          if (resizable && Math.abs(event.clientX - thumbLeft) <= EDGE) part = 'start'
+          else if (resizable && Math.abs(event.clientX - thumbRight) <= EDGE) part = 'end'
           else if (event.clientX < thumbLeft || event.clientX > thumbRight) {
             // A press beside the thumb centers the view there, and the drag goes on from it.
             const center = scene.start + (event.clientX - rect.left) * perPixel
@@ -151,8 +156,12 @@ export function TimelineZoom({ scene, frame, view, stored, zoom, canvasId }: Tim
         }}
       >
         <div
+          ref={thumb}
           className="timeline-navigator absolute top-1/2 h-2 -translate-y-1/2 rounded-full"
-          style={{ left: `calc(${left}% + 2px)`, width: `calc(${width}% - 4px)` }}
+          style={{
+            left: `min(calc(${left}% + 2px), calc(100% - ${MIN_THUMB + 2}px))`,
+            width: `max(${MIN_THUMB}px, calc(${width}% - 4px))`,
+          }}
         />
       </div>
     </>

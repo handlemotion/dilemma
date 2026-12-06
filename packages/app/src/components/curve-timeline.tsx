@@ -250,8 +250,8 @@ function CurveWorkspace({
           }
         },
         keydown(event) {
-          if (event.metaKey || event.ctrlKey || event.altKey) return
           const key = event.key.toLowerCase()
+          if (event.altKey || ((event.metaKey || event.ctrlKey) && key !== 'a')) return
           if (key === 'delete' || key === 'backspace') deleteKeys()
           else if (key === 'a') {
             const ui = useUi.getState()

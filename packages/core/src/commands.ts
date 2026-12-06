@@ -787,6 +787,28 @@ export function addTransformLayer(clipId: string, id: string): Command {
   })
 }
 
+export function removeTransformLayer(clipId: string, id: string): Command {
+  return editPoseClip(clipId, 'Delete animation layer', (clip) => {
+    if (!clip.layers?.some((layer) => layer.id === id)) throw new Error('Missing animation layer.')
+    return { ...clip, layers: clip.layers.filter((layer) => layer.id !== id) }
+  })
+}
+
+export function duplicateTransformLayer(clipId: string, id: string, copyId: string): Command {
+  return editPoseClip(clipId, 'Duplicate animation layer', (clip) => {
+    const layers = [...(clip.layers ?? [])]
+    const index = layers.findIndex((layer) => layer.id === id)
+    const source = layers[index]
+    if (!source || layers.some((layer) => layer.id === copyId))
+      throw new Error('Invalid layer copy.')
+    const base = source.name + ' copy'
+    let name = base
+    for (let n = 2; layers.some((layer) => layer.name === name); n++) name = base + ' ' + n
+    layers.splice(index + 1, 0, { ...source, id: copyId, name, base: false })
+    return { ...clip, layers }
+  })
+}
+
 export function renameTransformLayer(clipId: string, id: string, name: string): Command {
   return editPoseClip(clipId, 'Rename animation layer', (clip) => {
     if (!name.trim() || !clip.layers?.some((l) => l.id === id))

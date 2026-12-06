@@ -5,6 +5,8 @@ import {
   primitiveShape,
   type Command,
   addTransformLayer,
+  removeTransformLayer,
+  duplicateTransformLayer,
   clipForLayer,
   CONTROL_IDS,
   CONTROL_LABELS,
@@ -63,6 +65,7 @@ import { editingLayer, useUi, type TransformDraft } from './ui-store.ts'
 
 export function selectJoints(joints: JointRef[]): void {
   const ui = useUi.getState()
+  if (ui.activeTimelineRow?.rowId.startsWith('layer:')) ui.setActiveTimelineRow(null)
   const contact = selectedContact(activeClip(), ui.selectedContact)
   if (contact && (joints.length !== 1 || joints[0]?.control !== contact.effector))
     ui.setSelectedContact(null)
@@ -91,6 +94,8 @@ export function selectLayer(id: string): void {
   if (selected?.clipId === clip.id && selected.id === id) return
   useUi.setState({
     selectedLayer: { clipId: clip.id, id },
+    poseUndo: [],
+    poseRedo: [],
     curveSelection: [],
     curveDraft: null,
     transformDraft: null,
@@ -100,6 +105,41 @@ export function selectLayer(id: string): void {
       .unkeyedTransforms.filter((edit) => edit.joint.characterId !== clip.characterId),
   })
 }
+export function selectLayerHeader(id: string) {
+  selectLayer(id)
+  const clip = activeClip()
+  if (!clip) return
+  useUi.setState({
+    activeTimelineRow: { clipId: clip.id, rowId: `layer:${id}` },
+    timelineRange: null,
+    selectedContact: null,
+    curveSelection: [],
+  })
+}
+
+export function editSelectedLayer(action: 'deleteLayer' | 'duplicateLayer'): boolean {
+  const clip = activeClip()
+  const ref = useUi.getState().activeTimelineRow
+  const layer = clip?.layers?.find((l) => ref?.clipId === clip.id && ref.rowId === `layer:${l.id}`)
+  if (!clip || !layer) return false
+  useUi.getState().setPlaying(false)
+  if (action === 'duplicateLayer') {
+    const id = crypto.randomUUID()
+    editor.run(duplicateTransformLayer(clip.id, layer.id, id))
+    selectLayerHeader(id)
+  } else {
+    editor.run(removeTransformLayer(clip.id, layer.id))
+    useUi.setState({
+      activeTimelineRow: null,
+      selectedLayer: null,
+      timelineRange: null,
+      selectedContact: null,
+      curveSelection: [],
+    })
+  }
+  return true
+}
+
 export function newAnimationLayer(): void {
   let clip = activeClip()
   const id = crypto.randomUUID()
@@ -115,7 +155,7 @@ export function newAnimationLayer(): void {
     }
     editor.run(addClip(clip), { clipId: clip.id, frame: playhead.frame })
   } else editor.run(addTransformLayer(clip.id, id))
-  selectLayer(id)
+  selectLayerHeader(id)
   useUi.getState().setExpandedTimelineCharacter(clip.characterId)
 }
 
@@ -363,7 +403,12 @@ function stageTransforms(edits: readonly { joint: JointRef; key: PoseKey }[]): v
           (key.channel === 'ikTarget' || edit.joint.joint === joint.joint),
       ),
   )
-  ui.setUnkeyedTransforms([...remaining, ...edits])
+  editor.discardRedo()
+  useUi.setState({
+    unkeyedTransforms: [...remaining, ...edits],
+    poseUndo: [...ui.poseUndo, ui.unkeyedTransforms],
+    poseRedo: [],
+  })
 }
 
 export function pinSelection(state = editor.getState()) {

@@ -17,7 +17,13 @@ import {
   type KeyboardEvent as ReactKeyEvent,
   type ReactNode,
 } from 'react'
-import { selectLayer, editEffectorContact, selectJoints, selectedContact } from '../animation.ts'
+import {
+  selectLayerHeader,
+  selectLayer,
+  editEffectorContact,
+  selectJoints,
+  selectedContact,
+} from '../animation.ts'
 import { commitWorkArea, editor, useEditorState } from '../editor.ts'
 import { Icon } from '../icons/central.tsx'
 import { editingLayer, resolveWorkArea, useUi, type TimelineRange } from '../ui-store.ts'
@@ -122,7 +128,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
       rows
         .filter((row) => {
           if (row.id === 'character') return !expanded && selectedJoints.size > 0
-          if (row.layer) return selectedLayer?.id === row.layer.id
+          if (row.layer) return activeRow?.rowId === row.id
           return row.axis !== undefined
             ? row.id === activeRow?.rowId && row.owner === selectedLayer?.id
             : row.contacts
@@ -196,10 +202,14 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
         drag?.mode !== 'contact' &&
         drag?.mode !== 'span' &&
         ui.timelineRange?.clipId !== clipId &&
-        ui.selectedContact?.clipId !== clipId
+        ui.selectedContact?.clipId !== clipId &&
+        !(
+          ui.activeTimelineRow?.clipId === clipId && ui.activeTimelineRow.rowId.startsWith('layer:')
+        )
       )
         return
       event.preventDefault()
+      ui.setActiveTimelineRow(null)
       ui.setTimelineRange(null)
       ui.setSelectedContact(null)
       if (drag?.mode === 'select' || drag?.mode === 'contact' || drag?.mode === 'span') {
@@ -417,6 +427,27 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
   }
 
   function handleTimelineKey(event: ReactKeyEvent, rowId: TimelineRowId) {
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'a' && !event.altKey) {
+      event.preventDefault()
+      useUi.setState({
+        selectedContact: null,
+        activeTimelineRow: null,
+        timelineRange: {
+          clipId,
+          rowId: summary.id,
+          anchor: start,
+          edge: end,
+          marquee: {
+            rows: rows
+              .filter((row) => !row.contacts && (row.id !== 'character' || rows.length === 1))
+              .map((row) => row.id),
+            top: 0,
+            bottom: 0,
+          },
+        },
+      })
+      return
+    }
     if (event.key === '[' || event.key === ']') {
       event.preventDefault()
       commitWorkArea({
@@ -683,7 +714,11 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                       key={row.id}
                       className="timeline-row relative isolate flex items-center gap-1 px-2 text-ink"
                       data-tinted={selectedRows.has(row.id) ? '' : undefined}
-                      onClick={() => selectLayer(layer.id)}
+                      onClick={(event) => {
+                        if ((event.target as Element).closest('input')) return
+                        selectLayerHeader(layer.id)
+                      }}
+                      data-layer-header={layer.id}
                       style={{ height: TRACK_HEIGHT, boxShadow: `inset 3px 0 ${trackColor(row)}` }}
                     >
                       <button
@@ -735,7 +770,8 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                           role="button"
                           tabIndex={0}
                           aria-label={`Select ${row.name} layer`}
-                          aria-pressed={selectedLayer?.id === layer.id}
+                          onFocus={() => selectLayerHeader(layer.id)}
+                          aria-pressed={activeRow?.rowId === row.id}
                           className="min-w-0 flex-1 truncate rounded-sm text-left font-medium outline-primary"
                           title={`Select ${row.name}. Double-click or press F2 to rename.`}
                           onDoubleClick={() =>
@@ -745,7 +781,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                             if (e.key === 'Enter' || e.key === ' ') {
                               e.preventDefault()
                               e.stopPropagation()
-                              selectLayer(layer.id)
+                              selectLayerHeader(layer.id)
                             } else if (e.key === 'F2') {
                               e.preventDefault()
                               useUi.setState({ renamingLayer: JSON.stringify([clip.id, layer.id]) })
@@ -885,6 +921,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
               y: e.clientY,
               moved: false,
             }
+            useUi.getState().setActiveTimelineRow(null)
             if (row && !row.layer && !row.owner) activateRow(row.id)
             useUi.getState().setTimelineRange(null)
             seek(anchor)
@@ -1000,7 +1037,17 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
           }
           if (drag.mode !== 'select') return
           const moved = drag.moved || Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 4
-          if (!moved) activateRow(drag.rowId)
+          if (!moved && drag.keyFrame !== undefined) activateRow(drag.rowId)
+          const clickedRow = rows.find((row) => row.id === drag.rowId)
+          if (
+            !moved &&
+            clickedRow?.layer &&
+            drag.keyFrame === undefined &&
+            clickedRow.frames.length &&
+            drag.anchor >= clickedRow.frames[0]! &&
+            drag.anchor <= clickedRow.frames.at(-1)!
+          )
+            selectLayerHeader(clickedRow.layer.id)
           if (!moved && drag.keyFrame !== undefined) {
             useUi.getState().setTimelineRange({
               clipId,
@@ -1008,6 +1055,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
               anchor: drag.keyFrame,
               edge: drag.keyFrame,
             })
+            if (clickedRow?.layer) useUi.getState().setActiveTimelineRow(null)
             seek(drag.keyFrame)
           } else if (moved) {
             const edge = frameAt(e.clientX, e.currentTarget.getBoundingClientRect())

@@ -1,8 +1,13 @@
-import { debugLog } from './debug-log.ts'
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import type { MenuAction } from '../electron/ipc.ts'
 import { exportAnimation, importCharacter, openProject, saveProject } from './actions.ts'
-import { deleteKeys, deleteObjects, keySelection, newAnimationLayer } from './animation.ts'
+import {
+  deleteKeys,
+  deleteObjects,
+  editSelectedLayer,
+  keySelection,
+  newAnimationLayer,
+} from './animation.ts'
 import { bridge } from './bridge.ts'
 import { AppMenuBar } from './components/app-menu-bar.tsx'
 import { Inspector } from './components/inspector.tsx'
@@ -36,12 +41,23 @@ import {
   panelTitles,
   type DockSide,
 } from './dock-layout.ts'
-import { commitWorkArea, editor } from './editor.ts'
+import { commitWorkArea, editor, stepEditHistory } from './editor.ts'
 import { usePlayback } from './playback.ts'
 import { updateRigSetup } from './rig-setup.ts'
 import { resolveWorkArea, useUi } from './ui-store.ts'
 
 const SIDE_PANEL_LIMIT = 0.34
+
+function focusSelectedLayer() {
+  const row = useUi.getState().activeTimelineRow
+  if (!row?.rowId.startsWith('layer:')) return
+  requestAnimationFrame(() => {
+    const id = CSS.escape(row.rowId.slice('layer:'.length))
+    document
+      .querySelector<HTMLElement>(`[data-layer-header="${id}"] [aria-pressed][tabindex]`)
+      ?.focus()
+  })
+}
 
 export function App() {
   const fileInput = useRef<HTMLInputElement>(null)
@@ -54,11 +70,36 @@ export function App() {
       void saveProject(action === 'saveProjectAs')
     } else if (action === 'exportGlb') void exportAnimation()
     else if (action === 'exportFbx') void exportAnimation('fbx')
-    else if (action === 'undo') debugLog('undo', { applied: editor.undo() })
-    else if (action === 'redo') editor.redo()
-    else if (action === 'frame') activeViewport()?.frameSelection()
-    else if (action === 'newLayer') newAnimationLayer()
-    else if (action === 'keySelection') keySelection()
+    else if (action === 'selectAll') {
+      const focus = document.activeElement
+      if (focus instanceof HTMLCanvasElement) {
+        focus.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key: 'a',
+            ctrlKey: true,
+            bubbles: true,
+            cancelable: true,
+          }),
+        )
+      } else document.execCommand('selectAll')
+    } else if (action === 'undo' || action === 'redo') {
+      const field = document.activeElement
+      if (
+        field instanceof HTMLElement &&
+        (field.isContentEditable ||
+          field.matches(
+            'input:not([type=button],[type=checkbox],[type=radio],[type=range]),textarea',
+          ))
+      ) {
+        document.execCommand(action)
+      } else stepEditHistory(action)
+    } else if (action === 'frame') activeViewport()?.frameSelection()
+    else if (action === 'deleteLayer' || action === 'duplicateLayer') {
+      if (editSelectedLayer(action) && action === 'duplicateLayer') focusSelectedLayer()
+    } else if (action === 'newLayer') {
+      newAnimationLayer()
+      focusSelectedLayer()
+    } else if (action === 'keySelection') keySelection()
     else if (action === 'deleteKeys') deleteKeys()
     else if (action === 'togglePlayback') {
       const ui = useUi.getState()
@@ -98,13 +139,6 @@ export function App() {
       style={{
         gridTemplateColumns: workspaceColumns[viewportPosition],
         gridTemplateRows: `32px 40px minmax(0, 1fr) min(${timelineSize}px, max(${MIN_KEY_TIMELINE_HEIGHT}px, 55vh)) minmax(22px, auto)`,
-      }}
-      onClick={(event) => {
-        if (event.detail === 0 || !(event.target instanceof Element)) return
-        const button = event.target.closest<HTMLElement>(
-          'button, input[type=checkbox], input[type=radio]',
-        )
-        if (button && document.activeElement === button) button.blur()
       }}
       onDragOver={(e) => {
         if (!e.dataTransfer.types.includes('Files')) return
@@ -453,6 +487,29 @@ function useShortcuts(run: (action: MenuAction) => void): void {
         })
         return
       }
+      const ui = useUi.getState()
+      const keyCanvas =
+        e.target instanceof Element && e.target.matches('canvas[aria-label="Timeline frames"]')
+      const layerHeader =
+        e.target instanceof Element ? e.target.closest<HTMLElement>('[data-layer-header]') : null
+      if (
+        layerHeader &&
+        ui.activeTimelineRow?.rowId !== `layer:${layerHeader.dataset.layerHeader}` &&
+        (key === 'delete' || key === 'backspace' || (mod && key === 'd'))
+      )
+        return
+      const layerContext =
+        layerHeader ||
+        ((keyCanvas || e.target === document.body) &&
+          ui.timelineMode === 'keys' &&
+          !ui.timelineRange &&
+          !ui.selectedContact &&
+          ui.activeTimelineRow?.rowId.startsWith('layer:'))
+      if (layerContext && mod && key === 'd' && !e.altKey) {
+        e.preventDefault()
+        if (!e.repeat) run('duplicateLayer')
+        return
+      }
       const tool =
         !mod && !e.altKey && !e.isComposing
           ? transformTools.find(({ shortcut }) => shortcut === e.key.toLowerCase())
@@ -477,7 +534,9 @@ function useShortcuts(run: (action: MenuAction) => void): void {
           e.target.closest('.rig-viewport, #outliner-tree, [data-object-tools]')
         const deleted = scene
           ? deleteObjects()
-          : deleteKeys() || (e.target === document.body && deleteObjects())
+          : layerContext
+            ? editSelectedLayer('deleteLayer')
+            : deleteKeys() || (e.target === document.body && deleteObjects())
         if (!deleted) return
         e.preventDefault()
       } else if ((e.key === ',' || e.key === '.') && !mod && !e.altKey && !e.isComposing) {
@@ -485,7 +544,10 @@ function useShortcuts(run: (action: MenuAction) => void): void {
         seekKeyframe(e.key === ',' ? -1 : 1)
       } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight')
         step(e.key === 'ArrowLeft' ? -1 : 1)
-      else if (!bridge && mod && e.key === 'z') run(e.shiftKey ? 'redo' : 'undo')
+      else if (mod && !e.altKey && ((!bridge && key === 'z') || (key === 'y' && e.ctrlKey))) {
+        e.preventDefault()
+        run(e.shiftKey || key === 'y' ? 'redo' : 'undo')
+      }
     }
     window.addEventListener('keydown', onSpace, true)
     window.addEventListener('keydown', onKey)

@@ -179,7 +179,7 @@ function buildMenu(): void {
           { role: 'cut' },
           { role: 'copy' },
           { role: 'paste' },
-          { role: 'selectAll' },
+          { label: 'Select All', accelerator: 'CmdOrCtrl+A', click: () => send('selectAll') },
         ],
       },
       {
@@ -198,6 +198,8 @@ function buildMenu(): void {
           { label: 'Toggle Loop Playback', click: () => send('toggleLoopPlayback') },
           { type: 'separator' },
           { label: 'Add Animation Layer', click: () => send('newLayer') },
+          { label: 'Duplicate Selected Layer', click: () => send('duplicateLayer') },
+          { label: 'Delete Selected Layer', click: () => send('deleteLayer') },
           { label: 'Set Key', click: () => send('keySelection') },
           { label: 'Delete Selected Keys', click: () => send('deleteKeys') },
         ],

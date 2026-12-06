@@ -14,7 +14,7 @@ import {
   newAnimationLayer,
   selectJoints,
 } from './animation.ts'
-import { editor } from './editor.ts'
+import { editor, stepEditHistory } from './editor.ts'
 import { useUi } from './ui-store.ts'
 
 afterEach(() => {
@@ -55,6 +55,13 @@ it('keeps manual pose edits off the timeline until keyed and discards them on se
   pose({ channel: 'translations', value: [1, 2, 3] })
   pose({ channel: 'scales', value: [2, 2, 2] })
   expect(activeClip()).toBeUndefined()
+  const posed = useUi.getState().unkeyedTransforms
+  const doc = editor.getState().doc
+  expect(stepEditHistory('undo')).toBe(true)
+  expect(useUi.getState().unkeyedTransforms).toEqual(posed.slice(0, 1))
+  expect(editor.getState().doc).toBe(doc)
+  expect(stepEditHistory('redo')).toBe(true)
+  expect(useUi.getState().unkeyedTransforms).toEqual(posed)
 
   keySelection()
   expect(activeClip()).toMatchObject(sceneTiming)

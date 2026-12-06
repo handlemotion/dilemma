@@ -299,7 +299,8 @@ export const useUi = create<UiState>((set) => ({
   transformDraft: null,
   assets: new Map(),
   fps: 0,
-  setPlaying: (playing) => set(playing ? { playing, unkeyedTransforms: [] } : { playing }),
+  setPlaying: (playing) =>
+    set(playing ? { playing, historyPreview: null, unkeyedTransforms: [] } : { playing }),
   setLoading: (loading) => set({ loading }),
   setError: (error) => set({ error }),
   setProjectPath: (projectPath) => set({ projectPath }),

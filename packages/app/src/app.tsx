@@ -130,6 +130,13 @@ export function App() {
         gridTemplateColumns: workspaceColumns[viewportPosition],
         gridTemplateRows: `32px 40px minmax(0, 1fr) min(${timelineSize}px, max(${timelineMin}px, 55vh)) minmax(22px, auto)`,
       }}
+      onClick={(event) => {
+        if (event.detail === 0 || !(event.target instanceof Element)) return
+        const button = event.target.closest<HTMLElement>(
+          'button, input[type=checkbox], input[type=radio]',
+        )
+        if (button && document.activeElement === button) button.blur()
+      }}
       onDragOver={(e) => {
         if (!e.dataTransfer.types.includes('Files')) return
         e.preventDefault()
@@ -429,10 +436,11 @@ function useShortcuts(run: (action: MenuAction) => void): void {
       )
       if (frame !== undefined) editor.setPlayhead({ frame })
     }
-    const isEditing = (target: EventTarget | null) =>
+    const isEditing = (target: EventTarget | null, allowToggleShortcut = false) =>
       target instanceof HTMLElement &&
       (target.isContentEditable ||
-        target instanceof HTMLInputElement ||
+        (target instanceof HTMLInputElement &&
+          !(allowToggleShortcut && target.matches('[type="checkbox"], [type="radio"]'))) ||
         target instanceof HTMLTextAreaElement ||
         target instanceof HTMLSelectElement ||
         target.closest('[role="dialog"]') !== null)
@@ -440,12 +448,10 @@ function useShortcuts(run: (action: MenuAction) => void): void {
       if (useUi.getState().rigSetup || (e.code !== 'Space' && e.key !== ' ')) return
       if (
         e.target instanceof Element &&
-        e.target.closest(
-          '[data-timeline-track], [data-timeline-footer], [data-curve-timeline] button, select, [role="combobox"], [role="listbox"], [role="menu"], [data-animation-tools], [data-panel-header], button[aria-expanded]',
-        )
+        e.target.closest('[role="listbox"], [role="menu"], [role="combobox"][aria-expanded="true"]')
       )
         return
-      if (isEditing(e.target) || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return
+      if (isEditing(e.target, true) || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return
       e.preventDefault()
       e.stopPropagation()
       if (e.repeat) return

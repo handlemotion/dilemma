@@ -187,8 +187,14 @@ export function ViewportPanel() {
         const state = editor.getState()
         const draft = ui.curveDraft
         const doc = draft
-          ? setAxisCurves(draft.clipId, draft.joint, draft.property, draft.curves).apply(state.doc)
-              .doc
+          ? setAxisCurves(
+              draft.clipId,
+              draft.joint,
+              draft.property,
+              draft.curves,
+              undefined,
+              draft.layerId,
+            ).apply(state.doc).doc
           : state.doc
         viewport.setState(ui.historyPreview === null ? { ...state, doc } : displayed(state), false)
       }

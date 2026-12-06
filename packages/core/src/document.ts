@@ -7,7 +7,7 @@
 import type { Contact } from './contact.ts'
 import type { ControlId, Effector, Rig } from './rig.ts'
 
-export const DOCUMENT_VERSION = 9
+export const DOCUMENT_VERSION = 11
 
 export type Vec3 = [number, number, number]
 export type Quat = [number, number, number, number]
@@ -111,6 +111,13 @@ export interface JointTrack {
   scales?: KeyChannel
 }
 
+export interface TransformLayer {
+  id: string
+  name: string
+  muted: boolean
+  tracks: JointTrack[]
+}
+
 export interface Clip {
   id: string
   name: string
@@ -119,6 +126,7 @@ export interface Clip {
   fps: number
   start: number
   end: number
+  layers?: TransformLayer[]
   tracks: JointTrack[]
   limb?: LimbTrack
   controls?: Partial<Record<ControlId, SampledKeyChannel>>
@@ -158,4 +166,30 @@ export function findCharacter(doc: DilemmaDocument, id: string): Character | und
 
 export function clipsFor(doc: DilemmaDocument, characterId: string): Clip[] {
   return doc.clips.filter((c) => c.characterId === characterId)
+}
+
+export type PrimitiveShape = 'cube' | 'sphere'
+
+export function primitiveShape(uri: string): PrimitiveShape | undefined {
+  if (uri === 'primitive:cube') return 'cube'
+  if (uri === 'primitive:sphere') return 'sphere'
+  return undefined
+}
+
+/** Stored passes evaluate bottom to top, followed by the current editing pass. */
+export function evaluatedTracks(clip: Clip): JointTrack[] {
+  return clip.layers
+    ? [
+        ...clip.layers.filter((layer) => !layer.muted).flatMap((layer) => layer.tracks),
+        ...clip.tracks,
+      ]
+    : clip.tracks
+}
+
+/** The editable pass and its underlying layers, in their evaluation order. */
+export function clipForLayer(clip: Clip, layerId: string | undefined): Clip {
+  if (!layerId) return clip
+  const index = clip.layers?.findIndex((layer) => layer.id === layerId) ?? -1
+  if (index < 0) throw new Error('Missing animation layer.')
+  return { ...clip, tracks: clip.layers![index]!.tracks, layers: clip.layers!.slice(0, index) }
 }

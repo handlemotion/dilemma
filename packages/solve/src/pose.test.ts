@@ -32,6 +32,37 @@ describe('solvePose', () => {
     expect(y).toBeCloseTo(1.2, 12)
   })
 
+  it('composes enabled passes in order and preserves untouched axes', () => {
+    const skeleton = compileSkeleton(chain(1))
+    const pose = createPose(skeleton)
+    const clip: Clip = {
+      id: 'c',
+      name: 'c',
+      characterId: 'x',
+      start: 0,
+      end: 10,
+      fps: 30,
+      layers: [
+        {
+          id: 'lift',
+          name: 'Lift',
+          muted: false,
+          tracks: [{ joint: 0, translations: { frames: [0, 10], values: [0, 1, 0, 0, 3, 4] } }],
+        },
+      ],
+      tracks: [
+        {
+          joint: 0,
+          translations: { curves: [[{ frame: 0, value: 8, interpolation: 'linear' }], [], []] },
+        },
+      ],
+    }
+    solvePose(skeleton, compileClip(clip, 1), 5, pose)
+    expect(position(pose.world, 0)).toEqual([8, 2, 2])
+    const muted = { ...clip, layers: clip.layers!.map((layer) => ({ ...layer, muted: true })) }
+    solvePose(skeleton, compileClip(muted, 1), 5, pose)
+    expect(position(pose.world, 0)).toEqual([8, 1, 0])
+  })
   it('rotates children with their parent', () => {
     // 90 degrees about Z on joint 1 swings joint 2 from +Y to -X.
     const clip: Clip = {

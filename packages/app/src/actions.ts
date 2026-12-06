@@ -1,7 +1,13 @@
-import { addCharacter, type Skeleton } from '@dilemma/core'
-import { exportGlb, loadGltf, type CharacterAssets } from '@dilemma/io'
+import { addCharacter, primitiveShape, type PrimitiveShape, type Skeleton } from '@dilemma/core'
+import {
+  createPrimitive,
+  primitiveAssets,
+  exportGlb,
+  loadGltf,
+  type CharacterAssets,
+} from '@dilemma/io'
 import { compileClip, compileSkeleton, createPose, solvePose } from '@dilemma/solve'
-import { activeClip } from './animation.ts'
+import { activeClip, selectJoints } from './animation.ts'
 import { bridge } from './bridge.ts'
 import { rememberBrowserSource } from './browser-session.ts'
 import { editor } from './editor.ts'
@@ -34,6 +40,30 @@ function fileOperation(activity: string, run: () => Promise<void>): Promise<void
     }
   })
   return fileQueue
+}
+
+export function addPrimitive(shape: PrimitiveShape) {
+  const { doc } = editor.getState()
+  const base = shape === 'cube' ? 'Cube' : 'Sphere'
+  let name: string = base
+  for (let n = 2; doc.characters.some((c) => c.name === name); n++) name = `${base} ${n}`
+  const character = createPrimitive(shape, name)
+  const clip = {
+    id: crypto.randomUUID(),
+    name,
+    characterId: character.id,
+    ...doc.sceneTiming,
+    layers: [{ id: crypto.randomUUID(), name: 'Animation', muted: false, tracks: [] }],
+    tracks: [],
+  }
+  const ui = useUi.getState()
+  ui.setPlaying(false)
+  closeRigSetup()
+  ui.addAssets(character.id, primitiveAssets(character))
+  editor.run(addCharacter(character, [clip]))
+  selectJoints([{ characterId: character.id, joint: 0 }])
+  ui.setExpandedTimelineCharacter(character.id)
+  ui.setTransformMode('translate')
 }
 
 export function importCharacter(file?: File | OpenedFile): Promise<void> {
@@ -87,6 +117,10 @@ export function openProject(): Promise<void> {
     const assets = new Map<string, CharacterAssets>()
     const characters = await Promise.all(
       doc.characters.map(async (character, i) => {
+        if (primitiveShape(character.source.uri)) {
+          assets.set(character.id, primitiveAssets(character))
+          return character
+        }
         const source = sources[i]!
         const imported = await loadGltf(source.url, {
           id: character.id,

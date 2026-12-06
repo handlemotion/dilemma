@@ -1,7 +1,9 @@
 import { validContacts, type Contact } from './contact.ts'
 import {
+  clipForLayer,
   TRANSFORM_CHANNELS,
   validSceneTiming,
+  type CurveKey,
   type AxisCurves,
   type Character,
   type Clip,
@@ -242,8 +244,8 @@ export function setClipTiming(
     if (
       excludesKeys(clip.limb?.targets) ||
       Object.values(clip.controls ?? {}).some(excludesKeys) ||
-      clip.tracks.some((track) =>
-        TRANSFORM_CHANNELS.some((channel) => excludesKeys(track[channel])),
+      [clip.tracks, ...(clip.layers ?? []).map((layer) => layer.tracks)].some((tracks) =>
+        tracks.some((track) => TRANSFORM_CHANNELS.some((channel) => excludesKeys(track[channel]))),
       )
     ) {
       throw new Error(
@@ -268,30 +270,37 @@ export function setAxisCurves(
   property: KeyProperty,
   curves: AxisCurves,
   label = `Edit ${channelLabel[property]} curves`,
+  layerId?: string,
 ): Command {
-  return editClip(id, label, (clip) => {
-    if (!clip) throw new Error(`No clip ${id}.`)
-    const empty = curves.every((curve) => curve.length === 0)
-    if (!empty && !validAxisCurves(curves, clip.start, clip.end)) {
-      throw new Error('Curve keys need unique whole frames within the clip and finite values.')
-    }
-    const next = { ...clip }
-    if (property === 'ikTarget') {
-      if (clip.limb?.tip !== joint) throw new Error('The clip has no IK track for this joint.')
-      if (empty) delete next.limb
-      else next.limb = { tip: joint, targets: { curves } }
+  return editClip(
+    id,
+    label,
+    (clip) => {
+      if (!clip) throw new Error(`No clip ${id}.`)
+      const empty = curves.every((curve) => curve.length === 0)
+      if (!empty && !validAxisCurves(curves, clip.start, clip.end)) {
+        throw new Error('Curve keys need unique whole frames within the clip and finite values.')
+      }
+      const next = { ...clip }
+      if (property === 'ikTarget') {
+        if (clip.limb?.tip !== joint) throw new Error('The clip has no IK track for this joint.')
+        if (empty) delete next.limb
+        else next.limb = { tip: joint, targets: { curves } }
+        return next
+      }
+      const track = clip.tracks.find((item) => item.joint === joint)
+      const edited = { ...track, joint }
+      if (empty) delete edited[property]
+      else edited[property] = { curves }
+      next.tracks = clip.tracks.flatMap((item) =>
+        item === track ? (hasChannels(edited) ? [edited] : []) : [item],
+      )
+      if (!track && hasChannels(edited)) next.tracks.push(edited)
       return next
-    }
-    const track = clip.tracks.find((item) => item.joint === joint)
-    const edited = { ...track, joint }
-    if (empty) delete edited[property]
-    else edited[property] = { curves }
-    next.tracks = clip.tracks.flatMap((item) =>
-      item === track ? (hasChannels(edited) ? [edited] : []) : [item],
-    )
-    if (!track && hasChannels(edited)) next.tracks.push(edited)
-    return next
-  })
+    },
+    undefined,
+    layerId,
+  )
 }
 
 function hasChannels(track: JointTrack): boolean {
@@ -319,50 +328,58 @@ export function setTransformKeys(
   keys: readonly JointKey[],
   controlKeys: readonly ControlKey[] = [],
   name?: string,
+  layerId?: string,
 ): Command {
   const id = typeof target === 'string' ? target : target.id
   const single = keys.length === 1 ? keys[0] : undefined
   const label =
     name ?? (single ? `Set ${channelLabel[single.key.channel]} key` : 'Set transform keys')
-  return editClip(id, label, (current, doc) => {
-    const clip = current ?? (typeof target === 'string' ? undefined : target)
-    if (!clip) throw new Error(`No clip ${id}.`)
-    if (!Number.isInteger(frame) || frame < clip.start || frame > clip.end) {
-      throw new Error('The key must be on an integer frame within the clip.')
-    }
-    const tracks = [...clip.tracks]
-    const character = doc.characters.find((item) => item.id === clip.characterId)
-    for (const { joint, key } of keys) {
-      if (!key.value.every(Number.isFinite)) throw new Error('The key values must be finite.')
-      const index = tracks.findIndex((track) => track.joint === joint)
-      const track = tracks[index]
-      tracks[index < 0 ? tracks.length : index] = {
-        ...track,
-        joint,
-        [key.channel]: insertKey(
-          track?.[key.channel],
-          frame,
-          key.value,
-          character?.skeleton.joints[joint]?.rest.rotation,
-        ),
+  return editClip(
+    id,
+    label,
+    (current, doc) => {
+      const clip = current ?? (typeof target === 'string' ? undefined : target)
+      if (!clip) throw new Error(`No clip ${id}.`)
+      if (!Number.isInteger(frame) || frame < clip.start || frame > clip.end) {
+        throw new Error('The key must be on an integer frame within the clip.')
       }
-    }
-    if (!controlKeys.length) return { ...clip, tracks }
-    const controls = { ...clip.controls }
-    for (const key of controlKeys) {
-      const kind = controlKind(key.control)
-      if (
-        !character ||
-        kind === 'fk' ||
-        controlJoint(character.skeleton, character.rig, key.control) === undefined ||
-        key.value.length !== (kind === 'rotation' ? 4 : 3) ||
-        !key.value.every(Number.isFinite)
-      )
-        throw new Error('The pose key has invalid values.')
-      controls[key.control] = insertKey(controls[key.control], frame, key.value)
-    }
-    return { ...clip, tracks, controls }
-  })
+      const tracks = [...clip.tracks]
+      const character = doc.characters.find((item) => item.id === clip.characterId)
+      for (const { joint, key } of keys) {
+        if (!key.value.every(Number.isFinite)) throw new Error('The key values must be finite.')
+        const index = tracks.findIndex((track) => track.joint === joint)
+        const track = tracks[index]
+        tracks[index < 0 ? tracks.length : index] = {
+          ...track,
+          joint,
+          [key.channel]: insertKey(
+            track?.[key.channel],
+            frame,
+            key.value,
+            character?.skeleton.joints[joint]?.rest.rotation,
+          ),
+        }
+      }
+      if (!controlKeys.length) return { ...clip, tracks }
+      const controls = { ...clip.controls }
+      for (const key of controlKeys) {
+        const kind = controlKind(key.control)
+        if (
+          !character ||
+          kind === 'fk' ||
+          controlJoint(character.skeleton, character.rig, key.control) === undefined ||
+          key.value.length !== (kind === 'rotation' ? 4 : 3) ||
+          !key.value.every(Number.isFinite)
+        )
+          throw new Error('The pose key has invalid values.')
+        controls[key.control] = insertKey(controls[key.control], frame, key.value)
+      }
+      return { ...clip, tracks, controls }
+    },
+    undefined,
+    layerId,
+    typeof target === 'string' ? undefined : target,
+  )
 }
 
 function insertKey(
@@ -458,9 +475,11 @@ export function deleteClipKeys(
   end: number,
   {
     channels = TRANSFORM_CHANNELS,
+    layerId,
     limb = false,
     controls = [],
   }: {
+    layerId?: string | undefined
     channels?: readonly TransformChannel[]
     limb?: boolean
     controls?: readonly ControlId[]
@@ -471,38 +490,49 @@ export function deleteClipKeys(
       ? `Delete ${channelLabel[channels[0]!]} keys`
       : 'Delete keys'
   const jointSet = new Set(joints)
-  return editClip(id, label, (clip) => {
-    if (!clip) throw new Error(`No clip ${id}.`)
-    const tracks = clip.tracks.flatMap((track): JointTrack[] => {
-      if (!jointSet.has(track.joint)) return [track]
-      const next = { ...track }
-      for (const name of channels) {
-        const channel = track[name]
-        if (!channel) continue
-        const kept = outsideRange(channel, name === 'rotations' ? 4 : 3, start, end)
-        if (kept) next[name] = kept
-        else delete next[name]
+  return editClip(
+    id,
+    label,
+    (clip) => {
+      if (!clip) throw new Error(`No clip ${id}.`)
+      const tracks = clip.tracks.flatMap((track): JointTrack[] => {
+        if (!jointSet.has(track.joint)) return [track]
+        const next = { ...track }
+        for (const name of channels) {
+          const channel = track[name]
+          if (!channel) continue
+          const kept = outsideRange(channel, name === 'rotations' ? 4 : 3, start, end)
+          if (kept) next[name] = kept
+          else delete next[name]
+        }
+        return hasChannels(next) ? [next] : []
+      })
+      const next = { ...clip, tracks }
+      if (limb && clip.limb) {
+        const targets = outsideRange(clip.limb.targets, 3, start, end)
+        if (targets) next.limb = { ...clip.limb, targets }
+        else delete next.limb
       }
-      return hasChannels(next) ? [next] : []
-    })
-    const next = { ...clip, tracks }
-    if (limb && clip.limb) {
-      const targets = outsideRange(clip.limb.targets, 3, start, end)
-      if (targets) next.limb = { ...clip.limb, targets }
-      else delete next.limb
-    }
-    if (controls.length && clip.controls) {
-      next.controls = { ...clip.controls }
-      for (const control of controls) {
-        const channel = next.controls[control]
-        if (!channel) continue
-        const kept = outsideRange(channel, controlKind(control) === 'rotation' ? 4 : 3, start, end)
-        if (kept) next.controls[control] = kept
-        else delete next.controls[control]
+      if (controls.length && clip.controls) {
+        next.controls = { ...clip.controls }
+        for (const control of controls) {
+          const channel = next.controls[control]
+          if (!channel) continue
+          const kept = outsideRange(
+            channel,
+            controlKind(control) === 'rotation' ? 4 : 3,
+            start,
+            end,
+          )
+          if (kept) next.controls[control] = kept
+          else delete next.controls[control]
+        }
       }
-    }
-    return next
-  })
+      return next
+    },
+    undefined,
+    layerId,
+  )
 }
 
 export function deleteRotationKeys(
@@ -556,6 +586,8 @@ function editClip(
   label: string,
   edit: (clip: Clip | undefined, doc: DilemmaDocument) => Clip | undefined,
   insertAt?: number,
+  layerId?: string,
+  initial?: Clip,
 ): Command {
   return {
     label,
@@ -563,9 +595,12 @@ function editClip(
       const clips = [...doc.clips]
       const index = clips.findIndex((clip) => clip.id === id)
       const previous = clips[index]
-      const next = edit(previous, doc)
+      const original = previous ?? initial
+      const source = original && clipForLayer(original, layerId)
+      let next = edit(source, doc)
       if (next) {
-        const character = doc.characters.find((entry) => entry.id === next.characterId)
+        const { characterId } = next
+        const character = doc.characters.find((entry) => entry.id === characterId)
         if (!character || next.tracks.some(({ joint }) => !character.skeleton.joints[joint])) {
           throw new Error('The clip refers to a missing character or joint.')
         }
@@ -576,9 +611,132 @@ function editClip(
             throw new Error('The IK tip needs two parent joints.')
           }
         }
+        if (layerId && original?.layers) {
+          const tracks = next.tracks
+          next = {
+            ...next,
+            tracks: original.tracks,
+            layers: original.layers.map((layer) =>
+              layer.id === layerId ? { ...layer, tracks } : layer,
+            ),
+          }
+        }
         clips.splice(index < 0 ? (insertAt ?? clips.length) : index, index < 0 ? 0 : 1, next)
       } else if (index >= 0) clips.splice(index, 1)
       return { doc: { ...doc, clips }, inverse: editClip(id, label, () => previous, index) }
     },
   }
+}
+
+/** Preserve the authored transform pass beneath subsequent edits. */
+export function storeTransformLayer(clipId: string, id: string): Command {
+  return editPoseClip(clipId, 'Store transform layer', (clip) => {
+    const layers = clip.layers ?? []
+    if (!clip.tracks.length || layers.some((layer) => layer.id === id))
+      throw new Error('Choose a new layer for the keyed transforms.')
+    return {
+      ...clip,
+      layers: [
+        ...layers,
+        { id, name: `Layer ${layers.length + 1}`, muted: false, tracks: clip.tracks },
+      ],
+      tracks: [],
+    }
+  })
+}
+
+export function toggleTransformLayer(clipId: string, id: string): Command {
+  return editPoseClip(clipId, 'Toggle transform layer', (clip) => {
+    if (!clip.layers?.some((layer) => layer.id === id)) throw new Error('Missing transform layer.')
+    return {
+      ...clip,
+      layers: clip.layers.map((layer) =>
+        layer.id === id ? { ...layer, muted: !layer.muted } : layer,
+      ),
+    }
+  })
+}
+
+/** Move the outer key column of a stored pass or one editable transform channel. */
+export function moveTransformEdge(
+  clipId: string,
+  target: { layerId: string } | { joint: number; property: TransformChannel },
+  side: 'start' | 'end',
+  to: number,
+): Command {
+  return editPoseClip(clipId, 'Move transform span edge', (clip) => {
+    const layer =
+      'layerId' in target ? clip.layers?.find((entry) => entry.id === target.layerId) : undefined
+    if ('layerId' in target && !layer) throw new Error('Missing transform layer.')
+    const tracks = layer?.tracks ?? clip.tracks
+    const properties = 'property' in target ? [target.property] : TRANSFORM_CHANNELS
+    const applies = (track: JointTrack) => !('joint' in target) || track.joint === target.joint
+    const frames = new Set<number>()
+    for (const track of tracks.filter(applies))
+      for (const property of properties)
+        for (const frame of keyFrames(track[property])) frames.add(frame)
+    const ordered = [...frames].toSorted((a, b) => a - b)
+    const first = side === 'start'
+    const from = first ? ordered[0] : ordered.at(-1)
+    if (
+      from === undefined ||
+      !Number.isInteger(to) ||
+      to < clip.start ||
+      to > clip.end ||
+      (first && ordered.length > 1 && to >= ordered[1]!) ||
+      (!first && ordered.length > 1 && to <= ordered.at(-2)!)
+    )
+      throw new Error('The edge must stay inside the clip and before its neighboring key.')
+    const moved = tracks.map((track) => {
+      if (!applies(track)) return track
+      const next = { ...track }
+      for (const property of properties) {
+        const channel = track[property]
+        if (!channel || !keyFrames(channel).includes(from)) continue
+        if (channel.curves) {
+          const move = (keys: CurveKey[]) =>
+            keys.map((key) => (key.frame === from ? { ...key, frame: to } : key))
+          const [x, y, z] = channel.curves
+          next[property] = { curves: [move(x), move(y), move(z)] }
+        } else
+          next[property] = { ...channel, frames: channel.frames.map((f) => (f === from ? to : f)) }
+      }
+      return next
+    })
+    return layer
+      ? {
+          ...clip,
+          layers: clip.layers!.map((entry) =>
+            entry === layer ? { ...entry, tracks: moved } : entry,
+          ),
+        }
+      : { ...clip, tracks: moved }
+  })
+}
+
+export function addTransformLayer(clipId: string, id: string): Command {
+  return editPoseClip(clipId, 'Add animation layer', (clip) => {
+    const layers = [...(clip.layers ?? [])]
+    if (layers.some((layer) => layer.id === id)) throw new Error('Duplicate animation layer.')
+    if (clip.tracks.length) {
+      let baseId = id + '-base'
+      while (layers.some((layer) => layer.id === baseId)) baseId += '-1'
+      layers.push({ id: baseId, name: 'Animation', muted: false, tracks: clip.tracks })
+    }
+    let n = 1
+    while (layers.some((layer) => layer.name === 'Layer ' + n)) n++
+    layers.push({ id, name: 'Layer ' + n, muted: false, tracks: [] })
+    return { ...clip, tracks: [], layers }
+  })
+}
+
+export function renameTransformLayer(clipId: string, id: string, name: string): Command {
+  return editPoseClip(clipId, 'Rename animation layer', (clip) => {
+    if (!name.trim() || !clip.layers?.some((l) => l.id === id))
+      throw new Error('Enter a layer name.')
+    return {
+      ...clip,
+      layers: clip.layers.map((l) => (l.id === id ? { ...l, name: name.trim() } : l)),
+    }
+  })
 }

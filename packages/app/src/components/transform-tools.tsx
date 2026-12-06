@@ -1,3 +1,4 @@
+import { addPrimitive } from '../actions.ts'
 import { Menu } from '@base-ui/react/menu'
 import type { ReactNode } from 'react'
 import { pinSelection, toggleEffectorPin } from '../animation.ts'
@@ -59,6 +60,38 @@ export function ProjectTools({ run }: { run(action: MenuAction): void }) {
           run={() => run('newClip')}
         />
         <RigReviewTool />
+      </div>
+      <div role="group" aria-label="Create object" data-action-group="setup">
+        {(['cube', 'sphere'] as const).map((shape) => (
+          <ToolbarAction
+            key={shape}
+            label={shape === 'cube' ? 'Add Cube' : 'Add Sphere'}
+            disabled={Boolean(loading)}
+            run={() => addPrimitive(shape)}
+            icon={
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                {shape === 'cube' ? (
+                  <path d="M12 2.8 21 8v9l-9 5-9-5V8z M3 8l9 5 9-5 M12 13v9" />
+                ) : (
+                  <>
+                    <circle cx="12" cy="12" r="9" />
+                    <ellipse cx="12" cy="12" rx="4" ry="9" />
+                    <path d="M3 12q9 5 18 0" />
+                  </>
+                )}
+              </svg>
+            }
+          />
+        ))}
       </div>
       <div role="group" aria-label="Export">
         <Menu.Root>

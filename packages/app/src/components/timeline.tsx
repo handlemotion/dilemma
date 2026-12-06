@@ -244,10 +244,9 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
     [selection.joints, character?.id],
   )
   const lead = selection.joints.findLast((ref) => ref.characterId === character?.id)
-  const curveProperty = useUi((s) => s.curveProperty)
+  const selectedProperty = useUi((s) => s.selectedProperty)
   const curveRows = useUi((s) => s.curveRows)
   const curveDraft = useUi((s) => s.curveDraft)
-  const transformMode = useUi((s) => s.transformMode)
   const graph = useMemo(() => {
     if (!showCurves) return null
     const layerId = selectedLayer?.id
@@ -276,15 +275,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
       if (!channels.length) {
         const ik = clip.limb?.tip === joint
         const property: KeyProperty =
-          curveProperty && (curveProperty !== 'ikTarget' || ik)
-            ? curveProperty
-            : transformMode === 'translate'
-              ? 'translations'
-              : transformMode === 'scale'
-                ? 'scales'
-                : transformMode === 'ik' && ik
-                  ? 'ikTarget'
-                  : 'rotations'
+          selectedProperty !== 'ikTarget' || ik ? selectedProperty : 'rotations'
         channels = CURVE_AXES.map((axis): CurveChannel => ({ layerId, joint, property, axis }))
       }
     }
@@ -304,8 +295,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
     curveRows,
     selectedLayer,
     lead?.joint,
-    curveProperty,
-    transformMode,
+    selectedProperty,
   ])
   const layerSelection = useUi((s) => s.layerSelection)
   const pickedLayers = useMemo(
@@ -338,7 +328,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                   )
                 : row.joint !== null &&
                   selectedJoints.has(row.joint) &&
-                  (!row.property || row.property === curveProperty)
+                  (!row.property || row.property === selectedProperty)
         })
         .map((row) => row.id),
     )
@@ -352,7 +342,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
     selected,
     selection.joints,
     character,
-    curveProperty,
+    selectedProperty,
     graph,
   ])
   const selectedRowIndex = rows.findIndex((row) =>
@@ -362,7 +352,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
         ? row.control === selected?.effector
         : row.joint === lead?.joint &&
           row.control === lead?.control &&
-          (!row.property || row.property === curveProperty),
+          (!row.property || row.property === selectedProperty),
   )
   const rangeRow =
     timelineRange?.clipId === clipId
@@ -729,7 +719,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
     const id = row?.layer?.id ?? row?.owner
     if (id) selectLayer(id)
     const property = row?.property
-    if (property) useUi.getState().setCurveProperty(property)
+    if (property) useUi.getState().selectProperty(property)
     useUi.getState().setActiveTimelineRow({ clipId, rowId })
   }
 
@@ -1386,7 +1376,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                     return
                   }
                   useUi.getState().setSelectedContact(null)
-                  if (row.id === 'ik') useUi.getState().setCurveProperty('ikTarget')
+                  if (row.id === 'ik') useUi.getState().selectProperty('ikTarget')
                   activateRow(row.id)
                   // Picking a property picks every key on it, ready to move or delete.
                   const first = row.frames[0]

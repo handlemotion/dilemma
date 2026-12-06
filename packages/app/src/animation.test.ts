@@ -445,6 +445,59 @@ it('lets go of timeline picks on a joint once any panel picks another joint', ()
   expect(picks()).toEqual([null, null])
 })
 
+it('keeps one selected property across the timeline, inspector and viewport tool', () => {
+  expect([useUi.getState().selectedProperty, useUi.getState().transformMode]).toEqual([
+    'rotations',
+    'rotate',
+  ])
+  // A tool in the viewport picks the property it edits.
+  useUi.getState().setTransformMode('translate')
+  expect(useUi.getState().selectedProperty).toBe('translations')
+  // A property row in the timeline or a section in the inspector picks its tool.
+  useUi.getState().selectProperty('scales')
+  expect(useUi.getState().transformMode).toBe('scale')
+  // The IK row has no tool of its own, so the tool stays.
+  useUi.getState().selectProperty('ikTarget')
+  expect([useUi.getState().selectedProperty, useUi.getState().transformMode]).toEqual([
+    'ikTarget',
+    'scale',
+  ])
+  // Rig setup holds the rotate tool.
+  useUi.setState({ transformMode: 'rotate', rigSetup: {} as never })
+  useUi.getState().selectProperty('translations')
+  expect([useUi.getState().selectedProperty, useUi.getState().transformMode]).toEqual([
+    'translations',
+    'rotate',
+  ])
+})
+
+it('lets go of picked curve keys when another take opens', () => {
+  const box: Character = {
+    id: 'box',
+    name: 'Box',
+    source: { uri: 'primitive:cube' },
+    skeleton: { joints: [{ id: 'root', name: 'Object', parent: -1, rest: rest() }] },
+  }
+  const ball = { ...box, id: 'ball', name: 'Ball' }
+  const clips = [box, ball].map((object) => ({
+    ...emptyDocument().sceneTiming,
+    characterId: object.id,
+    id: object.id + '-take',
+    name: 'Take',
+    tracks: [],
+  }))
+  editor.load({ ...emptyDocument(), characters: [box, ball], clips })
+  selectJoints([{ characterId: box.id, joint: 0 }])
+  // Both objects have a root at joint 0, so the same point would land on the ball's curve.
+  const point = { curve: JSON.stringify([null, 0, 'rotations', 0]), frame: 4 }
+  useUi.getState().setCurveSelection([point])
+  selectJoints([{ characterId: box.id, joint: 0 }])
+  expect(useUi.getState().curveSelection).toEqual([point])
+  selectJoints([{ characterId: ball.id, joint: 0 }])
+  expect(editor.getState().playhead.clipId).toBe('ball-take')
+  expect(useUi.getState().curveSelection).toEqual([])
+})
+
 it('deletes the objects picked in the outliner or the timeline', () => {
   const box: Character = {
     id: 'box',

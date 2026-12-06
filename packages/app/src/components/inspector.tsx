@@ -162,6 +162,7 @@ function JointProperties({
   const draft = useUi((state) => state.transformDraft)
   const unkeyed = useUi((state) => state.unkeyedTransforms)
   const layer = useUi((s) => editingLayer(clip, s.selectedLayer))
+  const selectedProperty = useUi((s) => s.selectedProperty)
   const track = (layer?.tracks ?? clip?.tracks)?.find((entry) => entry.joint === selected.joint)
   const preview =
     draft?.joint.characterId === selected.characterId && draft.joint.joint === selected.joint
@@ -203,9 +204,22 @@ function JointProperties({
             : toAxes(key)
         const shown = preview?.channel === channel ? toAxes(preview) : values
         const keyed = keyFrames(channelData).includes(frame)
+        // Editing a property here selects it in the timeline and picks its tool in the viewport.
+        const pick = () => {
+          const ui = useUi.getState()
+          if (ui.selectedProperty !== channel) ui.selectProperty(channel)
+        }
 
         return (
-          <section key={channel} aria-label={label} className="border-t border-line px-2 py-1">
+          <section
+            key={channel}
+            aria-label={label}
+            aria-current={selectedProperty === channel || undefined}
+            data-selected={selectedProperty === channel || undefined}
+            className="selection-tint relative border-t border-line px-2 py-1"
+            onFocusCapture={pick}
+            onPointerDownCapture={pick}
+          >
             <div className="mb-1.5 flex items-center justify-between">
               <h3 className="text-xs leading-5 font-medium text-muted">{label}</h3>
               <button

@@ -618,6 +618,21 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
     return low <= high ? [low, high] : undefined
   }
 
+  /** Commit a key drag once, on release or when the pointer capture ends first. */
+  function finishKeyDrag(drag: Extract<Drag, { mode: 'keys' }>) {
+    if (gesture.current !== drag) return
+    gesture.current = null
+    if (drag.delta) {
+      moveSelectedKeys(drag.delta)
+      seek(drag.from + drag.delta)
+    } else {
+      const row = rows.find((item) => item.id === drag.rowId)
+      if (row && drag.held) selectKey(row, drag.from)
+      seek(drag.from)
+    }
+    paint.current?.()
+  }
+
   /** Select one key, the way a click on it does. */
   function selectKey(row: TimelineRow, key: number) {
     const ui = useUi.getState()
@@ -1422,16 +1437,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                 return
               }
               if (drag.mode === 'keys') {
-                gesture.current = null
-                if (drag.delta) {
-                  moveSelectedKeys(drag.delta)
-                  seek(drag.from + drag.delta)
-                } else {
-                  const row = rows.find((item) => item.id === drag.rowId)
-                  if (row && drag.held) selectKey(row, drag.from)
-                  seek(drag.from)
-                }
-                paint.current?.()
+                finishKeyDrag(drag)
                 return
               }
               if (drag.mode === 'span') {
@@ -1519,6 +1525,13 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
             }}
             title={`Work area ${workStart}–${workEnd}. Press B to set the start or N to set the end. Drag handles to trim or double-click to reset.`}
             onLostPointerCapture={(e) => {
+              const drag = gesture.current
+              // The browser can drop the capture before the release reaches the canvas. A key drag
+              // still lands where it was let go instead of snapping back.
+              if (drag?.mode === 'keys' && drag.pointer === e.pointerId) {
+                finishKeyDrag(drag)
+                return
+              }
               if (gesture.current?.pointer === e.pointerId) {
                 gesture.current = null
                 paint.current?.()

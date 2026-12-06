@@ -134,7 +134,8 @@ interface UiState {
   moveDockPanel(panel: DockPanel, side: DockSide, drop: DockDrop): void
   inspectorExpansion: Partial<Record<string, boolean>>
   setInspectorExpanded(joint: string, expanded: boolean): void
-  panelSizes: Partial<Record<DockSide | 'timeline', number>>
+  /** Panel sizes in pixels; `layers` is the timeline's layer list, beside its keys. */
+  panelSizes: Partial<Record<DockSide | 'timeline' | 'layers', number>>
   setPanelSize(panel: keyof UiState['panelSizes'], size: number | undefined): void
   workArea: WorkArea | null
   setWorkArea(workArea: UiState['workArea']): void

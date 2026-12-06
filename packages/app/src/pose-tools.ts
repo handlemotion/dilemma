@@ -122,19 +122,22 @@ function selectionParts({ character, clip, refs }: PoseTarget): Parts {
   return parts
 }
 
-/** The pose at the playhead as the viewport shows it, staged edits included. */
+/**
+ * The pose at the playhead as the viewport shows it, staged edits included, or only what the
+ * clip keys when `staged` is false.
+ */
 function solveShown(
   character: Character,
   clip: Clip | undefined,
   frame: number,
   extra: readonly { joint: number; key: PoseKey }[] = [],
+  staged = true,
 ) {
   const skeleton = compileSkeleton(character.skeleton, character.rig)
   const pose = createPose(skeleton)
   const edits = [
-    ...useUi
-      .getState()
-      .unkeyedTransforms.filter(({ joint }) => joint.characterId === character.id)
+    ...(staged ? useUi.getState().unkeyedTransforms : [])
+      .filter(({ joint }) => joint.characterId === character.id)
       .map(({ joint, key }) => ({ joint: joint.joint, key })),
     ...extra,
   ]
@@ -181,19 +184,20 @@ const differs = (a: readonly number[], b: readonly number[]) =>
 
 /**
  * Keys for a joint taking `next`: always its rotation, and its position and scale too where
- * they change, so a pose lands without filling every track with flat keys.
+ * they differ from what the clip keys, so a pose lands without filling every track with flat
+ * keys. `keyed` leaves staged edits out, so a staged value the pose matches still gets keyed.
  */
 function transformKeys(
   joint: number,
   next: Transform,
-  current: Transform,
+  keyed: Transform,
   mode: 'all' | 'rotation',
 ): JointKey[] {
   const keys: JointKey[] = [{ joint, key: { channel: 'rotations', value: next.rotation } }]
   if (mode === 'rotation') return keys
-  if (differs(next.translation, current.translation))
+  if (differs(next.translation, keyed.translation))
     keys.push({ joint, key: { channel: 'translations', value: next.translation } })
-  if (differs(next.scale, current.scale))
+  if (differs(next.scale, keyed.scale))
     keys.push({ joint, key: { channel: 'scales', value: next.scale } })
   return keys
 }
@@ -278,7 +282,7 @@ export function pastePose(state = editor.getState()): void {
   const character = pasteCharacter(state, clipboard)!
   const frame = state.playhead.frame
   const clip = activeClip()?.characterId === character.id ? activeClip() : undefined
-  const { pose } = solveShown(character, clip, frame)
+  const { pose } = solveShown(character, clip, frame, [], false)
   const names = new Map(character.skeleton.joints.map(({ name }, index) => [name, index]))
   const keys = clipboard.joints.flatMap(({ name, mode, transform }) => {
     const joint = names.get(name)
@@ -303,12 +307,13 @@ export function mirrorPose(state = editor.getState()): void {
   const { character, clip, frame } = target
   const { skeleton, pose } = solveShown(character, clip, frame)
   const parts = selectionParts(target)
+  const keyed = solveShown(character, clip, frame, [], false).pose
   const rest = mirrorRest(character.skeleton, character.rig)
   const keys: JointKey[] = []
   for (const [joint, mode] of parts.joints) {
     const other = rest.counterparts[joint]!
     const next = mirrorLocal(character.skeleton, rest, joint, localTransform(pose, joint, mode))
-    keys.push(...transformKeys(other, next, localTransform(pose, other, mode), mode))
+    keys.push(...transformKeys(other, next, localTransform(keyed, other, mode), mode))
   }
   // World-space handles mirror across the body where it stands, carried by its root.
   const plane = movePlane(

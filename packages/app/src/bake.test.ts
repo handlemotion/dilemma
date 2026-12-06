@@ -234,3 +234,30 @@ it('commits a staged hand drag as FK keys when the handle is keyed by hand', asy
   editor.load(emptyDocument())
   useUi.setState(useUi.getInitialState())
 })
+
+it('leaves joints the drag did not move unkeyed when their rest rotation is not unit length', () => {
+  const target = character()
+  const s = Math.SQRT1_2 * 0.99995
+  target.skeleton.joints.push({
+    parent: 8,
+    id: 'helper',
+    name: 'helper',
+    rest: { translation: [0.1, 0, 0], rotation: [0, 0, s, s], scale: [1, 1, 1] },
+  })
+  const { pose: rest } = solved(target, undefined, 4)
+  const foot = CONTROL_IDS.indexOf('leg.L/ik')
+  const baked = bakeLimbDrag(target, undefined, 4, [], {
+    joint: 3,
+    key: {
+      channel: 'control',
+      control: 'leg.L/ik',
+      value: [
+        rest.controlPositions[foot * 3]!,
+        rest.controlPositions[foot * 3 + 1]! + 0.2,
+        rest.controlPositions[foot * 3 + 2]! + 0.1,
+      ],
+    },
+  })
+  expect(baked.keys.length).toBeGreaterThan(0)
+  expect(baked.keys.map(({ joint }) => joint)).not.toContain(12)
+})

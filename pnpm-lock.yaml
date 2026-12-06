@@ -29,6 +29,9 @@ importers:
       '@base-ui/react':
         specifier: ^1.9.0
         version: 1.9.0(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@central-icons-react/round-filled-radius-1-stroke-1.5':
+        specifier: 1.2.39
+        version: 1.2.39(react@19.3.1)
       '@dilemma/core':
         specifier: workspace:*
         version: link:../core
@@ -167,6 +170,11 @@ packages:
     peerDependenciesMeta:
       '@types/react':
         optional: true
+
+  '@central-icons-react/round-filled-radius-1-stroke-1.5@1.2.39':
+    resolution: {integrity: sha512-JIhtalIl7po+Bm6px/ULeLVhyzr7Vl3Rf6z1v8Ku2kKCoUYxI41mcUb5Nhswiw1P8+5d+LWuUbPuTL4kNcLqsA==}
+    peerDependencies:
+      react: '>=16.6.0 <20'
 
   '@dimforge/rapier3d-compat@0.12.0':
     resolution: {integrity: sha512-uekIGetywIgopfD97oDL5PfeezkFpNhwlzlaEYNOA0N6ghdsOvh/HYjSMek5Q2O1PYvRSDFcqFVJl4r4ZBwOow==}
@@ -2427,6 +2435,10 @@ snapshots:
       use-sync-external-store: 1.7.0(react@19.3.1)
     optionalDependencies:
       '@types/react': 19.3.3
+
+  '@central-icons-react/round-filled-radius-1-stroke-1.5@1.2.39(react@19.3.1)':
+    dependencies:
+      react: 19.3.1
 
   '@dimforge/rapier3d-compat@0.12.0': {}
 

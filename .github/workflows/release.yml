@@ -23,6 +23,8 @@ jobs:
   check:
     if: github.ref == 'refs/heads/main'
     uses: ./.github/workflows/ci.yml
+    secrets:
+      CENTRAL_LICENSE_KEY: ${{ secrets.CENTRAL_LICENSE_KEY }}
 
   release:
     needs: check
@@ -46,6 +48,8 @@ jobs:
           RELEASE_TYPE: ${{ inputs.release_type }}
         run: node scripts/release-version.mjs "$RELEASE_TYPE" >> "$GITHUB_OUTPUT"
       - run: pnpm install --frozen-lockfile
+        env:
+          CENTRAL_LICENSE_KEY: ${{ secrets.CENTRAL_LICENSE_KEY }}
       - name: Build macOS disk images
         env:
           VERSION: ${{ steps.version.outputs.version }}

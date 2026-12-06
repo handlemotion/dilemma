@@ -80,7 +80,7 @@ export function PoseInspector({ character }: { character: Character }) {
               toggleEffectorPin()
             }}
           >
-            <Icon name="pinEffector" size={14} />
+            <ActionIcon name="pinEffector" size={14} />
           </button>
         )}
       </div>

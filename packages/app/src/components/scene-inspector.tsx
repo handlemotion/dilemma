@@ -93,7 +93,7 @@ export function SceneInspector({ timing }: { timing: SceneTiming }) {
   )
 }
 
-function SettingsGroup({ title, children }: { title: string; children: ReactNode }) {
+export function SettingsGroup({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section aria-label={title} className="border-t border-line px-2 py-1">
       <h3 className="mb-1.5 text-xs leading-5 font-medium text-muted">{title}</h3>
@@ -104,7 +104,7 @@ function SettingsGroup({ title, children }: { title: string; children: ReactNode
 
 const settingRow = 'grid min-h-6 grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-2'
 
-function Setting({ label, children }: { label: string; children: ReactNode }) {
+export function Setting({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className={settingRow}>
       <span aria-hidden="true">{label}</span>
@@ -113,7 +113,7 @@ function Setting({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-function SettingSwitch({
+export function SettingSwitch({
   label,
   checked,
   onChange,

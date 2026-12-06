@@ -1,5 +1,6 @@
 import {
   addEffectorContact,
+  keySelection,
   pinSelection,
   resetSelection,
   resetTarget,
@@ -80,6 +81,17 @@ export function AnimationTools() {
         ))}
       </div>
       <div role="group" aria-label="Timing" data-action-group="keying">
+        <button
+          type="button"
+          className="shell-icon shell-rail-icon"
+          aria-label="Set Key"
+          aria-keyshortcuts="S"
+          title="Set Key (S)"
+          disabled={busy || !state.selection.joints.length}
+          onClick={keySelection}
+        >
+          <ActionIcon name="setKey" />
+        </button>
         {timingActions.map(({ label, icon }) => (
           <PlannedAction key={icon} label={label} icon={icon} />
         ))}

@@ -116,7 +116,7 @@ export function App() {
       className="relative grid h-full"
       style={{
         gridTemplateColumns: workspaceColumns[viewportPosition],
-        gridTemplateRows: `32px 40px minmax(0, 1fr) min(${timelineSize}px, max(${timelineMin}px, 55vh)) minmax(36px, auto)`,
+        gridTemplateRows: `32px 40px minmax(0, 1fr) min(${timelineSize}px, max(${timelineMin}px, 55vh)) minmax(22px, auto)`,
       }}
       onDragOver={(e) => {
         if (!e.dataTransfer.types.includes('Files')) return

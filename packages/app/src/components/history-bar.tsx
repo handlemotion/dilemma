@@ -23,7 +23,7 @@ export function HistoryBar() {
     <div
       role="group"
       aria-label="Edit history"
-      className="flex h-6 min-w-40 grow basis-48 items-stretch gap-px overflow-x-auto rounded-sm bg-line"
+      className="flex h-5 w-3/5 min-w-0 items-stretch gap-px overflow-x-auto [scrollbar-width:none]"
       onPointerLeave={() => preview(null)}
     >
       {['Initial state', ...steps].map((label, index) => (
@@ -34,7 +34,7 @@ export function HistoryBar() {
           aria-label={`Go to step ${index}: ${label}`}
           aria-current={index === current ? 'step' : undefined}
           title={`${index}. ${label}`}
-          className={`min-w-1.5 grow basis-0 outline-offset-[-2px] hover:brightness-75 focus-visible:outline-2 ${steps.length === 0 ? 'bg-line' : index === current ? 'bg-action-history' : index < current ? 'bg-action-history/55' : 'bg-control'}`}
+          className={`flex min-w-1.5 grow basis-0 items-center outline-offset-[-2px] before:h-[6px] before:w-full first:before:rounded-s-sm last:before:rounded-e-sm hover:brightness-75 focus-visible:outline-2 ${steps.length === 0 ? 'before:bg-line' : index === current ? 'before:bg-action-history' : index < current ? 'before:bg-action-history/55' : 'before:bg-control'}`}
           onPointerEnter={() => preview(index)}
           onFocus={() => preview(index)}
           onBlur={() => preview(null)}

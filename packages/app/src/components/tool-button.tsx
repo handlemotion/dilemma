@@ -53,8 +53,11 @@ export function ToolTip({
               {label}
               {shortcut && <kbd className="tool-tip-key">{shortcut}</kbd>}
             </span>
-            {demo && <span className="tool-tip-text">{toolDemoText[demo]}</span>}
-            {hint && <span className="tool-tip-hint">{hint}</span>}
+            {demo ? (
+              <span className="tool-tip-text">{toolDemoText[demo]}</span>
+            ) : (
+              hint && <span className="tool-tip-hint">{hint}</span>
+            )}
           </Tooltip.Popup>
         </Tooltip.Positioner>
       </Tooltip.Portal>

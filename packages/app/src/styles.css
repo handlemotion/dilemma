@@ -138,10 +138,10 @@ body {
     pointer-events: none;
   }
 
-  /* Tooltips: one dark card. Text-only ones are a compact label; ones with a
-     demo add a recording above the name and a line saying what the tool does. */
+  /* Tooltips: a white label. Ones with a demo grow into a card with a
+     recording above the name and a line on what the tool does. */
   .tool-tip {
-    @apply flex max-w-60 flex-col gap-0.5 rounded-md bg-[#161618] px-2 py-1 text-[11px] leading-[15px] text-ink shadow-[0_0_0_1px_rgb(255_255_255/9%),0_8px_24px_rgb(0_0_0/45%)] select-none;
+    @apply flex max-w-56 flex-col rounded-[5px] bg-white px-1.5 py-[3px] text-[11px] leading-[14px] text-neutral-900 select-none;
     transform-origin: var(--transform-origin);
     transition:
       opacity 120ms ease-out,
@@ -157,11 +157,11 @@ body {
   }
 
   .tool-tip[data-rich] {
-    @apply w-[272px] max-w-none gap-0 rounded-[10px] p-2 pb-2.5;
+    @apply w-[272px] max-w-none rounded-[10px] p-2 pb-2.5;
   }
 
   .tool-tip-media {
-    @apply mb-2 overflow-hidden rounded-[6px] bg-viewport shadow-[inset_0_0_0_1px_rgb(255_255_255/6%)];
+    @apply mb-2 overflow-hidden rounded-[6px] bg-viewport;
   }
 
   .tool-tip-label {
@@ -173,19 +173,19 @@ body {
   }
 
   .tool-tip-key {
-    @apply ms-auto rounded-[4px] bg-white/8 px-1 font-sans text-[10px] leading-[14px] text-muted;
+    @apply ms-auto font-sans text-neutral-500;
+  }
+
+  .tool-tip[data-rich] .tool-tip-key {
+    @apply rounded-[4px] bg-neutral-100 px-1 text-[11px] leading-4 font-medium;
   }
 
   .tool-tip-text {
-    @apply mt-0.5 px-0.5 text-[12px] leading-4 text-muted;
+    @apply mt-0.5 px-0.5 text-[12px] leading-4 text-neutral-600;
   }
 
   .tool-tip-hint {
-    @apply text-faint;
-  }
-
-  .tool-tip[data-rich] .tool-tip-hint {
-    @apply mt-1.5 px-0.5;
+    @apply text-neutral-600;
   }
 
   /* The demo scenes inside rich tooltips. */

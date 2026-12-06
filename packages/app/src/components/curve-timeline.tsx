@@ -1,19 +1,14 @@
 import {
-  axisCurves,
   clipForLayer,
-  CURVE_AXES,
   curveValue,
-  keyChannel,
   rotationAxes,
-  setAxisCurves,
   validAxisCurves,
-  type AxisCurves,
   type Character,
   type Clip,
+  type CurveAxis,
   type CurveInterpolation,
   type CurveKey,
   type CurveTangent,
-  type KeyProperty,
   type Vec3,
 } from '@dilemma/core'
 import {
@@ -24,193 +19,74 @@ import {
   sampleClip,
   solvePose,
 } from '@dilemma/solve'
-import { useLayoutEffect, useMemo, useRef, type ReactNode } from 'react'
-import { deleteKeys, selectJoints } from '../animation.ts'
+import { useLayoutEffect, useMemo, useRef } from 'react'
+import { deleteKeys } from '../animation.ts'
 import { commitWorkArea, editor, useEditorState } from '../editor.ts'
 import { ActionIcon } from '../icons/action.tsx'
-import { editingLayer, resolveWorkArea, useUi } from '../ui-store.ts'
-import { AXIS_COLORS, hasPoint, mapCurves, mountCurveGraph, tangentFor } from './curve-graph.ts'
-
-const names = ['X', 'Y', 'Z']
-const axisGlyphs = ['M4 3l6 8m0-8-6 8', 'm3.5 3 3.5 4 3.5-4M7 7v4', 'M4 3h6l-6 8h6']
-const properties = [
-  { id: 'translations', label: 'Position (m)' },
-  { id: 'rotations', label: 'Rotation (°)' },
-  { id: 'scales', label: 'Scale' },
-  { id: 'ikTarget', label: 'IK target (m)' },
-] as const
+import { resolveWorkArea, useUi } from '../ui-store.ts'
+import {
+  channelEdits,
+  channelGroups,
+  channelId,
+  curveEditCommand,
+  groupKey,
+  hasPoint,
+  type ChannelGroup,
+  type CurveChannel,
+} from './curve-channels.ts'
+import { mountCurveGraph, tangentFor, type GraphCurve } from './curve-graph.ts'
 
 const actionClass = 'shell-icon focus-visible:outline-primary'
 const fieldClass =
   'h-6 min-w-0 rounded-md bg-raised px-1.5 text-ink outline-none focus-visible:ring-1 focus-visible:ring-primary disabled:opacity-45'
 
-interface CurveTimelineProps {
+interface CurveWorkspaceProps {
   clip: Clip
   character: Character
-  joint: number
+  /** The curves to draw, one per selected property axis. */
+  channels: readonly CurveChannel[]
+  colors: readonly string[]
   frame: number
   workStart: number
   workEnd: number
   seek(frame: number): void
-  controls: ReactNode
 }
 
-export function CurveTimeline(props: CurveTimelineProps) {
-  const { character, clip, joint, controls } = props
-  const layerId = useUi((s) => editingLayer(clip, s.selectedLayer)?.id)
-  const editable = useMemo(() => clipForLayer(clip, layerId), [clip, layerId])
-  const preferred = useUi((state) => state.curveProperty)
-  const selected = character.skeleton.joints[joint]!
-  const available = properties.filter(({ id }) => id !== 'ikTarget' || joint === clip.limb?.tip)
-  const mode = useUi((state) => state.transformMode)
-  const property =
-    (preferred && available.some(({ id }) => id === preferred) ? preferred : undefined) ??
-    (mode === 'ik' && clip.limb?.tip === joint ? 'ikTarget' : undefined) ??
-    available.find(({ id }) => keyChannel(editable, joint, id))?.id ??
-    'rotations'
-  const defaults: Vec3 =
-    property === 'translations'
-      ? selected.rest.translation
-      : property === 'scales'
-        ? selected.rest.scale
-        : property === 'rotations'
-          ? rotationAxes(selected.rest.rotation)
-          : [0, 0, 0]
-  return (
-    <>
-      <div className="flex min-h-0 min-w-0 flex-col border-r border-line">
-        {controls}
-        <div className="grid content-start gap-2 overflow-y-auto px-2 py-2">
-          <div className="flex items-center gap-1">
-            <select
-              className={`${fieldClass} w-0 flex-1`}
-              aria-label="Curve joint"
-              value={joint}
-              title={selected.name}
-              onChange={(event) => {
-                const index = Number(event.currentTarget.value)
-                useUi.getState().setActiveTimelineRow(null)
-                selectJoints([{ characterId: character.id, joint: index }])
-              }}
-            >
-              {character.skeleton.joints.map(({ id, name }, index) => (
-                <option key={id} value={index}>
-                  {name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <select
-            className={fieldClass}
-            aria-label="Curve property"
-            value={property}
-            onChange={(event) =>
-              useUi.getState().setCurveProperty(event.currentTarget.value as KeyProperty)
-            }
-          >
-            {available.map(({ id, label }) => (
-              <option key={id} value={id}>
-                {label}
-              </option>
-            ))}
-          </select>
-          <AxisVisibility />
-        </div>
-      </div>
-      <CurveWorkspace
-        key={JSON.stringify([joint, property, layerId])}
-        layerId={layerId}
-        editable={editable}
-        {...props}
-        property={property}
-        defaults={defaults}
-      />
-    </>
-  )
-}
-
-function AxisVisibility() {
-  const axes = useUi((state) => state.curveAxes)
-  return (
-    <div role="group" aria-label="Visible curve axes" className="flex gap-1">
-      {CURVE_AXES.map((axis) => {
-        const visible = axes.includes(axis)
-        return (
-          <button
-            key={axis}
-            type="button"
-            aria-label={`Show ${names[axis]} curve`}
-            title={`Show ${names[axis]} curve`}
-            aria-pressed={visible}
-            className="shell-icon shell-toggle flex-1 focus-visible:outline-primary"
-            onClick={() =>
-              useUi
-                .getState()
-                .setCurveAxes(
-                  visible
-                    ? axes.filter((entry) => entry !== axis)
-                    : CURVE_AXES.filter((entry) => axes.includes(entry) || entry === axis),
-                )
-            }
-          >
-            <svg
-              aria-hidden="true"
-              className="size-4"
-              viewBox="0 0 14 14"
-              fill="none"
-              style={{ color: AXIS_COLORS[axis] }}
-            >
-              <path
-                d={axisGlyphs[axis]}
-                stroke="currentColor"
-                strokeWidth={1.5}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-          </button>
-        )
-      })}
-    </div>
-  )
-}
-
-function CurveWorkspace({
+/** The graph editor. The timeline's own row list picks which curves it draws. */
+export function CurveWorkspace({
   clip,
   character,
-  joint,
-  property,
-  defaults,
-  editable,
-  layerId,
+  channels,
+  colors,
   frame: playheadFrame,
   workStart,
   workEnd,
   seek,
-}: CurveTimelineProps & {
-  property: KeyProperty
-  defaults: Vec3
-  editable: Clip
-  layerId: string | undefined
-}) {
-  const channel = keyChannel(editable, joint, property)
-  const curves = useMemo(() => axisCurves(channel, property), [channel, property])
-  const axes = useUi((state) => state.curveAxes)
+}: CurveWorkspaceProps) {
+  const groups = useMemo(() => channelGroups(clip, channels), [clip, channels])
+  const curves = useMemo(
+    () =>
+      channels.map((channel, index): GraphCurve => ({
+        id: channelId(channel),
+        color: colors[index]!,
+        keys: groups.get(groupKey(channel))!.curves[channel.axis],
+      })),
+    [channels, colors, groups],
+  )
   const selection = useUi((state) => state.curveSelection)
   const picked = useMemo(
     () =>
-      selection.filter(
-        ({ axis, frame }) => axes.includes(axis) && curves[axis].some((key) => key.frame === frame),
+      selection.filter(({ curve, frame }) =>
+        curves.some(({ id, keys }) => id === curve && keys.some((key) => key.frame === frame)),
       ),
-    [selection, axes, curves],
+    [selection, curves],
   )
   const host = useRef<HTMLDivElement>(null)
   const graph = useRef<ReturnType<typeof mountCurveGraph> | null>(null)
-  const current = useRef({ clip, curves, seek })
+  const current = useRef({ clip, channels, groups, curves, seek })
   const timing = useEditorState((s) => s.doc.sceneTiming)
   const view = {
     curves,
-    axes,
     selection: picked,
     frame: playheadFrame,
     workStart,
@@ -219,12 +95,18 @@ function CurveWorkspace({
     end: timing.end,
   }
   const initial = useRef(view)
+  const target = channels.map(channelId).join('|')
 
   useLayoutEffect(() => {
-    current.current = { clip, curves, seek }
+    current.current = { clip, channels, groups, curves, seek }
     graph.current?.update(view)
     if (picked.length !== selection.length) useUi.getState().setCurveSelection(picked)
   })
+
+  useLayoutEffect(() => {
+    useUi.getState().setCurveTarget({ clipId: clip.id, channels })
+    // The target follows the set of drawn curves, not each edit to their keys.
+  }, [clip.id, target])
 
   useLayoutEffect(() => {
     const instance = mountCurveGraph(
@@ -234,32 +116,28 @@ function CurveWorkspace({
         seek: (next) => current.current.seek(next),
         commit,
         preview(next) {
-          const base = current.current
           const ui = useUi.getState()
-          if (!next) ui.setCurveDraft(null)
-          else if (
-            isCurrent() &&
-            validAxisCurves(
-              next,
-              Math.min(base.clip.start, editor.getState().doc.sceneTiming.start),
-              Math.max(base.clip.end, editor.getState().doc.sceneTiming.end),
-            )
-          ) {
-            if (ui.playing) ui.setPlaying(false)
-            ui.setCurveDraft({ layerId, clipId: clip.id, joint, property, curves: next })
-          }
+          if (!next) return ui.setCurveDraft(null)
+          const base = current.current
+          const edits = channelEdits(base.channels, base.groups, next)
+          if (!isCurrent() || !edits.every((edit) => valid(edit.curves))) return
+          // A drag back to where it started has no edits left: show the document again.
+          if (!edits.length) return ui.setCurveDraft(null)
+          if (ui.playing) ui.setPlaying(false)
+          ui.setCurveDraft({ clipId: base.clip.id, edits })
         },
         keydown(event) {
           const key = event.key.toLowerCase()
           if (event.altKey || ((event.metaKey || event.ctrlKey) && key !== 'a')) return
           if (key === 'delete' || key === 'backspace') deleteKeys()
           else if (key === 'a') {
-            const ui = useUi.getState()
-            ui.setCurveSelection(
-              ui.curveAxes.flatMap((axis) =>
-                current.current.curves[axis].map(({ frame }) => ({ axis, frame })),
-              ),
-            )
+            useUi
+              .getState()
+              .setCurveSelection(
+                current.current.curves.flatMap(({ id, keys }) =>
+                  keys.map(({ frame }) => ({ curve: id, frame })),
+                ),
+              )
           } else if (key === 'f') instance.fit(true)
           else if (key === '[' || key === ']') {
             const { doc, playhead } = editor.getState()
@@ -276,39 +154,39 @@ function CurveWorkspace({
       initial.current,
     )
     graph.current = instance
-    useUi.getState().setCurveTarget({ clipId: clip.id, joint, property })
     return () => {
       instance.destroy()
       graph.current = null
       useUi.getState().setCurveTarget(null)
     }
-    // A change of joint, property or clip remounts this workspace.
-  }, [clip.id, joint, property])
+  }, [])
 
   function isCurrent() {
     const { doc, playhead } = editor.getState()
-    const base = current.current
-    const active = doc.clips.find(({ id }) => id === playhead.clipId)
-    return active === base.clip
+    return doc.clips.find(({ id }) => id === playhead.clipId) === current.current.clip
   }
 
-  function commit(next: AxisCurves, label: string) {
-    const base = current.current
-    if (!isCurrent() || sameCurves(base.curves, next)) return false
-    const ui = useUi.getState()
-    if (
-      next.some((axis) => axis.length) &&
-      !validAxisCurves(
+  function valid(next: readonly CurveKey[][]) {
+    const { sceneTiming } = editor.getState().doc
+    const base = current.current.clip
+    return (
+      !next.some((keys) => keys.length) ||
+      validAxisCurves(
         next,
-        Math.min(base.clip.start, editor.getState().doc.sceneTiming.start),
-        Math.max(base.clip.end, editor.getState().doc.sceneTiming.end),
+        Math.min(base.start, sceneTiming.start),
+        Math.max(base.end, sceneTiming.end),
       )
     )
-      return false
+  }
+
+  function commit(next: readonly CurveKey[][], label: string) {
+    const base = current.current
+    const edits = channelEdits(base.channels, base.groups, next)
+    if (!isCurrent() || !edits.length || !edits.every((edit) => valid(edit.curves))) return false
+    const ui = useUi.getState()
     ui.setPlaying(false)
-    if (ui.curveProperty !== property) ui.setCurveProperty(property)
     try {
-      editor.run(setAxisCurves(base.clip.id, joint, property, next, label, layerId))
+      editor.run(curveEditCommand(base.clip.id, edits, label))
       return true
     } catch (error) {
       ui.setError(error instanceof Error ? error.message : String(error))
@@ -321,71 +199,93 @@ function CurveWorkspace({
     edit: (key: CurveKey, index: number, keys: CurveKey[]) => CurveKey,
   ) {
     commit(
-      mapCurves(curves, (keys, axis) =>
-        keys.map((key, index) =>
-          hasPoint(picked, axis, key.frame) ? edit(key, index, keys) : key,
-        ),
+      curves.map(({ id, keys }) =>
+        keys.map((key, index) => (hasPoint(picked, id, key.frame) ? edit(key, index, keys) : key)),
       ),
       label,
     )
   }
 
-  function addKeys() {
-    const { frame } = editor.getState().playhead
-    let sampled = curves.map((keys, axis) => curveValue(keys, frame) ?? defaults[axis]!) as Vec3
-    const missingAxis = axes.some((axis) => curves[axis].length === 0)
-    const bakedRotation = property === 'rotations' && channel && !channel.curves
-    if (property !== 'ikTarget' && (missingAxis || bakedRotation)) {
-      const skeleton = compileSkeleton(character.skeleton, character.rig)
-      const local = skeleton.rest.slice()
-      // Missing axes inherit the pose beneath the editable pass. In particular,
-      // resolve inherited Euler axes before applying any authored rotation curves.
-      const source = bakedRotation ? editable : { ...editable, tracks: [] }
-      sampleClip(compileClip(source, skeleton.count), frame, local)
-      const jointOffset = joint * LOCAL_STRIDE
-      if (property === 'rotations') {
-        const q = jointOffset + 3
-        const rotation = rotationAxes(
-          [local[q]!, local[q + 1]!, local[q + 2]!, local[q + 3]!],
-          bakedRotation ? sampled : undefined,
-        )
-        for (const axis of axes) {
-          if (bakedRotation || !curves[axis].length) sampled[axis] = rotation[axis]
-        }
-      } else {
-        const offset = jointOffset + (property === 'scales' ? 7 : 0)
-        for (const axis of axes) {
-          if (!curves[axis].length) sampled[axis] = local[offset + axis]!
-        }
-      }
-    } else if (property === 'ikTarget' && missingAxis) {
+  /** The pose value of each axis at `frame`, for keys added where a curve has none yet. */
+  function sample(group: ChannelGroup, axes: readonly CurveAxis[], frame: number): Vec3 {
+    const { joint, property, curves: source } = group
+    const rest = character.skeleton.joints[joint]!.rest
+    const defaults: Vec3 =
+      property === 'translations'
+        ? rest.translation
+        : property === 'scales'
+          ? rest.scale
+          : property === 'rotations'
+            ? rotationAxes(rest.rotation)
+            : [0, 0, 0]
+    const sampled = source.map((keys, axis) => curveValue(keys, frame) ?? defaults[axis]!) as Vec3
+    const missingAxis = axes.some((axis) => source[axis].length === 0)
+    const bakedRotation = property === 'rotations' && group.channel && !group.channel.curves
+    if (property === 'ikTarget') {
+      if (!missingAxis) return sampled
       const skeleton = compileSkeleton(character.skeleton, character.rig)
       const pose = createPose(skeleton)
       solvePose(skeleton, compileClip(clip, skeleton.count), frame, pose)
-      sampled = [pose.ik.target[0]!, pose.ik.target[1]!, pose.ik.target[2]!]
+      return [pose.ik.target[0]!, pose.ik.target[1]!, pose.ik.target[2]!]
     }
-    const next = mapCurves(curves, (keys, axis) => {
-      if (!axes.includes(axis) || keys.some((key) => key.frame === frame)) return keys
-      const previous = keys.findLast((key) => key.frame < frame)
-      return [
-        ...keys,
-        {
-          frame,
-          value: sampled[axis],
-          interpolation: previous?.interpolation ?? 'linear',
-        },
-      ].toSorted((a, b) => a.frame - b.frame)
-    })
-    commit(next, 'Add curve keys')
-    useUi.getState().setCurveSelection(axes.map((axis) => ({ axis, frame })))
+    if (!missingAxis && !bakedRotation) return sampled
+    const editable = clipForLayer(clip, group.layerId)
+    const skeleton = compileSkeleton(character.skeleton, character.rig)
+    const local = skeleton.rest.slice()
+    // Missing axes inherit the pose beneath the editable pass. In particular,
+    // resolve inherited Euler axes before applying any authored rotation curves.
+    const from = bakedRotation ? editable : { ...editable, tracks: [] }
+    sampleClip(compileClip(from, skeleton.count), frame, local)
+    const offset = joint * LOCAL_STRIDE
+    if (property === 'rotations') {
+      const q = offset + 3
+      const rotation = rotationAxes(
+        [local[q]!, local[q + 1]!, local[q + 2]!, local[q + 3]!],
+        bakedRotation ? sampled : undefined,
+      )
+      for (const axis of axes) {
+        if (bakedRotation || !source[axis].length) sampled[axis] = rotation[axis]
+      }
+    } else {
+      const base = offset + (property === 'scales' ? 7 : 0)
+      for (const axis of axes) if (!source[axis].length) sampled[axis] = local[base + axis]!
+    }
+    return sampled
   }
 
-  const selectedKeys = picked.flatMap(({ axis, frame }) =>
-    curves[axis].filter((key) => key.frame === frame),
+  function addKeys() {
+    const { frame } = editor.getState().playhead
+    const next = curves.map(({ keys }) => keys)
+    for (const [key, group] of groups) {
+      const members = channels.flatMap((channel, index) =>
+        groupKey(channel) === key ? [{ axis: channel.axis, index }] : [],
+      )
+      const values = sample(
+        group,
+        members.map(({ axis }) => axis),
+        frame,
+      )
+      for (const { axis, index } of members) {
+        const keys = next[index]!
+        if (keys.some((entry) => entry.frame === frame)) continue
+        const previous = keys.findLast((entry) => entry.frame < frame)
+        next[index] = [
+          ...keys,
+          { frame, value: values[axis], interpolation: previous?.interpolation ?? 'linear' },
+        ].toSorted((a, b) => a.frame - b.frame)
+      }
+    }
+    commit(next, 'Add curve keys')
+    useUi.getState().setCurveSelection(curves.map(({ id }) => ({ curve: id, frame })))
+  }
+
+  const selectedKeys = picked.flatMap(
+    ({ curve, frame }) =>
+      curves.find(({ id }) => id === curve)?.keys.filter((key) => key.frame === frame) ?? [],
   )
   const interpolation = sharedValue(selectedKeys.map((key) => key.interpolation))
   const tangent = sharedValue(selectedKeys.map((key) => key.tangent?.mode ?? 'auto'))
-  const empty = !axes.some((axis) => curves[axis].length)
+  const empty = !curves.some(({ keys }) => keys.length)
   return (
     <div className="flex min-h-0 min-w-0 flex-col bg-timeline">
       <div className="flex h-9 shrink-0 items-center gap-1.5 overflow-x-auto border-b border-line bg-panel px-2">
@@ -393,9 +293,9 @@ function CurveWorkspace({
           type="button"
           className={actionClass}
           aria-label="Add Key"
-          disabled={!axes.length}
+          disabled={!curves.length}
           onClick={addKeys}
-          title="Add a key at the playhead on each visible axis"
+          title="Add a key at the playhead on each shown curve"
         >
           <ActionIcon name="setKey" />
         </button>
@@ -455,7 +355,7 @@ function CurveWorkspace({
           className={actionClass}
           aria-label="Fit Curves"
           onClick={() => graph.current?.fit(false)}
-          title="Fit visible curves to the clip (F fits selected keys)"
+          title="Fit shown curves to the clip (F fits selected keys)"
         >
           <ActionIcon name="fitCurves" />
         </button>
@@ -464,7 +364,7 @@ function CurveWorkspace({
         <div ref={host} className="absolute inset-0" />
         {empty && (
           <div className="pointer-events-none absolute inset-0 grid place-items-center pl-14 text-muted">
-            {axes.length ? 'Add a key at the playhead.' : 'Show an axis to view its curve.'}
+            {curves.length ? 'Add a key at the playhead.' : 'Select a property to see its curve.'}
           </div>
         )}
       </div>
@@ -475,8 +375,4 @@ function CurveWorkspace({
 function sharedValue(values: readonly string[]): string {
   const first = values[0]
   return first && values.every((value) => value === first) ? first : ''
-}
-
-function sameCurves(a: AxisCurves, b: AxisCurves): boolean {
-  return JSON.stringify(a) === JSON.stringify(b)
 }

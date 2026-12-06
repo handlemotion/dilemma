@@ -163,7 +163,6 @@ function ShotFields() {
       </Setting>
       <Setting label="Start frame">
         <NumberField
-          appearance="inspector"
           label="Shot start frame"
           value={shot.start}
           max={shot.end}
@@ -172,7 +171,6 @@ function ShotFields() {
       </Setting>
       <Setting label="End frame">
         <NumberField
-          appearance="inspector"
           label="Shot end frame"
           value={shot.end}
           min={shot.start}
@@ -199,10 +197,9 @@ function CompositionFields({ timing }: { timing: SceneTiming }) {
       <SettingsGroup title="Scene timeline">
         <Setting label="Frame rate">
           <NumberField
-            appearance="inspector"
             label="Scene frame rate"
             value={timing.fps}
-            step="any"
+            decimals={3}
             min={0}
             unit="fps"
             onCommit={(value) => commitTiming('fps', value)}
@@ -210,7 +207,6 @@ function CompositionFields({ timing }: { timing: SceneTiming }) {
         </Setting>
         <Setting label="Start frame">
           <NumberField
-            appearance="inspector"
             label="Scene start frame"
             value={timing.start}
             max={timing.end}
@@ -219,7 +215,6 @@ function CompositionFields({ timing }: { timing: SceneTiming }) {
         </Setting>
         <Setting label="End frame">
           <NumberField
-            appearance="inspector"
             label="Scene end frame"
             value={timing.end}
             min={timing.start}
@@ -233,7 +228,6 @@ function CompositionFields({ timing }: { timing: SceneTiming }) {
       <SettingsGroup title="Preview">
         <Setting label="Start frame">
           <NumberField
-            appearance="inspector"
             label="Preview start frame"
             value={start}
             min={view.start}
@@ -243,7 +237,6 @@ function CompositionFields({ timing }: { timing: SceneTiming }) {
         </Setting>
         <Setting label="End frame">
           <NumberField
-            appearance="inspector"
             label="Preview end frame"
             value={end}
             min={start}

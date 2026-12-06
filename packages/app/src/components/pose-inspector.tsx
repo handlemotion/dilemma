@@ -161,7 +161,6 @@ function ContactProperties({ clip, contact }: { clip: Clip; contact: Contact }) 
           <span className="text-[11px] text-muted">Start</span>
           <NumberField
             label="Contact start frame"
-            appearance="inspector"
             value={contact.start}
             min={bounds.start}
             max={contact.end}
@@ -172,7 +171,6 @@ function ContactProperties({ clip, contact }: { clip: Clip; contact: Contact }) 
           <span className="text-[11px] text-muted">End</span>
           <NumberField
             label="Contact end frame"
-            appearance="inspector"
             value={contact.end}
             min={contact.start}
             max={bounds.end}
@@ -188,10 +186,10 @@ function ContactProperties({ clip, contact }: { clip: Clip; contact: Contact }) 
               <NumberField
                 key={axis}
                 label={`Prop ${axis}`}
-                unit={axis}
-                appearance="inspector"
-                step="any"
-                value={Number(prop.position[index]!.toFixed(4))}
+                prefix={axis}
+                step={0.01}
+                decimals={4}
+                value={prop.position[index]!}
                 onCommit={(value) => {
                   const position = [...prop.position] as typeof prop.position
                   position[index] = value

@@ -3,19 +3,22 @@ import type { MenuAction } from '../../electron/ipc.ts'
 import { keySelection, resetSelection, resetTarget } from '../animation.ts'
 import { editor, useEditorState } from '../editor.ts'
 import { motionPathSources } from '../motion-path.ts'
+import {
+  copyBlocked,
+  copyPose,
+  holdBlocked,
+  holdPose,
+  matchBlocked,
+  matchWorldTransform,
+  mirrorBlocked,
+  mirrorPose,
+  pasteBlocked,
+  pastePose,
+} from '../pose-tools.ts'
 import { endTween, previewTween, tweenTarget } from '../tween.ts'
 import { busyReason, useUi } from '../ui-store.ts'
 import { ToolButton, ToolTip } from './tool-button.tsx'
 import { notify } from './viewport-notice.tsx'
-
-const poseActions = [
-  { label: 'Copy Pose', icon: 'copyPose' },
-  { label: 'Paste Pose', icon: 'pastePose' },
-  { label: 'Mirror', icon: 'mirrorPose' },
-  { label: 'Match World Transform', icon: 'matchWorld' },
-] as const
-
-const COMING_SOON = 'Coming soon'
 
 function useBusy() {
   return useUi(busyReason)
@@ -24,7 +27,8 @@ function useBusy() {
 const NEEDS_JOINT = 'Select a joint or control first'
 
 export function KeyTools({ run }: { run(action: MenuAction): void }) {
-  const { doc, selection } = useEditorState()
+  const state = useEditorState()
+  const { doc, selection } = state
   const busy = useBusy()
   return (
     <div role="group" aria-label="Keys">
@@ -42,7 +46,13 @@ export function KeyTools({ run }: { run(action: MenuAction): void }) {
         blocked={busy ?? (selection.joints.length ? undefined : NEEDS_JOINT)}
         onClick={keySelection}
       />
-      <ToolButton label="Hold Pose" badge="Soon" demo="holdPose" icon="holdPose" disabled />
+      <ToolButton
+        label="Hold Pose"
+        demo="holdPose"
+        icon="holdPose"
+        blocked={holdBlocked(state)}
+        onClick={() => holdPose()}
+      />
     </div>
   )
 }
@@ -230,11 +240,42 @@ export function TweenTools() {
 }
 
 export function PoseTools() {
+  const state = useEditorState()
+  // Subscribed so the buttons follow the clipboard and busy state, which the checks read.
+  useUi((s) => s.poseClipboard)
+  useBusy()
   return (
     <div role="group" aria-label="Pose editing">
-      {poseActions.map(({ label, icon }) => (
-        <ToolButton key={icon} label={label} hint={COMING_SOON} icon={icon} disabled />
-      ))}
+      <ToolButton
+        label="Copy Pose"
+        icon="copyPose"
+        blocked={copyBlocked(state)}
+        onClick={() => copyPose()}
+      />
+      <ToolButton
+        label="Paste Pose"
+        icon="pastePose"
+        blocked={pasteBlocked(state)}
+        onClick={() => pastePose()}
+      />
+      <ToolButton
+        label="Mirror"
+        hint={
+          mirrorBlocked(state)
+            ? undefined
+            : 'Keys the mirror image of the selection on the other side'
+        }
+        icon="mirrorPose"
+        blocked={mirrorBlocked(state)}
+        onClick={() => mirrorPose()}
+      />
+      <ToolButton
+        label="Match World Transform"
+        hint={matchBlocked(state) ? undefined : 'Moves the first selection onto the second'}
+        icon="matchWorld"
+        blocked={matchBlocked(state)}
+        onClick={() => matchWorldTransform()}
+      />
     </div>
   )
 }

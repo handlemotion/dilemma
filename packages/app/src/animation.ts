@@ -308,7 +308,7 @@ function keyFrame(): number {
 
 type PoseEdit = { joint: number; key: Exclude<PoseKey, TransformKey> }
 
-function runKey(
+export function runKey(
   characterId: string,
   frame: number,
   changes: readonly JointKey[] | PoseEdit,
@@ -321,7 +321,8 @@ function runKey(
   const keyed = 'key' in changes ? [changes] : changes
   const remaining = ui.unkeyedTransforms.filter(({ joint, key }) =>
     joint.characterId === characterId
-      ? !keyed.some((change) => change.joint === joint.joint && sameChannel(change.key, key))
+      ? !keyed.some((change) => change.joint === joint.joint && sameChannel(change.key, key)) &&
+        !controlKeys.some((change) => sameChannel(change, key))
       : typeof target === 'string',
   )
   editor.run(

@@ -207,7 +207,7 @@ export function App() {
           )}
           {loading && (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-              <p role="status" className="rounded-md bg-raised p-3 text-muted">
+              <p role="status" className="shell-card p-3 text-muted">
                 {loading}
               </p>
             </div>

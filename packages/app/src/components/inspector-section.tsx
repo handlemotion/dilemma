@@ -28,14 +28,14 @@ export function InspectorSection({
           type="button"
           aria-expanded={expanded}
           aria-controls={propertiesId}
-          className="group flex w-full items-center gap-1.5 px-[7px] text-left hover:bg-control"
+          className="group flex w-full items-center gap-1.5 px-[7px] text-left transition-colors duration-150 ease-out hover:bg-control"
           style={{ height: PANEL_ROW_HEIGHT }}
           onClick={() => useUi.getState().setInspectorExpanded(id, !expanded)}
         >
           <Icon
             name="chevronRight"
             size={14}
-            className="shrink-0 text-muted group-aria-expanded:rotate-90"
+            className="shrink-0 text-muted transition-[rotate] duration-150 ease-out group-aria-expanded:rotate-90 motion-reduce:transition-none"
           />
           <span className="min-w-0 flex-1 truncate font-semibold" title={title}>
             {title}

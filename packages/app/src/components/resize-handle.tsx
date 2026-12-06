@@ -28,7 +28,7 @@ export function ResizeHandle({
       aria-orientation={vertical ? 'vertical' : 'horizontal'}
       title="Drag to resize. Click to reset."
       style={style}
-      className={`pointer-events-auto absolute z-10 touch-none outline-none before:pointer-events-none before:absolute before:content-[''] hover:before:bg-accent data-resizing:before:bg-accent focus-visible:before:bg-accent ${
+      className={`pointer-events-auto absolute z-10 touch-none outline-none before:pointer-events-none before:absolute before:transition-colors before:duration-150 before:ease-out before:content-[''] hover:before:bg-accent data-resizing:before:bg-accent focus-visible:before:bg-accent ${
         vertical
           ? `inset-y-0 w-2 cursor-col-resize before:inset-y-0 before:w-px ${growsPositive ? '-right-1 before:right-[3px]' : '-left-1 before:left-[3px]'}`
           : 'inset-x-0 -top-1 h-2 cursor-row-resize before:inset-x-0 before:h-px before:top-1'

@@ -36,8 +36,8 @@ export function InspectorSelect<T extends string>({
         title={items.find((item) => item.value === value)?.label}
         className={
           rigGuide
-            ? 'shell-field h-7 min-w-0 items-center justify-between rounded-e-none text-left hover:bg-control'
-            : 'shell-field h-6 min-w-0 items-center justify-between text-left hover:bg-control'
+            ? 'shell-field h-7 min-w-0 items-center justify-between rounded-e-none text-left transition-colors duration-150 ease-out hover:bg-control'
+            : 'shell-field h-6 min-w-0 items-center justify-between text-left transition-colors duration-150 ease-out hover:bg-control'
         }
         onFocus={onFocus}
       >
@@ -57,7 +57,7 @@ export function InspectorSelect<T extends string>({
           className="z-50"
         >
           <Select.Popup
-            className={`rounded-md border border-line bg-raised text-xs text-ink ${rigGuide ? 'rig-guide-palette w-max min-w-[min(var(--anchor-width),var(--available-width))] max-w-[min(22rem,var(--available-width))]' : 'w-[var(--anchor-width)] min-w-28 max-w-[var(--available-width)] shadow-xl'}`}
+            className={`shell-menu p-0 ${rigGuide ? 'rig-guide-palette w-max min-w-[min(var(--anchor-width),var(--available-width))] max-w-[min(22rem,var(--available-width))]' : 'w-[var(--anchor-width)] min-w-28 max-w-[var(--available-width)]'}`}
           >
             <Select.List className="max-h-[min(16rem,var(--available-height))] overflow-y-auto overscroll-contain p-1">
               {items.map((item) => (
@@ -67,7 +67,7 @@ export function InspectorSelect<T extends string>({
                   disabled={item.disabled ?? false}
                   title={item.label}
                   data-tinted={item.value === value || undefined}
-                  className="selection-tint relative isolate flex min-h-6 min-w-0 cursor-default items-center rounded-sm px-2 py-1 outline-none data-disabled:text-faint data-highlighted:bg-control"
+                  className="shell-menu-item selection-tint min-h-6 min-w-0"
                 >
                   <Select.ItemText className="min-w-0 truncate">{item.label}</Select.ItemText>
                 </Select.Item>

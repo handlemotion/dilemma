@@ -2,7 +2,6 @@
 // Glyphs from @central-icons-react/round-outlined-radius-3-stroke-1.5@1.2.39.
 // Checkmark, pause, play, and skip use @central-icons-react/round-filled-radius-1-stroke-1.5@1.2.39.
 
-// Confirm Rig, Export Animation, and Pose are original Dilemma glyphs.
 const glyphs = {
   checkmarkFilled: (
     <path
@@ -50,29 +49,24 @@ const glyphs = {
   ),
   confirmRig: (
     <>
-      <path
-        d="M7.25 4.25C8.375 4.25 9.25 5.125 9.25 6.25C9.25 7.375 8.375 8.25 7.25 8.25C6.125 8.25 5.25 7.375 5.25 6.25C5.25 5.125 6.125 4.25 7.25 4.25C7.25 4.25 7.25 4.25 7.25 4.25"
+      <circle
+        cx="12"
+        cy="7.75"
+        r="4.5"
         stroke="currentColor"
         strokeWidth="1.5"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
       <path
-        d="M7.25 15.75C8.375 15.75 9.25 16.625 9.25 17.75C9.25 18.875 8.375 19.75 7.25 19.75C6.125 19.75 5.25 18.875 5.25 17.75C5.25 16.625 6.125 15.75 7.25 15.75C7.25 15.75 7.25 15.75 7.25 15.75"
+        d="M12.0018 12.25C8.22236 12.25 5.87133 14.4212 4.94874 17.2952C4.44232 18.8728 5.84498 20.25 7.50184 20.25H11.252"
         stroke="currentColor"
         strokeWidth="1.5"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
       <path
-        d="M20.25 11.25C20.25 11.25 15.25 16.25 15.25 16.25C15.25 16.25 12.75 13.75 12.75 13.75C12.75 13.75 12.75 13.75 12.75 13.75C12.75 13.75 12.75 13.75 12.75 13.75C12.75 13.75 12.75 13.75 12.75 13.75"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M7.25 8.25C7.25 8.25 7.25 15.75 7.25 15.75C7.25 15.75 7.25 15.75 7.25 15.75C7.25 15.75 7.25 15.75 7.25 15.75C7.25 15.75 7.25 15.75 7.25 15.75C7.25 15.75 7.25 15.75 7.25 15.75"
+        d="M14.75 18.5543L16.9318 20.25L20.75 14.25"
         stroke="currentColor"
         strokeWidth="1.5"
         strokeLinecap="round"
@@ -91,38 +85,6 @@ const glyphs = {
       />
       <path
         d="M16 15L12.8839 18.1161C12.3957 18.6043 11.6043 18.6043 11.1161 18.1161L8 15"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </>
-  ),
-  exportAnimation: (
-    <>
-      <path
-        d="M3.75 13.75C3.75 13.75 3.75 17.25 3.75 17.25C3.75 19 5 20.25 6.75 20.25C6.75 20.25 17.25 20.25 17.25 20.25C19 20.25 20.25 19 20.25 17.25C20.25 17.25 20.25 13.75 20.25 13.75"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M12 3.75C12 3.75 12 14.25 12 14.25C12 14.25 12 14.25 12 14.25C12 14.25 12 14.25 12 14.25C12 14.25 12 14.25 12 14.25C12 14.25 12 14.25 12 14.25"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M12 3.75C12 3.75 7.75 8 7.75 8C7.75 8 7.75 8 7.75 8C7.75 8 7.75 8 7.75 8C7.75 8 7.75 8 7.75 8C7.75 8 7.75 8 7.75 8"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M12 3.75C12 3.75 16.25 8 16.25 8C16.25 8 16.25 8 16.25 8C16.25 8 16.25 8 16.25 8C16.25 8 16.25 8 16.25 8C16.25 8 16.25 8 16.25 8"
         stroke="currentColor"
         strokeWidth="1.5"
         strokeLinecap="round"
@@ -267,38 +229,6 @@ const glyphs = {
       d="M7.65703 2.27884C6.49076 1.57201 5 2.41169 5 3.77543V20.2247C5 21.5884 6.49076 22.4281 7.65703 21.7213L21.2276 13.4966C22.3516 12.8155 22.3516 11.1846 21.2276 10.5035L7.65703 2.27884Z"
       fill="currentColor"
     />
-  ),
-  pose: (
-    <>
-      <path
-        d="M19.75 8.75C19.75 8.75 16.25 11.75 16.25 11.75C16.25 11.75 12 10.25 12 10.25C12 10.25 8.25 12.75 8.25 12.75C8.25 12.75 4.25 10.75 4.25 10.75C4.25 10.75 4.25 10.75 4.25 10.75"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M12 3.5C13.25 3.5 14.25 4.5 14.25 5.75C14.25 7.0 13.25 8.0 12 8.0C10.75 8.0 9.75 7.0 9.75 5.75C9.75 4.5 10.75 3.5 12 3.5C12 3.5 12 3.5 12 3.5"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M12 10.25C12 10.25 12 15 12 15C12 15 8.25 17.25 8.25 17.25C8.25 17.25 6.25 20.25 6.25 20.25C6.25 20.25 6.25 20.25 6.25 20.25C6.25 20.25 6.25 20.25 6.25 20.25"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M12 15C12 15 16.25 17 16.25 17C16.25 17 18.5 20.25 18.5 20.25C18.5 20.25 18.5 20.25 18.5 20.25C18.5 20.25 18.5 20.25 18.5 20.25C18.5 20.25 18.5 20.25 18.5 20.25"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </>
   ),
   redo: (
     <>

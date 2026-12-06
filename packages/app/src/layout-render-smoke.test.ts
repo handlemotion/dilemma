@@ -33,15 +33,7 @@ it('renders the dock tabs, the viewport header, the workspace toolbar and the ti
     const toolbar = markup.slice(toolbarStart, toolbarEnd)
     expect(toolbar).toContain('row-start-2')
     expect(toolbar).toContain('bg-panel')
-    for (const label of [
-      'Undo',
-      'Redo',
-      'Import Character',
-      'Export Animation',
-      'Move',
-      'Rotate',
-      'Scale',
-    ])
+    for (const label of ['Undo', 'Redo', 'Export Animation', 'Move', 'Rotate', 'Scale'])
       expect(toolbar).toContain(`aria-label="${label}"`)
     // Animation tools sit above the timeline, after the crumbs that say where it is.
     const timeline = markup.slice(markup.indexOf('aria-label="Timeline location"'))

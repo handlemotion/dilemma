@@ -65,16 +65,10 @@ export function EffectorTools() {
   )
 }
 
-export function CreateTools({ run }: { run(action: MenuAction): void }) {
+export function CreateTools() {
   const blocked = useUi((s) => (s.loading ? IMPORTING : undefined))
   return (
     <div role="group" aria-label="Create object" data-object-tools>
-      <ToolButton
-        label="Import Character"
-        icon="importCharacter"
-        blocked={blocked}
-        onClick={() => run('open')}
-      />
       <RigReviewTool />
       <ToolButton
         label="Add Cube"

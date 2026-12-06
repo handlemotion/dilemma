@@ -247,7 +247,7 @@ interface UiState {
   setPlaying(playing: boolean): void
   setLoading(name: string | null): void
   setError(error: string | null): void
-  setProjectPath(path: string): void
+  setProjectPath(path: string | null): void
   setTransformDraft(draft: TransformDraft | null): void
   addAssets(id: string, assets: CharacterAssets): void
   setAssets(assets: ReadonlyMap<string, CharacterAssets>): void

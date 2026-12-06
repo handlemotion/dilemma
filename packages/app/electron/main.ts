@@ -1,11 +1,22 @@
 import { migrate, primitiveShape } from '@dilemma/core'
-import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, shell } from 'electron'
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  Menu,
+  net,
+  protocol,
+  shell,
+  type WebContents,
+} from 'electron'
 import { randomUUID } from 'node:crypto'
 import { readFile, realpath, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { writeWholeSoon } from './atomic.ts'
 import { writeFbx } from './fbx.ts'
+import { Recovery } from './recovery.ts'
 import {
   ASSET_SCHEME,
   Channels,
@@ -57,10 +68,17 @@ function inside(root: string, file: string): boolean {
 
 async function openProject(file: string): Promise<OpenedProject> {
   const doc = migrate(JSON.parse(await readFile(file, 'utf8')))
-  const sources = await Promise.all(
+  const sources = await sourcesOf(doc, path.dirname(file))
+  projectFiles.add(file)
+  return { path: file, doc, sources }
+}
+
+/** The character files a document loads, with paths taken from `dir`. */
+function sourcesOf(doc: OpenedProject['doc'], dir: string): Promise<OpenedProject['sources']> {
+  return Promise.all(
     doc.characters.map(async (character) => {
       if (primitiveShape(character.source.uri)) return null
-      const source = path.resolve(path.dirname(file), character.source.uri)
+      const source = path.resolve(dir, character.source.uri)
       try {
         return await allow(source)
       } catch (error) {
@@ -70,8 +88,56 @@ async function openProject(file: string): Promise<OpenedProject> {
       }
     }),
   )
-  projectFiles.add(file)
-  return { path: file, doc, sources }
+}
+
+/** Unsaved work kept aside in the app's own folder, never in the project file. */
+const recovery = new Recovery(app.getPath('userData'))
+/** Pages that last said they have unsaved work. */
+const unsaved = new WeakSet<WebContents>()
+/** Pages whose window is closing for good: they keep nothing aside any more. */
+const released = new WeakSet<WebContents>()
+let quitting = false
+app.on('before-quit', () => {
+  quitting = true
+})
+
+/** Ask the page to save. Resolves whether the work was saved. */
+function saveFromPage(contents: WebContents): Promise<boolean> {
+  return new Promise((resolve) => {
+    const finish = (saved: boolean) => {
+      ipcMain.removeListener(Channels.savedBeforeClose, reply)
+      contents.removeListener('render-process-gone', gone)
+      resolve(saved)
+    }
+    const reply = (event: Electron.IpcMainEvent, saved: unknown) => {
+      if (event.sender === contents) finish(saved === true)
+    }
+    const gone = () => finish(false)
+    ipcMain.on(Channels.savedBeforeClose, reply)
+    contents.once('render-process-gone', gone)
+    contents.send(Channels.saveBeforeClose)
+  })
+}
+
+/** Whether the window may close: asks to save unsaved work, and ends the session cleanly. */
+async function confirmClose(window: BrowserWindow, crashed: boolean): Promise<boolean> {
+  // A page that crashed can't save: what it kept aside stays, to be offered at the next launch.
+  if (crashed) return true
+  const contents = window.webContents
+  if (unsaved.has(contents)) {
+    const { response } = await dialog.showMessageBox(window, {
+      type: 'warning',
+      message: 'Save changes before closing?',
+      buttons: ['Save', "Don't Save", 'Cancel'],
+      defaultId: 0,
+      cancelId: 2,
+    })
+    if (response === 2) return false
+    if (response === 0 && !(await saveFromPage(contents))) return false
+  }
+  released.add(contents)
+  await recovery.clear().catch((error: unknown) => console.error(error))
+  return true
 }
 
 /** The window once its page has loaded, and the files asked for before then. */
@@ -133,6 +199,29 @@ function createWindow(): BrowserWindow {
     return { action: 'deny' }
   })
   window.webContents.on('will-navigate', (event) => event.preventDefault())
+
+  let crashed = false
+  let asking = false
+  let mayClose = false
+  window.webContents.on('render-process-gone', () => {
+    crashed = true
+  })
+  window.on('close', (event) => {
+    if (mayClose) return
+    event.preventDefault()
+    if (asking) return
+    asking = true
+    void confirmClose(window, crashed).then((close) => {
+      asking = false
+      if (!close) {
+        quitting = false
+        return
+      }
+      mayClose = true
+      if (quitting) app.quit()
+      else window.close()
+    })
+  })
 
   const devServer = process.env['VITE_DEV_SERVER_URL']
   if (devServer) void window.loadURL(devServer)
@@ -310,6 +399,7 @@ void app.whenReady().then(() => {
       }))
       await writeWholeSoon(file, `${JSON.stringify({ ...doc, characters }, null, 2)}\n`)
       projectFiles.add(file)
+      await recovery.clear().catch((error: unknown) => console.error(error))
       return file
     },
   )
@@ -343,6 +433,48 @@ void app.whenReady().then(() => {
       return result.filePath
     },
   )
+
+  ipcMain.on(Channels.autosave, (event, raw: unknown, current: unknown) => {
+    if (released.has(event.sender)) return
+    let doc
+    try {
+      doc = migrate(raw)
+    } catch (error) {
+      console.error(error)
+      return
+    }
+    const file = typeof current === 'string' && projectFiles.has(current) ? current : null
+    recovery.keep(doc, file).catch((error: unknown) => console.error(error))
+  })
+  ipcMain.on(Channels.dirty, (event, dirty: unknown) => {
+    if (dirty === true) unsaved.add(event.sender)
+    else unsaved.delete(event.sender)
+  })
+  ipcMain.handle(Channels.recover, async (event): Promise<OpenedProject | null> => {
+    const kept = await recovery.pending()
+    if (!kept) return null
+    const window = BrowserWindow.fromWebContents(event.sender)
+    const options = {
+      type: 'warning' as const,
+      message: 'Restore unsaved work?',
+      detail: `${kept.projectPath ? `${path.basename(kept.projectPath)}, ` : ''}${new Date(kept.savedAt).toLocaleString()}`,
+      buttons: ['Restore', 'Discard'],
+      defaultId: 0,
+      cancelId: 1,
+    }
+    const { response } = window
+      ? await dialog.showMessageBox(window, options)
+      : await dialog.showMessageBox(options)
+    if (response !== 0) {
+      await recovery.clear()
+      return null
+    }
+    const doc = migrate(kept.doc)
+    const dir = kept.projectPath ? path.dirname(kept.projectPath) : app.getPath('home')
+    const sources = await sourcesOf(doc, dir)
+    if (kept.projectPath) projectFiles.add(kept.projectPath)
+    return { path: kept.projectPath, doc, sources }
+  })
 
   buildMenu()
   createWindow()

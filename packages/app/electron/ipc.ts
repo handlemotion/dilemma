@@ -13,6 +13,11 @@ export const Channels = {
   exportFbx: 'dilemma:export-fbx',
   menu: 'dilemma:menu',
   openFile: 'dilemma:open-file',
+  autosave: 'dilemma:autosave',
+  dirty: 'dilemma:dirty',
+  recover: 'dilemma:recover',
+  saveBeforeClose: 'dilemma:save-before-close',
+  savedBeforeClose: 'dilemma:saved-before-close',
 } as const
 
 export type MenuAction =
@@ -43,7 +48,8 @@ export interface OpenedFile {
 }
 
 export interface OpenedProject {
-  path: string
+  /** Null for recovered work that was never saved to a project file. */
+  path: string | null
   doc: DilemmaDocument
   sources: (OpenedFile | null)[]
 }
@@ -69,4 +75,12 @@ export interface DilemmaBridge {
   onMenu(listener: (action: MenuAction) => void): () => void
   /** Files the main process asks the window to open, such as DILEMMA_OPEN at launch. */
   onOpenFile(listener: (file: OpenedFile) => void): () => void
+  /** Keep unsaved work in the app's recovery file. Never writes the project file. */
+  autosave(document: DilemmaDocument, path: string | null): void
+  /** Tell the window whether there is unsaved work, so closing it asks first. */
+  setDirty(dirty: boolean): void
+  /** Work kept from a session that did not end cleanly, if the user chooses to restore it. */
+  recover(): Promise<OpenedProject | null>
+  /** Save before the window closes. The listener resolves whether the work is now saved. */
+  onSaveBeforeClose(listener: () => Promise<boolean>): () => void
 }

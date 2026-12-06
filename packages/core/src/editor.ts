@@ -203,7 +203,10 @@ function pruneSelection(selection: Selection, doc: DilemmaDocument): Selection {
 }
 
 /** Resolve an object's take even while another object is being edited. */
-export function sceneClip(state: EditorState, characterId: string): Clip | undefined {
+export function sceneClip(
+  state: Pick<EditorState, 'doc' | 'sceneClips'>,
+  characterId: string,
+): Clip | undefined {
   const id = state.sceneClips.get(characterId)
   return (
     state.doc.clips.find((clip) => clip.characterId === characterId && clip.id === id) ??

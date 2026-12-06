@@ -67,7 +67,7 @@ export function addPrimitive(shape: PrimitiveShape) {
   ui.addAssets(character.id, primitiveAssets(character))
   editor.run(addCharacter(character, [clip]))
   selectJoints([{ characterId: character.id, joint: 0 }])
-  ui.setExpandedTimelineCharacter(character.id)
+  ui.setTimelineObjectExpanded(character.id, true)
   ui.setTransformMode('translate')
 }
 

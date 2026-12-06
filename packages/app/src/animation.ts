@@ -102,13 +102,16 @@ export function selectObjects(ids: string[]): void {
   editor.selectObjects(ids)
 }
 
-/** Open the timeline on the one object a selection belongs to. */
+/**
+ * Keep the timeline on one of the selected objects: the one it edits while it stays picked,
+ * or else the first object picked. The timeline lists every selected object.
+ */
 function showObjects(ids: readonly string[]) {
   const first = ids[0]
-  if (first === undefined || ids.some((id) => id !== first)) return
+  if (first === undefined) return
   const { doc, playhead } = editor.getState()
   const active = doc.clips.find((clip) => clip.id === playhead.clipId)
-  if (active?.characterId === first) return
+  if (active && ids.includes(active.characterId)) return
   const clip = sceneClip(editor.getState(), first)
   editor.setPlayhead({ clipId: clip?.id ?? null, frame: playhead.frame })
 }
@@ -268,7 +271,7 @@ export function newAnimationLayer(): void {
     editor.run(addClip(clip), { clipId: clip.id, frame: playhead.frame })
   } else editor.run(addTransformLayer(clip.id, id))
   selectLayerHeader(id)
-  useUi.getState().setExpandedTimelineCharacter(clip.characterId)
+  useUi.getState().setTimelineObjectExpanded(clip.characterId, true)
 }
 
 export function activeClip(): Clip | undefined {
@@ -576,7 +579,7 @@ export function toggleAnimatedProperties(): void {
   const ui = useUi.getState()
   ui.toggleAnimatedPropertiesOnly()
   const clip = activeClip()
-  if (clip) ui.setExpandedTimelineCharacter(clip.characterId)
+  if (clip) ui.setTimelineObjectExpanded(clip.characterId, true)
 }
 
 /** Keys every axis of a property with no keys yet, at the value it shows, in the given layer. */
@@ -787,7 +790,7 @@ export function addEffectorContact(): void {
     ui.setPlaying(false)
     editor.run(setContact(clip?.id ?? target, id, contact), { clipId: target.id, frame: start })
     ui.setTimelineRange(null)
-    ui.setExpandedTimelineCharacter(character.id)
+    ui.setTimelineObjectExpanded(character.id, true)
     ui.setActiveTimelineRow({ clipId: target.id, rowId: `contact:${control}` })
     ui.setSelectedContact({ clipId: target.id, id })
   } catch (error) {

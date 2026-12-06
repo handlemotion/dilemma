@@ -60,6 +60,8 @@ export interface TimelineRow {
   depth: number
   frames: readonly number[]
   contacts?: Contact[]
+  /** Set on the rows of another selected object, which the timeline lists without editing. */
+  objectId?: string
 }
 
 export const PREVIEW_ROW: TimelineRow = {

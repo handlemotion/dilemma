@@ -191,7 +191,10 @@ interface UiState {
   selectedContact: { clipId: string; id: string } | null
   setSelectedContact(contact: UiState['selectedContact']): void
   activeTimelineRow: TimelineRowRef | null
-  expandedTimelineCharacterId: string | null
+  /** Objects whose rows the timeline lists open. */
+  expandedTimelineObjects: readonly string[]
+  /** The layer list's scroll offset to restore once the timeline switches to another object. */
+  timelineScrollRestore: number | null
   /** Objects the viewport won't pick or pose. A working aid, so it isn't saved with the scene. */
   lockedObjects: readonly string[]
   toggleObjectLock(id: string): void
@@ -199,7 +202,7 @@ interface UiState {
   animatedPropertiesOnly: boolean
   toggleAnimatedPropertiesOnly(): void
   setActiveTimelineRow(row: TimelineRowRef | null): void
-  setExpandedTimelineCharacter(id: string | null): void
+  setTimelineObjectExpanded(id: string, expanded: boolean): void
   setTimelineRange(range: TimelineRange | null): void
   playing: boolean
   loopPlayback: boolean
@@ -314,7 +317,8 @@ export const useUi = create<UiState>((set) => ({
   selectedContact: null,
   setSelectedContact: (selectedContact) => set({ selectedContact }),
   activeTimelineRow: null,
-  expandedTimelineCharacterId: null,
+  expandedTimelineObjects: [],
+  timelineScrollRestore: null,
   animatedPropertiesOnly: false,
   lockedObjects: [],
   toggleObjectLock: (id) =>
@@ -326,8 +330,14 @@ export const useUi = create<UiState>((set) => ({
   toggleAnimatedPropertiesOnly: () =>
     set((state) => ({ animatedPropertiesOnly: !state.animatedPropertiesOnly })),
   setActiveTimelineRow: (activeTimelineRow) => set({ activeTimelineRow }),
-  setExpandedTimelineCharacter: (expandedTimelineCharacterId) =>
-    set({ expandedTimelineCharacterId }),
+  setTimelineObjectExpanded: (id, expanded) =>
+    set(({ expandedTimelineObjects: open }) =>
+      open.includes(id) === expanded
+        ? {}
+        : {
+            expandedTimelineObjects: expanded ? [...open, id] : open.filter((item) => item !== id),
+          },
+    ),
   setTimelineRange: (timelineRange) => set({ timelineRange }),
   playing: false,
   loopPlayback: true,

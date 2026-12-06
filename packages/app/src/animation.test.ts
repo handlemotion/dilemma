@@ -322,6 +322,43 @@ it('keeps each object’s take and its manual edits when selection changes', () 
   expect(activeClip()?.tracks[0]?.scales).toEqual({ frames: [42], values: [2, 1, 1] })
 })
 
+const rootOf = (object: Character) => ({ characterId: object.id, joint: 0 })
+
+it('keeps editing a selected object when another joins the selection', () => {
+  const cube: Character = {
+    id: 'cube',
+    name: 'Cube',
+    source: { uri: 'primitive:cube' },
+    skeleton: {
+      joints: [
+        {
+          id: 'root',
+          name: 'Object',
+          parent: -1,
+          rest: { translation: [0, 0.5, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+        },
+      ],
+    },
+  }
+  const sphere = { ...cube, id: 'sphere', name: 'Sphere', source: { uri: 'primitive:sphere' } }
+  const cone = { ...cube, id: 'cone', name: 'Cone', source: { uri: 'primitive:cube' } }
+  const clips = [cube, sphere, cone].map((object) => ({
+    ...emptyDocument().sceneTiming,
+    characterId: object.id,
+    id: object.id + '-take',
+    name: object.name,
+    tracks: [],
+  }))
+  editor.load({ ...emptyDocument(), characters: [cube, sphere, cone], clips })
+  selectJoints([rootOf(sphere)])
+  expect(activeClip()?.id).toBe('sphere-take')
+  selectJoints([rootOf(sphere), rootOf(cube)])
+  expect(activeClip()?.id).toBe('sphere-take')
+  // A selection without the edited object switches to the first object picked.
+  selectJoints([rootOf(cone), rootOf(cube)])
+  expect(activeClip()?.id).toBe('cone-take')
+})
+
 it('picks layers with Shift and Cmd and edits them together', () => {
   const character: Character = {
     id: 'rig',

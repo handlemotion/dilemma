@@ -70,5 +70,5 @@ export function openMotionExample() {
   ui.addAssets(object.id, primitiveAssets(object))
   editor.run(addCharacter(object, [clip]))
   editor.setPlayhead({ clipId: clip.id, frame: 42 })
-  ui.setExpandedTimelineCharacter(object.id)
+  ui.setTimelineObjectExpanded(object.id, true)
 }

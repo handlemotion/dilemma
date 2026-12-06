@@ -168,15 +168,31 @@ export function Outliner() {
       const rows = paths.flatMap((path) => liveRows.current.get(path.replace(/\/$/, '')) ?? [])
       const current = editor.getState().selection
       // A row picks its joint, keeping the control a joint was picked by in another panel.
-      const joints = rows.flatMap(({ joint }) =>
-        joint ? [current.joints.find((ref) => sameJoint(ref, joint)) ?? joint] : [],
+      // Shift can add an object row to picked joints: it stands for its root joint then.
+      const { doc } = editor.getState()
+      const joints = rows.flatMap(({ joint, objectId }): JointRef[] => {
+        const root = objectId
+          ? doc.characters
+              .find((character) => character.id === objectId)
+              ?.skeleton.joints.findIndex((entry) => entry.parent < 0)
+          : undefined
+        const ref =
+          joint ??
+          (objectId && root !== undefined && root >= 0 && rows.some((row) => row.joint)
+            ? { characterId: objectId, joint: root }
+            : undefined)
+        if (!ref) return []
+        return [current.joints.find((other) => sameJoint(other, ref)) ?? ref]
+      })
+      const unique = joints.filter(
+        (joint, i) => joints.findIndex((other) => sameJoint(other, joint)) === i,
       )
-      if (joints.length) {
+      if (unique.length) {
         if (
-          current.joints.length !== joints.length ||
-          joints.some((joint, i) => current.joints[i] !== joint)
+          current.joints.length !== unique.length ||
+          unique.some((joint, i) => current.joints[i] !== joint)
         )
-          selectJoints(joints)
+          selectJoints(unique)
         return
       }
       const objects = rows.flatMap(({ objectId }) => objectId ?? [])
@@ -248,7 +264,8 @@ export function Outliner() {
           entry instanceof HTMLElement && entry.hasAttribute('data-item-path'),
       )
     const path = row?.dataset.itemPath?.replace(/\/$/, '')
-    if (!path || !visible.get(path)?.joint) return
+    const node = path ? visible.get(path) : undefined
+    if (!path || (!node?.joint && !node?.objectId)) return
     event.preventDefault()
     event.stopPropagation()
     model.getItem(path)?.toggleSelect()

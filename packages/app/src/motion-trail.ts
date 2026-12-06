@@ -1,6 +1,7 @@
 import {
   evaluatedTracks,
   findCharacter,
+  isBuiltinControl,
   keyFrames,
   selectedControl,
   type EditorState,
@@ -32,7 +33,7 @@ export function sampleMotionTrail(
   const keys = new Set<number>()
   for (const channel of [
     ...tracks.flatMap((track) => [track.translations, track.rotations, track.scales]),
-    control ? clip.controls?.[control] : undefined,
+    control && isBuiltinControl(control) ? clip.controls?.[control] : undefined,
     clip.limb?.tip === joint.joint ? clip.limb.targets : undefined,
   ]) {
     for (const frame of keyFrames(channel)) {

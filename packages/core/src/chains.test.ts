@@ -1,0 +1,140 @@
+import { expect, it } from 'vitest'
+import { DOCUMENT_VERSION, type Skeleton } from './document.ts'
+import { migrate } from './migrate.ts'
+import {
+  buildRig,
+  chainProblem,
+  controlJoint,
+  controlKind,
+  controlLabel,
+  rigChains,
+  rigControls,
+  selectedControl,
+  suggestChains,
+  validRig,
+} from './rig.ts'
+
+// hips 1 > spine 2 > chest 3 > neck 4 > head 5, clavicle 6 > upper arm 7 > forearm 8 > hand 9,
+// thigh 10 > shin 11 > foot 12, then fingers under the hand, toes under the foot and a tail.
+const joints: [string, number][] = [
+  ['root', -1],
+  ['hips', 0],
+  ['spine', 1],
+  ['chest', 2],
+  ['neck', 3],
+  ['head', 4],
+  ['clavicle', 3],
+  ['upperArm', 6],
+  ['forearm', 7],
+  ['hand', 8],
+  ['thigh', 1],
+  ['shin', 10],
+  ['foot', 11],
+  ['LeftHandIndex1', 9],
+  ['LeftHandIndex2', 13],
+  ['LeftHandIndex3', 14],
+  ['LeftHandIndex4', 15],
+  ['LeftHandThumb1', 9],
+  ['LeftHandThumb2', 17],
+  ['LeftToeBase', 12],
+  ['LeftToe_End', 19],
+  ['tail_01', 1],
+  ['tail_02', 21],
+  ['tail_03', 22],
+]
+const skeleton: Skeleton = {
+  joints: joints.map(([name, parent], i) => ({
+    id: `j${i}`,
+    name,
+    parent,
+    rest: { translation: [0, 0.2, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+  })),
+}
+const picks = {
+  'spine/hips': 1,
+  'spine/chest': 3,
+  'neck/head': 5,
+  'arm.L/ik': 9,
+  'leg.L/ik': 12,
+} as const
+
+it('suggests fingers, toes and a tail, leaving out the end joints', () => {
+  expect(suggestChains(skeleton, picks)).toEqual([
+    { id: 'index.L', name: 'Left index', root: 13, tip: 15 },
+    { id: 'thumb.L', name: 'Left thumb', root: 17, tip: 17 },
+    { id: 'toe.L', name: 'Left toes', root: 19, tip: 19 },
+    { id: 'tail', name: 'Tail', root: 21, tip: 22 },
+  ])
+})
+
+it('fits chains as components with one FK ring per joint', () => {
+  const chains = suggestChains(skeleton, picks)
+  const rig = buildRig(skeleton, picks, true, chains)
+  expect(rig.components.at(0)?.id).toBe('spine')
+  expect(rig.components.find(({ id }) => id === 'index.L')).toEqual({
+    id: 'index.L',
+    name: 'Left index',
+    joints: [13, 14, 15],
+    controls: { 1: 13, 2: 14, 3: 15 },
+  })
+  expect(validRig(skeleton, rig)).toBe(true)
+  expect(rigChains(rig)).toEqual(chains)
+
+  const controls = rigControls(rig)
+  expect(controls.slice(-7)).toEqual([
+    'index.L/1',
+    'index.L/2',
+    'index.L/3',
+    'thumb.L/1',
+    'toe.L/1',
+    'tail/1',
+    'tail/2',
+  ])
+  expect(controlJoint(skeleton, rig, 'index.L/2')).toBe(14)
+  expect(controlKind('index.L/2')).toBe('fk')
+  expect(controlLabel(rig, 'index.L/2')).toBe('Left index 2')
+  expect(controlLabel(rig, 'thumb.L/1')).toBe('Left thumb')
+  expect(controlLabel(rig, 'arm.L/ik')).toBe('Left hand')
+  expect(selectedControl(skeleton, rig, { characterId: 'a', joint: 22 })).toBe('tail/2')
+})
+
+it('rejects chains that overlap, run backwards or take a joint another control turns', () => {
+  const index = { id: 'index.L', name: 'Left index', root: 13, tip: 15 }
+  const check = (candidate: typeof index) =>
+    chainProblem(skeleton, picks, [index, candidate], candidate)
+  expect(check({ id: 'overlap', name: 'Overlap', root: 14, tip: 16 })).toBe(
+    'That overlaps Left index.',
+  )
+  expect(check({ id: 'backwards', name: 'Backwards', root: 15, tip: 13 })).toBeDefined()
+  expect(check({ id: 'wrist', name: 'Wrist', root: 9, tip: 13 })).toBe(
+    'A chain cannot include a joint another control already turns.',
+  )
+  expect(check({ id: 'arm.L', name: 'Arm', root: 17, tip: 18 })).toBe('The chain needs its own id.')
+  // The joints between the hips and the chest have no control of their own, so a chain may turn them.
+  expect(check({ id: 'spine', name: 'Spine', root: 2, tip: 2 })).toBe('The chain needs its own id.')
+  expect(check({ id: 'back', name: 'Back', root: 2, tip: 2 })).toBeUndefined()
+
+  const rig = buildRig(skeleton, picks, true, [index])
+  const tampered = structuredClone(rig)
+  tampered.components.at(-1)!.joints = [13, 15]
+  expect(validRig(skeleton, tampered)).toBe(false)
+})
+
+it('loads a version-thirteen rig unchanged and keeps chains through a save', () => {
+  const old = buildRig(skeleton, picks)
+  const doc = migrate({
+    version: 13,
+    sceneTiming: { fps: 30, start: 0, end: 10 },
+    characters: [{ id: 'a', name: 'a', source: { uri: 'a.glb' }, skeleton, rig: old }],
+    clips: [],
+    shots: [{ id: 'shot-1', name: 'SH010', start: 0, end: 10 }],
+  })
+  expect(doc.version).toBe(DOCUMENT_VERSION)
+  expect(doc.characters[0]?.rig).toEqual(old)
+
+  const rig = buildRig(skeleton, picks, true, suggestChains(skeleton, picks))
+  const saved = JSON.parse(
+    JSON.stringify({ ...doc, characters: [{ ...doc.characters[0]!, rig }] }),
+  ) as unknown
+  expect(migrate(saved).characters[0]?.rig).toEqual(rig)
+})

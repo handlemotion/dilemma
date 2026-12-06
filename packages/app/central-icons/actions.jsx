@@ -54,6 +54,8 @@ const glyphs = {
   holdPose: IconKeyframe,
   addContact: IconFootsteps,
   removeContact: IconBezierRemove,
+  addChain: IconBranch,
+  removeChain: IconTrashCan,
   motionTrails: IconAnimatePath,
   splitShot: IconScissors1,
   deleteShot: IconTrashCan,

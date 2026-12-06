@@ -41,10 +41,14 @@ export const FK_CONTROLS = [
 ] as const
 export type FkControl = (typeof FK_CONTROLS)[number]
 
+/** The built-in controls, in the order the solver indexes them. Every rig has these slots. */
 export const CONTROL_IDS = [...RIG_ROLES, ...BENDS, ...FK_CONTROLS] as const
-export type ControlId = (typeof CONTROL_IDS)[number]
+export type BuiltinControlId = (typeof CONTROL_IDS)[number]
+/** One FK ring of a chain, numbered from the chain's root: `index.L/1`, `tail/4`. */
+export type ChainControlId = `${string}/${number}`
+export type ControlId = BuiltinControlId | ChainControlId
 
-export const CONTROL_LABELS: Record<ControlId, string> = {
+export const CONTROL_LABELS: Record<BuiltinControlId, string> = {
   'spine/hips': 'Hips',
   'spine/chest': 'Chest',
   'neck/head': 'Head',
@@ -76,7 +80,10 @@ export const COMPONENT_IDS = ['spine', 'neck', ...LIMBS] as const
 export type ComponentId = (typeof COMPONENT_IDS)[number]
 
 export interface RigComponent {
-  id: ComponentId
+  /** A built-in component id, or a chain's own id. */
+  id: string
+  /** A chain's display name, such as "Left index". Built-in components have none. */
+  name?: string
   /** The component's joints from root to tip. Each joint is the parent of the next. */
   joints: number[]
   /** The joint each control drives, keyed by the control's name inside the component. */
@@ -91,9 +98,37 @@ export interface Rig {
 /** The joint picked for each role while fitting the rig. */
 export type RigPicks = Partial<Record<RigRole, number>>
 
-function split(id: ControlId): [ComponentId, string] {
+/**
+ * A chain is any run of joints posed with one FK ring per joint: fingers, toes, a tail, a
+ * spine segment. Its rings key the joints' rotation tracks, the same as a limb's FK rings.
+ */
+export interface RigChain {
+  id: string
+  name: string
+  /** The first and last joints. The root is an ancestor of the tip, or the tip itself. */
+  root: number
+  tip: number
+}
+
+/** The longest chain a rig accepts, well past a tail or a tentacle. */
+export const MAX_CHAIN_JOINTS = 64
+
+function split(id: string): [string, string] {
   const slash = id.indexOf('/')
-  return [id.slice(0, slash) as ComponentId, id.slice(slash + 1)]
+  return [id.slice(0, slash), id.slice(slash + 1)]
+}
+
+export function isChainControl(id: ControlId): id is ChainControlId {
+  return /^[^/]+\/[1-9]\d*$/.test(id)
+}
+
+/** Built-in controls are the only ones with channels of their own in a clip. */
+export function isBuiltinControl(id: ControlId): id is BuiltinControlId {
+  return !isChainControl(id)
+}
+
+function isBuiltinComponent(id: string): id is ComponentId {
+  return COMPONENT_IDS.some((component) => component === id)
 }
 
 export function isEffector(id: ControlId): id is Effector {
@@ -104,6 +139,7 @@ export function bendControl(effector: Effector): (typeof BENDS)[number] {
   return BENDS[EFFECTORS.indexOf(effector)]!
 }
 
+/** A limb's FK ring. Chain rings are FK too, see `isChainControl`. */
 export function isFkControl(id: ControlId): id is FkControl {
   return FK_CONTROLS.some((control) => control === id)
 }
@@ -111,7 +147,7 @@ export function isFkControl(id: ControlId): id is FkControl {
 export function controlKind(id: ControlId): 'translation' | 'rotation' | 'target' | 'bend' | 'fk' {
   if (id === 'spine/hips') return 'translation'
   if (id === 'spine/chest' || id === 'neck/head') return 'rotation'
-  if (isFkControl(id)) return 'fk'
+  if (isFkControl(id) || isChainControl(id)) return 'fk'
   return isEffector(id) ? 'target' : 'bend'
 }
 
@@ -127,13 +163,35 @@ export function controlJoint(_skeleton: Skeleton, rig: Rig | undefined, id: Cont
   return rig.components.find((entry) => entry.id === component)?.controls[name]
 }
 
+/**
+ * Every control a rig can show: the built-in slots first, in solver order, then each
+ * chain's rings from root to tip. A built-in slot the rig leaves unfitted has no joint.
+ */
+export function rigControls(rig: Rig | undefined): ControlId[] {
+  const controls: ControlId[] = [...CONTROL_IDS]
+  for (const component of rig?.components ?? []) {
+    if (isBuiltinComponent(component.id)) continue
+    component.joints.forEach((_, index) => controls.push(`${component.id}/${index + 1}`))
+  }
+  return controls
+}
+
+/** The label a person reads for a control, such as "Left hand" or "Left index 2". */
+export function controlLabel(rig: Rig | undefined, id: ControlId): string {
+  if (!isChainControl(id)) return CONTROL_LABELS[id]
+  const [component, index] = split(id)
+  const owner = rig?.components.find((entry) => entry.id === component)
+  const name = owner?.name ?? component
+  return owner?.joints.length === 1 ? name : `${name} ${index}`
+}
+
 export function selectedControl(
   skeleton: Skeleton,
   rig: Rig | undefined,
   { joint, control }: JointRef,
 ): ControlId | undefined {
   if (control) return controlJoint(skeleton, rig, control) === joint ? control : undefined
-  return CONTROL_IDS.find((id) => controlJoint(skeleton, rig, id) === joint)
+  return rigControls(rig).find((id) => controlJoint(skeleton, rig, id) === joint)
 }
 
 export function canMapJoint(skeleton: Skeleton, role: RigRole, joint: number): boolean {
@@ -175,7 +233,12 @@ export function validRigPicks(skeleton: Skeleton, picks: RigPicks): boolean {
 }
 
 /** Fit the components to the picked joints. Chains follow the skeleton's hierarchy. */
-export function buildRig(skeleton: Skeleton, picks: RigPicks, confirmed = true): Rig {
+export function buildRig(
+  skeleton: Skeleton,
+  picks: RigPicks,
+  confirmed = true,
+  chains: readonly RigChain[] = [],
+): Rig {
   const components: RigComponent[] = []
   const hips = picks['spine/hips']
   const chest = picks['spine/chest']
@@ -216,7 +279,65 @@ export function buildRig(skeleton: Skeleton, picks: RigPicks, confirmed = true):
     }
     components.push({ id, joints, controls })
   })
+  for (const { id, name, root, tip } of chains) {
+    const joints = chain(skeleton, root, tip) ?? [tip]
+    const controls: RigComponent['controls'] = {}
+    joints.forEach((joint, index) => (controls[String(index + 1)] = joint))
+    components.push({ id, name, joints, controls })
+  }
   return { confirmed, components }
+}
+
+/** The chains a rig was fitted with, read back from its components. */
+export function rigChains(rig: Rig): RigChain[] {
+  return rig.components.flatMap(({ id, name, joints }) =>
+    isBuiltinComponent(id) || !joints.length
+      ? []
+      : [{ id, name: name ?? id, root: joints[0]!, tip: joints.at(-1)! }],
+  )
+}
+
+/** The joints a chain runs through, root first, or undefined when the root is not above the tip. */
+export function chainJoints(skeleton: Skeleton, root: number, tip: number): number[] | undefined {
+  if (!skeleton.joints[root] || !skeleton.joints[tip]) return undefined
+  return chain(skeleton, root, tip)
+}
+
+/** Why a chain cannot join the rig, or undefined when it can. */
+export function chainProblem(
+  skeleton: Skeleton,
+  picks: RigPicks,
+  chains: readonly RigChain[],
+  candidate: RigChain,
+): string | undefined {
+  const { id, name, root, tip } = candidate
+  if (!/^[a-z0-9][a-z0-9._-]*$/i.test(id) || isBuiltinComponent(id))
+    return 'The chain needs its own id.'
+  if (typeof name !== 'string' || !name.trim()) return 'The chain needs a name.'
+  if (chains.some((other) => other !== candidate && other.id === id))
+    return 'Another chain already uses that id.'
+  const joints = chainJoints(skeleton, root, tip)
+  if (!joints) return 'The first joint must sit above the last one in the hierarchy.'
+  if (joints.length > MAX_CHAIN_JOINTS) return `A chain holds at most ${MAX_CHAIN_JOINTS} joints.`
+  const owned = new Set(
+    buildRig(skeleton, picks).components.flatMap(({ controls }) => Object.values(controls)),
+  )
+  if (joints.some((joint) => owned.has(joint)))
+    return 'A chain cannot include a joint another control already turns.'
+  for (const other of chains) {
+    if (other === candidate || other.id === id) continue
+    const taken = chainJoints(skeleton, other.root, other.tip) ?? []
+    if (joints.some((joint) => taken.includes(joint))) return `That overlaps ${other.name}.`
+  }
+  return undefined
+}
+
+export function validChains(
+  skeleton: Skeleton,
+  picks: RigPicks,
+  chains: readonly RigChain[],
+): boolean {
+  return chains.every((entry) => !chainProblem(skeleton, picks, chains, entry))
 }
 
 /** The joint picked for each role, read back from a rig. */
@@ -230,14 +351,87 @@ export function rigPicks(rig: Rig): RigPicks {
   return picks
 }
 
-/** A rig is valid when it is exactly what fitting its own picks produces. */
+/** A rig is valid when it is exactly what fitting its own picks and chains produces. */
 export function validRig(skeleton: Skeleton, rig: Rig): boolean {
   if (!Array.isArray(rig.components)) return false
+  if (
+    rig.components.some(
+      (component) =>
+        !component ||
+        typeof component.id !== 'string' ||
+        !Array.isArray(component.joints) ||
+        !component.joints.every((joint) => Number.isInteger(joint)),
+    )
+  )
+    return false
   const picks = rigPicks(rig)
+  const chains = rigChains(rig)
   return (
     validRigPicks(skeleton, picks) &&
-    JSON.stringify(buildRig(skeleton, picks, rig.confirmed)) === JSON.stringify(rig)
+    validChains(skeleton, picks, chains) &&
+    JSON.stringify(buildRig(skeleton, picks, rig.confirmed, chains)) === JSON.stringify(rig)
   )
+}
+
+const FINGERS = ['thumb', 'index', 'middle', 'ring', 'pinky'] as const
+
+/**
+ * Chains a fitted rig most likely wants: each finger under a hand, the toes under a foot and
+ * a tail. A chain follows single children down from its first joint and leaves out a final
+ * leaf joint, the end marker most exporters add, since turning it moves nothing.
+ */
+export function suggestChains(skeleton: Skeleton, picks: RigPicks): RigChain[] {
+  const children = skeleton.joints.map(() => [] as number[])
+  skeleton.joints.forEach(({ parent }, joint) => parent >= 0 && children[parent]!.push(joint))
+  const words = (joint: number) =>
+    skeleton.joints[joint]!.name.split(/[:|]/)
+      .at(-1)!
+      .replace(/([a-z])([A-Z])/g, '$1_$2')
+      .toLowerCase()
+      .split(/[^a-z]+/)
+      .filter(Boolean)
+  const run = (root: number) => {
+    const joints = [root]
+    while (children[joints.at(-1)!]!.length === 1) joints.push(children[joints.at(-1)!]![0]!)
+    if (!children[joints.at(-1)!]!.length) joints.pop()
+    return joints
+  }
+  const helper = (joint: number) =>
+    words(joint).some((word) => /^(?:corrective|corr|twist|roll|helper|partial)$/.test(word))
+  const chains: RigChain[] = []
+  function add(id: string, name: string, joints: number[]) {
+    if (!joints.length) return
+    let unique = id
+    for (let n = 2; chains.some((entry) => entry.id === unique); n++) unique = `${id}${n}`
+    const candidate = { id: unique, name, root: joints[0]!, tip: joints.at(-1)! }
+    if (!chainProblem(skeleton, picks, [...chains, candidate], candidate)) chains.push(candidate)
+  }
+  for (const effector of EFFECTORS) {
+    const tip = picks[effector]
+    if (tip === undefined) continue
+    const [limb] = split(effector)
+    const side = limb.endsWith('.L') ? 'L' : 'R'
+    const sideName = side === 'L' ? 'Left' : 'Right'
+    const hand = limb.startsWith('arm')
+    const branches = children[tip]!.filter((joint) => !helper(joint)).map(run)
+    const digits = branches.filter((joints) => joints.length)
+    digits.forEach((joints, index) => {
+      if (!hand) {
+        const name = digits.length === 1 ? 'toes' : `toe ${index + 1}`
+        add(`toe.${side}`, `${sideName} ${name}`, joints)
+        return
+      }
+      const finger = FINGERS.find((word) =>
+        words(joints[0]!).some((part) => part === word || (word === 'pinky' && part === 'little')),
+      )
+      add(`${finger ?? 'finger'}.${side}`, `${sideName} ${finger ?? `finger ${index + 1}`}`, joints)
+    })
+  }
+  skeleton.joints.forEach(({ parent }, joint) => {
+    if (!words(joint).includes('tail') || (parent >= 0 && words(parent).includes('tail'))) return
+    add('tail', 'Tail', run(joint))
+  })
+  return chains
 }
 
 export function suggestRig(skeleton: Skeleton): { confirmed: boolean; joints: RigPicks } {

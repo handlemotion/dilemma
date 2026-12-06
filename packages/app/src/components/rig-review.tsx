@@ -1,7 +1,9 @@
 import {
   canMapJoint,
+  chainJoints,
   CONTROL_LABELS,
   RIG_ROLES,
+  validChains,
   validRigPicks,
   type Character,
   type RigRole,
@@ -9,15 +11,19 @@ import {
 import { Fragment, useEffect, useId, useRef, type Ref } from 'react'
 import { useEditorState } from '../editor.ts'
 import { Icon } from '../icons/central.tsx'
+import { ActionIcon } from '../icons/action.tsx'
 import {
   assignRigJoint,
+  chainsStep,
   closeRigSetup,
   confirmRigSetupStep,
   finishRigSetup,
   openRigSetup,
+  removeRigChain,
   reviewStep,
   rigSetupSteps,
   skipRigSetup,
+  toggleChainPick,
   updateRigSetup,
 } from '../rig-setup.ts'
 import { useUi, type RigSetupDraft } from '../ui-store.ts'
@@ -49,7 +55,7 @@ export function RigReviewTool() {
 }
 
 function goToStep(step: number | null) {
-  updateRigSetup({ step, previewRole: null, pickRole: null, error: null })
+  updateRigSetup({ step, previewRole: null, pickRole: null, chainPick: null, error: null })
 }
 
 export function RigSetupGuide({
@@ -64,12 +70,13 @@ export function RigSetupGuide({
   returnFocus(): void
 }) {
   const { skeleton } = character
-  const { step, joints, confirmedSteps = [] } = setup
+  const { step, joints, chains, confirmedSteps = [] } = setup
   const heading = useRef<HTMLHeadingElement>(null)
   const current = step === null ? null : rigSetupSteps[step]!
   const reviewing = step === reviewStep
   const matched = RIG_ROLES.filter((role) => joints[role] !== undefined).length
-  const valid = matched > 0 && validRigPicks(skeleton, joints)
+  const valid =
+    matched > 0 && validRigPicks(skeleton, joints) && validChains(skeleton, joints, chains)
   const jointNames = new Map<string, number>()
   for (const { name } of skeleton.joints) jointNames.set(name, (jointNames.get(name) ?? 0) + 1)
 
@@ -119,12 +126,16 @@ export function RigSetupGuide({
             const group: readonly RigRole[] = index === reviewStep ? RIG_ROLES : roles
             const count = group.filter((role) => joints[role] !== undefined).length
             const confirmed = confirmedSteps.includes(index)
+            const summary =
+              index === chainsStep
+                ? `${chains.length} ${chains.length === 1 ? 'chain' : 'chains'}`
+                : `${count} of ${group.length} joints matched`
             return (
               <button
                 type="button"
                 className="rig-guide-row"
                 key={title}
-                aria-description={`${confirmed ? 'Confirmed. ' : ''}${count} of ${group.length} joints matched`}
+                aria-description={`${confirmed ? 'Confirmed. ' : ''}${summary}`}
                 onClick={() => goToStep(index)}
               >
                 <span className="rig-guide-check" aria-hidden="true">
@@ -152,7 +163,22 @@ export function RigSetupGuide({
                 </Fragment>
               )
             })}
+            {chains.map((chain) => {
+              const count = chainJoints(skeleton, chain.root, chain.tip)?.length ?? 0
+              return (
+                <Fragment key={chain.id}>
+                  <dt className="truncate text-muted" title={chain.name}>
+                    {chain.name}
+                  </dt>
+                  <dd className="text-right">
+                    {count} {count === 1 ? 'joint' : 'joints'}
+                  </dd>
+                </Fragment>
+              )
+            })}
           </dl>
+        ) : step === chainsStep ? (
+          <RigChainList character={character} setup={setup} />
         ) : (
           <div className="grid gap-2 px-1 pt-1 pb-1">
             {current.roles.map((role) => (
@@ -249,6 +275,77 @@ function RigJointField({
         <p role="alert" className="px-0.5 text-[var(--rig-guide-error)]">
           {error}
         </p>
+      )}
+    </div>
+  )
+}
+
+function RigChainList({ character, setup }: { character: Character; setup: RigSetupDraft }) {
+  const { skeleton } = character
+  const { chains, chainPick, error } = setup
+  const jointName = (joint: number) => skeleton.joints[joint]?.name ?? 'Missing joint'
+  return (
+    <div className="grid gap-1 px-1 pt-1 pb-1">
+      <div className="flex min-h-7 items-center gap-1 px-0.5">
+        <p className="min-w-0 flex-1 text-[11px] text-muted" aria-live="polite">
+          {chainPick
+            ? chainPick.root === null
+              ? 'Click the first joint of the chain.'
+              : `From ${jointName(chainPick.root)}. Click the last joint.`
+            : 'Fingers, toes, a tail: one FK ring per joint.'}
+        </p>
+        <button
+          type="button"
+          title={chainPick ? 'Stop Adding Chain' : 'Add Chain'}
+          aria-label={chainPick ? 'Stop Adding Chain' : 'Add Chain'}
+          aria-pressed={chainPick !== null}
+          className="rig-guide-pick shell-action size-7 shrink-0 p-0"
+          onClick={toggleChainPick}
+        >
+          <ActionIcon name="addChain" size={16} />
+        </button>
+      </div>
+      {error && (
+        <p role="alert" className="px-0.5 text-[var(--rig-guide-error)]">
+          {error}
+        </p>
+      )}
+      {chains.length ? (
+        <ul aria-label="Chains" className="grid gap-0.5">
+          {chains.map((chain) => {
+            const joints = chainJoints(skeleton, chain.root, chain.tip) ?? []
+            const span =
+              chain.root === chain.tip
+                ? jointName(chain.root)
+                : `${jointName(chain.root)} to ${jointName(chain.tip)}`
+            return (
+              <li
+                key={chain.id}
+                className="flex min-h-8 min-w-0 items-center gap-1 rounded-md bg-raised ps-2"
+              >
+                <div className="min-w-0 flex-1 py-1">
+                  <p className="truncate" title={chain.name}>
+                    {chain.name}
+                  </p>
+                  <p className="truncate text-[11px] text-muted" title={span}>
+                    {joints.length} {joints.length === 1 ? 'joint' : 'joints'} · {span}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  title={`Remove ${chain.name}`}
+                  aria-label={`Remove ${chain.name}`}
+                  className="shell-action size-7 shrink-0 p-0"
+                  onClick={() => removeRigChain(chain.id)}
+                >
+                  <ActionIcon name="removeChain" size={16} />
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      ) : (
+        <p className="px-0.5 py-1 text-[11px] text-muted">No chains yet.</p>
       )}
     </div>
   )

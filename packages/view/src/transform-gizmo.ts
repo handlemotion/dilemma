@@ -1,12 +1,13 @@
 import {
-  CONTROL_IDS,
   controlKind,
+  isChainControl,
   type ControlId,
   type JointRef,
   type PoseKey,
 } from '@dilemma/core'
 import {
   canSolveLimb,
+  controlIndex,
   LOCAL_STRIDE,
   WORLD_STRIDE,
   type CompiledSkeleton,
@@ -125,7 +126,7 @@ export class TransformGizmo {
     )
     if (this.editMode === 'ik') {
       if (this.control) {
-        const index = CONTROL_IDS.indexOf(this.control)
+        const index = controlIndex(skeleton, this.control)
         if (
           pose.pinned[index] ||
           (kind === 'target' && !canSolveLimb(skeleton, pose, joint.joint))
@@ -317,7 +318,7 @@ export class TransformGizmo {
         key = { channel: 'scales', value: scale.toArray() }
       }
     }
-    if (key && this.control && !this.fk) {
+    if (key && this.control && !this.fk && !isChainControl(this.control)) {
       key = { channel: 'control', control: this.control, value: key.value }
     }
     this.events.transformChange(key?.value.every(Number.isFinite) ? key : null)

@@ -3,6 +3,7 @@ import {
   LIMBS,
   controlKind,
   controlLimb,
+  type BuiltinControlId,
   type Character,
   type Clip,
   type ControlId,
@@ -34,7 +35,8 @@ export function bakesToFk(clip: Clip | undefined, control: ControlId): boolean {
   if (kind !== 'target' && kind !== 'bend') return false
   const limb = controlLimb(control)
   return (
-    !clip?.controls?.[`${limb}/ik` as ControlId] && !clip?.controls?.[`${limb}/pole` as ControlId]
+    !clip?.controls?.[`${limb}/ik` as BuiltinControlId] &&
+    !clip?.controls?.[`${limb}/pole` as BuiltinControlId]
   )
 }
 
@@ -74,7 +76,7 @@ export function bakeLimbDrag(
   }
 
   // Joints a clip already drives through a rotation control keep their motion on that control.
-  const owners = new Map<number, ControlId>()
+  const owners = new Map<number, BuiltinControlId>()
   for (const control of ['spine/chest', 'neck/head'] as const) {
     const joint = skeleton.controls[CONTROL_IDS.indexOf(control)]!
     if (joint >= 0 && clip?.controls?.[control]) owners.set(joint, control)

@@ -1,12 +1,12 @@
 import {
-  CONTROL_IDS,
   controlKind,
   controlLimb,
+  isChainControl,
   isEffector,
   type ControlId,
   type JointRef,
 } from '@dilemma/core'
-import { WORLD_STRIDE, type CompiledSkeleton, type Pose } from '@dilemma/solve'
+import { controlIndex, WORLD_STRIDE, type CompiledSkeleton, type Pose } from '@dilemma/solve'
 import {
   BufferAttribute,
   BufferGeometry,
@@ -181,7 +181,7 @@ export class PoseControls {
       const parent = skeleton.parents[joint]!
       if (parent >= 0) this.children[parent]!.push(joint)
     }
-    this.markers = CONTROL_IDS.map((id, index) => {
+    this.markers = skeleton.controlIds.map((id, index) => {
       const shape = shapeFor(id)
       let geometry = this.geometries.get(shape)
       if (!geometry) {
@@ -256,13 +256,13 @@ export class PoseControls {
     return target.fromArray(pose.world, joint * WORLD_STRIDE + 12)
   }
 
-  private controlJoint(id: string): number {
-    const index = CONTROL_IDS.indexOf(id as ControlId)
+  private controlJoint(id: ControlId): number {
+    const index = controlIndex(this.skeleton, id)
     return index >= 0 ? this.skeleton.controls[index]! : -1
   }
 
   private forearm(pose: Pose): number {
-    for (const limb of ['arm.L', 'arm.R', 'leg.L', 'leg.R']) {
+    for (const limb of ['arm.L', 'arm.R', 'leg.L', 'leg.R'] as const) {
       const tip = this.controlJoint(`${limb}/ik`)
       const middle = tip >= 0 ? this.skeleton.parents[tip]! : -1
       if (middle < 0) continue
@@ -295,9 +295,22 @@ export class PoseControls {
     } else if (kind === 'target') {
       center.fromArray(pose.controlPositions, index * 3)
       size = this.soleFrame(pose, joint, center)
+    } else if (kind === 'fk' && isChainControl(id)) {
+      // A chain ring faces down its bone and is sized to it, so fingers get small rings.
+      this.position(center, pose, joint)
+      const following = this.controlJoint(`${id.slice(0, id.lastIndexOf('/'))}/${Number(name) + 1}`)
+      const next = following >= 0 ? following : (this.children[joint]![0] ?? -1)
+      const parent = this.skeleton.parents[joint]!
+      if (next >= 0) this.axisY.subVectors(this.position(this.a, pose, next), center)
+      else if (parent >= 0) this.axisY.subVectors(center, this.position(this.a, pose, parent))
+      if (this.axisY.lengthSq() < 1e-12) return false
+      const bone = this.axisY.length()
+      this.rotation.setFromUnitVectors(this.up, this.axisY.normalize())
+      size = Math.min(this.unit * 0.3, Math.max(this.unit * 0.05, bone * 0.45))
     } else if (kind === 'fk') {
       this.position(center, pose, joint)
-      const next = NEXT_FK[name] && limb ? this.controlJoint(`${limb}/${NEXT_FK[name]}`) : -1
+      const next =
+        NEXT_FK[name] && limb ? this.controlJoint(`${limb}/${NEXT_FK[name]}` as ControlId) : -1
       if (next >= 0) this.axisY.subVectors(this.position(this.a, pose, next), center)
       else this.axisY.subVectors(center, this.position(this.a, pose, this.skeleton.parents[joint]!))
       if (this.axisY.lengthSq() < 1e-12) return false
@@ -389,7 +402,9 @@ export class PoseControls {
   private bodyRadius(pose: Pose, id: ControlId, center: Vector3): number {
     if (id === 'neck/head') return this.unit * 0.62
     const roots =
-      id === 'spine/hips' ? ['leg.L/hip', 'leg.R/hip'] : ['arm.L/shoulder', 'arm.R/shoulder']
+      id === 'spine/hips'
+        ? (['leg.L/hip', 'leg.R/hip'] as const)
+        : (['arm.L/shoulder', 'arm.R/shoulder'] as const)
     let radius = 0
     for (const root of roots) {
       const joint = this.controlJoint(root)

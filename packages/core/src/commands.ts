@@ -24,7 +24,7 @@ import {
   controlJoint,
   controlKind,
   validRig,
-  type ControlId,
+  type BuiltinControlId,
   type Effector,
   type Rig,
 } from './rig.ts'
@@ -570,7 +570,7 @@ export function deleteClipKeys(
     layerId?: string | undefined
     channels?: readonly TransformChannel[]
     limb?: boolean
-    controls?: readonly ControlId[]
+    controls?: readonly BuiltinControlId[]
   } = {},
 ): Command {
   const label =
@@ -663,7 +663,7 @@ interface KeyEditOptions {
   layerId?: string | undefined
   channels?: readonly TransformChannel[]
   limb?: boolean
-  controls?: readonly ControlId[]
+  controls?: readonly BuiltinControlId[]
 }
 
 /**

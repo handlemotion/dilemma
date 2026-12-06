@@ -134,6 +134,7 @@ export function ViewportPanel() {
     viewport.setDisplay(useUi.getState().viewportSettings)
     viewport.setAssets(useUi.getState().assets)
     viewport.setTransformMode(useUi.getState().transformMode)
+    viewport.setLocked(new Set(useUi.getState().lockedObjects))
     let previous = editor.getState()
     viewport.setState(previous)
     viewport.setRigSetupPreview(setupPreview(useUi.getState().rigSetup))
@@ -195,6 +196,7 @@ export function ViewportPanel() {
       if (ui.viewportSettings !== prev.viewportSettings) viewport.setDisplay(ui.viewportSettings)
       if (ui.assets !== prev.assets) viewport.setAssets(ui.assets)
       if (ui.transformMode !== prev.transformMode) viewport.setTransformMode(ui.transformMode)
+      if (ui.lockedObjects !== prev.lockedObjects) viewport.setLocked(new Set(ui.lockedObjects))
       if (ui.rigSetup !== prev.rigSetup) viewport.setRigSetupPreview(setupPreview(ui.rigSetup))
       if (
         ui.historyPreview !== prev.historyPreview ||

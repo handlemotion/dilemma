@@ -16,6 +16,7 @@ export function AppMenuBar({ run }: { run(action: MenuAction): void }) {
   const loading = useUi((s) => s.loading)
   const playing = useUi((s) => s.playing)
   const loop = useUi((s) => s.loopPlayback)
+  const animatedOnly = useUi((s) => s.animatedPropertiesOnly)
   const canDeleteKeys = useUi((state) =>
     state.timelineMode === 'curves' && state.curveTarget
       ? state.curveSelection.length > 0
@@ -160,6 +161,13 @@ export function AppMenuBar({ run }: { run(action: MenuAction): void }) {
           shortcut="Delete"
           disabled={!canDeleteKeys}
           onClick={() => run('deleteKeys')}
+        />
+        <Menu.Separator className="my-1 border-t border-line" />
+        <Command
+          label={animatedOnly ? 'Show All Properties' : 'Show Animated Properties Only'}
+          shortcut="U"
+          disabled={!hasCharacter}
+          onClick={() => run('toggleAnimatedProperties')}
         />
       </AppMenu>
     </Menubar>

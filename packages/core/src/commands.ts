@@ -140,6 +140,26 @@ export function setRig(id: string, rig: Rig | undefined): Command {
   }
 }
 
+export function setCharacterHidden(id: string, hidden: boolean): Command {
+  return {
+    label: hidden ? 'Hide object' : 'Show object',
+    apply(doc) {
+      const index = doc.characters.findIndex((character) => character.id === id)
+      const character = doc.characters[index]
+      if (!character) throw new Error(`No character ${id}.`)
+      const updated = { ...character }
+      if (hidden) updated.hidden = true
+      else delete updated.hidden
+      const characters = [...doc.characters]
+      characters[index] = updated
+      return {
+        doc: { ...doc, characters },
+        inverse: setCharacterHidden(id, character.hidden === true),
+      }
+    },
+  }
+}
+
 /** An edit can extend an older take into the scene's working range. */
 function includeSceneFrames(clip: Clip, timing: SceneTiming, first: number, last = first): Clip {
   const start = first >= timing.start ? Math.min(first, clip.start) : clip.start

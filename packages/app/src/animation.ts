@@ -9,6 +9,7 @@ import {
   duplicateTransformLayer,
   toggleTransformLayer,
   clipForLayer,
+  CURVE_AXES,
   CONTROL_IDS,
   CONTROL_LABELS,
   controlKind,
@@ -37,6 +38,7 @@ import {
   setAxisCurves,
   setLimbTargetKey,
   setTransformKeys,
+  setCharacterHidden,
   TRANSFORM_CHANNELS,
   type Clip,
   type EditorState,
@@ -71,7 +73,7 @@ import {
   hasPoint,
 } from './components/curve-channels.ts'
 import { channelValue } from './components/curve-channels.ts'
-import { timelineRows } from './components/timeline-tracks.ts'
+import { restAxes, timelineRows } from './components/timeline-tracks.ts'
 import { debugLog } from './debug-log.ts'
 import { editor } from './editor.ts'
 import { editingLayer, selectedLayerIds, useUi, type TransformDraft } from './ui-store.ts'
@@ -478,8 +480,125 @@ export function toggleAxisKey(target: {
     curves[axis] = [...keys, entry].toSorted((a, b) => a.frame - b.frame)
     label = `Key ${name} at frame ${frame}`
   }
+  const remaining = ui.unkeyedTransforms
   ui.setPlaying(false)
   editor.run(setAxisCurves(clip.id, joint, property, curves, label, layerId))
+  if (remaining.length) ui.setUnkeyedTransforms(remaining)
+}
+
+/** Hides an object from the viewport and its renders, or shows it again. One undo step. */
+export function toggleObjectHidden(id: string): void {
+  const character = findCharacter(editor.getState().doc, id)
+  if (character) editor.run(setCharacterHidden(id, !character.hidden))
+}
+
+/**
+ * The key toggle of a property row: removes every axis key at the playhead, or keys all three
+ * axes at the values shown. A property with no keys at all goes through `keyProperty`.
+ */
+export function togglePropertyKey(target: {
+  layerId: string | undefined
+  joint: number
+  property: TransformChannel
+}): void {
+  const clip = activeClip()
+  const character = clip && findCharacter(editor.getState().doc, clip.characterId)
+  const ui = useUi.getState()
+  if (!clip || !character || ui.rigSetup || ui.transformDraft) return
+  const { layerId, joint, property } = target
+  const rest = character.skeleton.joints[joint]?.rest
+  if (!rest) return
+  const curves: AxisCurves = [
+    ...axisCurves(keyChannel(clipForLayer(clip, layerId), joint, property), property),
+  ]
+  if (curves.every((keys) => !keys.length)) return keyProperty(target)
+  const frame = keyFrame()
+  const name = { translations: 'position', rotations: 'rotation', scales: 'scale' }[property]
+  const keyedHere = curves.some((keys) => keys.some((key) => key.frame === frame))
+  const staged = keyedHere
+    ? undefined
+    : ui.unkeyedTransforms.find(
+        (edit) =>
+          edit.joint.characterId === character.id &&
+          edit.joint.joint === joint &&
+          edit.key.channel === property,
+      )
+  const shown = staged && restAxes(rest, property, staged.key.value)
+  for (const axis of CURVE_AXES) {
+    const keys = curves[axis]
+    if (keyedHere) {
+      curves[axis] = keys.filter((key) => key.frame !== frame)
+      continue
+    }
+    const value = shown?.[axis] ?? channelValue(clip, rest, { ...target, axis }, frame)
+    const previous = keys.findLast((key) => key.frame <= frame)
+    const entry = { frame, value, interpolation: previous?.interpolation ?? ('linear' as const) }
+    curves[axis] = [...keys, entry].toSorted((a, b) => a.frame - b.frame)
+  }
+  const remaining = ui.unkeyedTransforms.filter((edit) => edit !== staged)
+  ui.setPlaying(false)
+  editor.run(
+    setAxisCurves(
+      clip.id,
+      joint,
+      property,
+      curves,
+      `${keyedHere ? 'Remove' : 'Key'} ${name} at frame ${frame}`,
+      layerId,
+    ),
+  )
+  if (remaining.length) ui.setUnkeyedTransforms(remaining)
+}
+
+/** Lists only keyed properties in the timeline, or every Transform property again, and opens the object. */
+export function toggleAnimatedProperties(): void {
+  const ui = useUi.getState()
+  ui.toggleAnimatedPropertiesOnly()
+  const clip = activeClip()
+  if (clip) ui.setExpandedTimelineCharacter(clip.characterId)
+}
+
+/** Keys every axis of a property with no keys yet, at the value it shows, in the given layer. */
+export function keyProperty(target: {
+  layerId: string | undefined
+  joint: number
+  property: TransformChannel
+}): void {
+  const clip = activeClip()
+  const character = clip && findCharacter(editor.getState().doc, clip.characterId)
+  const ui = useUi.getState()
+  if (!clip || !character || ui.rigSetup || ui.transformDraft) return
+  const { layerId, joint, property } = target
+  const rest = character.skeleton.joints[joint]?.rest
+  if (!rest) return
+  const staged = ui.unkeyedTransforms.find(
+    (edit) =>
+      edit.joint.characterId === character.id &&
+      edit.joint.joint === joint &&
+      edit.key.channel === property,
+  )
+  const value =
+    staged?.key.channel === property
+      ? staged.key.value
+      : { translations: rest.translation, rotations: rest.rotation, scales: rest.scale }[property]
+  const key = { channel: property, value } as TransformKey
+  const frame = keyFrame()
+  const name = { translations: 'position', rotations: 'rotation', scales: 'scale' }[property]
+  // Editing the clip drops every staged edit on this object: put back the ones not keyed here.
+  const remaining = ui.unkeyedTransforms.filter((edit) => edit !== staged)
+  ui.setPlaying(false)
+  editor.run(
+    setTransformKeys(
+      clip.id,
+      frame,
+      [{ joint, key }],
+      [],
+      `Key ${name} at frame ${frame}`,
+      layerId,
+    ),
+    { clipId: clip.id, frame },
+  )
+  ui.setUnkeyedTransforms(remaining)
 }
 
 function channelHasKeys(channel: KeyChannel | undefined): boolean {
@@ -927,8 +1046,14 @@ function rangeKeyCommands(
           ),
     )
   }
-  for (const row of timelineRows(character, clip)) {
-    if (!ids.has(row.id) || (summary && row.id !== 'character')) continue
+  const selected = editor
+    .getState()
+    .selection.joints.filter((ref) => ref.characterId === character.id)
+    .map((ref) => ref.joint)
+  for (const row of timelineRows(character, clip, { selected })) {
+    // A property row of the Transform group stands for its X, Y and Z rows.
+    const picked = ids.has(row.id) || (row.group !== undefined && ids.has(row.group))
+    if (!picked || (summary && row.id !== 'character')) continue
     if (row.axis !== undefined && row.joint !== null && row.property) {
       if (row.owner && ids.has(`layer:${row.owner}`)) continue
       if (!row.frames.some((f) => f >= start && f <= end)) continue

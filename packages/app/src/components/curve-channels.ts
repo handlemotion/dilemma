@@ -105,10 +105,14 @@ export function rowChannels(
   if (row.axis !== undefined && row.property && row.joint !== null) {
     return [{ layerId: row.owner, joint: row.joint, property: row.property, axis: row.axis }]
   }
+  if (row.id.startsWith('transform:') && row.property && row.joint !== null) {
+    const { property, joint } = row
+    return CURVE_AXES.map((axis) => ({ layerId: row.owner, joint, property, axis }))
+  }
   if (row.layer) {
     const id = row.layer.id
     return rows
-      .filter((child) => child.owner === id)
+      .filter((child) => child.owner === id && child.axis !== undefined && child.frames.length)
       .flatMap((child) => rowChannels(child, rows, clip, layerId))
   }
   if (row.id === 'ik' && row.joint !== null) {

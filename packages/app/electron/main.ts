@@ -211,6 +211,11 @@ function buildMenu(): void {
           { label: 'Delete Selected Layer', click: () => send('deleteLayer') },
           { label: 'Set Key', click: () => send('keySelection') },
           { label: 'Delete Selected Keys', click: () => send('deleteKeys') },
+          { type: 'separator' },
+          {
+            label: 'Toggle Animated Properties Only',
+            click: () => send('toggleAnimatedProperties'),
+          },
         ],
       },
       { role: 'windowMenu' },

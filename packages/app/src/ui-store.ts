@@ -126,6 +126,8 @@ interface UiState {
   layerSelection: LayerSelection | null
   renamingLayer: string | null
   layerDisclosure: Record<string, boolean>
+  /** Open Transform properties, by `[clipId, rowId]`. Unset: open when the property has keys. */
+  propertyDisclosure: Record<string, boolean>
 
   outlinerFocus: string | null
   setOutlinerFocus(focus: string | null): void
@@ -168,6 +170,12 @@ interface UiState {
   setSelectedContact(contact: UiState['selectedContact']): void
   activeTimelineRow: TimelineRowRef | null
   expandedTimelineCharacterId: string | null
+  /** Objects the viewport won't pick or pose. A working aid, so it isn't saved with the scene. */
+  lockedObjects: readonly string[]
+  toggleObjectLock(id: string): void
+  /** The timeline lists only properties with keys, like After Effects' U. */
+  animatedPropertiesOnly: boolean
+  toggleAnimatedPropertiesOnly(): void
   setActiveTimelineRow(row: TimelineRowRef | null): void
   setExpandedTimelineCharacter(id: string | null): void
   setTimelineRange(range: TimelineRange | null): void
@@ -218,6 +226,7 @@ export const useUi = create<UiState>((set) => ({
   layerSelection: null,
   renamingLayer: null,
   layerDisclosure: {},
+  propertyDisclosure: {},
   outlinerFocus: null,
   setOutlinerFocus: (outlinerFocus) => set({ outlinerFocus }),
   dockLayout: defaultDockLayout,
@@ -275,6 +284,16 @@ export const useUi = create<UiState>((set) => ({
   setSelectedContact: (selectedContact) => set({ selectedContact }),
   activeTimelineRow: null,
   expandedTimelineCharacterId: null,
+  animatedPropertiesOnly: false,
+  lockedObjects: [],
+  toggleObjectLock: (id) =>
+    set(({ lockedObjects }) => ({
+      lockedObjects: lockedObjects.includes(id)
+        ? lockedObjects.filter((entry) => entry !== id)
+        : [...lockedObjects, id],
+    })),
+  toggleAnimatedPropertiesOnly: () =>
+    set((state) => ({ animatedPropertiesOnly: !state.animatedPropertiesOnly })),
   setActiveTimelineRow: (activeTimelineRow) => set({ activeTimelineRow }),
   setExpandedTimelineCharacter: (expandedTimelineCharacterId) =>
     set({ expandedTimelineCharacterId }),

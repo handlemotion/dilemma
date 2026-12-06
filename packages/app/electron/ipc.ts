@@ -30,6 +30,7 @@ export type MenuAction =
   | 'deleteLayer'
   | 'duplicateLayer'
   | 'keySelection'
+  | 'toggleAnimatedProperties'
   | 'deleteKeys'
   | 'togglePlayback'
   | 'toggleLoopPlayback'

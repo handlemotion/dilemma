@@ -44,7 +44,7 @@ import {
 import { editor, useEditorState } from './editor.ts'
 import { usePlayback } from './playback.ts'
 import { updateRigSetup } from './rig-setup.ts'
-import { useUi } from './ui-store.ts'
+import { resolveWorkArea, useUi } from './ui-store.ts'
 
 const SIDE_PANEL_LIMIT = 0.34
 
@@ -471,6 +471,26 @@ function useShortcuts(run: (action: MenuAction) => void): void {
         if (e.key === 'Escape' && setup.pickRole) {
           updateRigSetup({ pickRole: null, error: null })
         } else if (e.key.toLowerCase() === 'f') run('frame')
+        return
+      }
+      const key = e.key.toLowerCase()
+      if (!mod && !e.altKey && !e.shiftKey && !e.isComposing && (key === 'b' || key === 'n')) {
+        e.preventDefault()
+        if (e.repeat) return
+        const { doc, playhead } = editor.getState()
+        const clip = doc.clips.find((item) => item.id === playhead.clipId)
+        const ui = useUi.getState()
+        const area = resolveWorkArea(clip, doc.sceneTiming, ui.workArea)
+        const timing = clip ?? doc.sceneTiming
+        const frame = Math.max(
+          timing.start,
+          Math.min(timing.end, clip ? playhead.frame : ui.previewFrame),
+        )
+        ui.setWorkArea({
+          clipId: area.clipId,
+          start: key === 'b' ? frame : Math.min(frame, area.start),
+          end: key === 'n' ? frame : Math.max(frame, area.end),
+        })
         return
       }
       const tool =

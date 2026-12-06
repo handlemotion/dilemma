@@ -494,19 +494,15 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
         >
           <Icon name={playing ? 'pause' : 'play'} />
         </TransportButton>
-        <TransportButton label="Last frame" disabled={frame === end} onClick={() => seek(end)}>
-          <Icon name="skip" />
-        </TransportButton>
         <button
           type="button"
           data-timeline-track
-          className="shell-icon shell-toggle"
+          className="shell-icon enabled:hover:bg-transparent"
           aria-pressed={loop}
           aria-label="Loop playback"
-          title="Loop playback"
+          title={loop ? 'Looping on. Switch to play once.' : 'Playing once. Switch to loop.'}
           onClick={() => useUi.getState().setLoopPlayback(!loop)}
         >
-          {' '}
           <svg
             aria-hidden="true"
             width="15"
@@ -518,7 +514,14 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
             strokeLinecap="round"
             strokeLinejoin="round"
           >
-            <path d="M3 11V9a3 3 0 0 1 3-3h14m-3-3 3 3-3 3m4 4v2a3 3 0 0 1-3 3H4m3-3-3 3 3 3" />
+            {loop ? (
+              <path
+                className="text-primary"
+                d="M3 11V9a3 3 0 0 1 3-3h14m-3-3 3 3-3 3m4 4v2a3 3 0 0 1-3 3H4m3-3-3 3 3 3"
+              />
+            ) : (
+              <path d="M3 15v-3a3 3 0 0 1 3-3h14m-4-4 4 4-4 4" />
+            )}
           </svg>
         </button>
       </div>
@@ -539,7 +542,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
           useUi.getState().setTimelineMode(showCurves ? 'keys' : 'curves')
         }}
       >
-        <ActionIcon name={showCurves ? 'curvesView' : 'keysView'} />
+        <ActionIcon name={showCurves ? 'keysView' : 'curvesView'} />
       </button>
     </div>
   )
@@ -807,7 +810,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
         ref={canvas}
         tabIndex={0}
         aria-label="Timeline frames"
-        aria-description={`Frame ${frame}.${rangeDescription}${contactDescription} Drag a layer edge grip to move its outer key. Click a key and press Delete to remove it. Use arrows to seek, Shift and arrows to select, comma and period to jump between keys, or brackets to set work area bounds.`}
+        aria-description={`Frame ${frame}.${rangeDescription}${contactDescription} Drag a layer edge grip to move its outer key. Click a key and press Delete to remove it. Use arrows to seek, Shift and arrows to select, comma and period to jump between keys, B to set the work area start, or N to set its end.`}
         className="block h-full min-h-0 w-full touch-none cursor-crosshair bg-timeline outline-none"
         onKeyDown={(e) => handleTimelineKey(e, keyboardRow.id)}
         onWheel={(e) => {
@@ -996,7 +999,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
           const y = e.clientY - e.currentTarget.getBoundingClientRect().top
           if (y >= RULER && y < HEADER) useUi.getState().setWorkArea(null)
         }}
-        title={`Work area ${workStart}–${workEnd}. Drag its handles to trim or double-click to reset.`}
+        title={`Work area ${workStart}–${workEnd}. Press B to set the start or N to set the end. Drag handles to trim or double-click to reset.`}
         onLostPointerCapture={(e) => {
           if (gesture.current?.pointer === e.pointerId) {
             gesture.current = null

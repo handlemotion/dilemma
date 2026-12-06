@@ -3,6 +3,7 @@ import {
   type KeyProperty,
   type JointRef,
   type PoseKey,
+  type RigChain,
   type RigPicks,
   type RigRole,
   type SceneTiming,
@@ -88,6 +89,11 @@ export interface RigSetupDraft {
   step: number | null
   confirmedSteps: readonly number[]
   joints: RigPicks
+  /** FK chains such as fingers and a tail. Suggested from the picks until the person edits them. */
+  chains: readonly RigChain[]
+  chainsEdited: boolean
+  /** Picking a new chain in the viewport: first its root joint, then its tip. */
+  chainPick: { root: number | null } | null
   previewRole: RigRole | null
   pickRole: RigRole | null
   error: string | null

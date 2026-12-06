@@ -213,7 +213,7 @@ function solveControls(
     const joint = skeleton.controls[i]!
     if (joint >= 0) worldPoint(pose, joint, controlPositions, i * 3)
   }
-  for (let i = FIRST_FK; i < CONTROL_IDS.length; i++) {
+  for (let i = FIRST_FK; i < skeleton.controls.length; i++) {
     const joint = skeleton.controls[i]!
     if (joint >= 0) worldPoint(pose, joint, controlPositions, i * 3)
   }

@@ -13,6 +13,9 @@ import {
   CONTROL_IDS,
   CONTROL_LABELS,
   controlKind,
+  controlLabel,
+  isBuiltinControl,
+  type BuiltinControlId,
   controlLimb,
   contactAt,
   handEffector,
@@ -57,6 +60,7 @@ import {
   compileClip,
   compilePosePreview,
   compileSkeleton,
+  controlIndex,
   createPose,
   jointPosition,
   jointRotation,
@@ -366,7 +370,7 @@ function describeEdit(
   const verb = EDIT_VERBS[channel]
   if (!verb) return undefined
   const name = joint.control
-    ? CONTROL_LABELS[joint.control].toLowerCase()
+    ? controlLabel(character.rig, joint.control).toLowerCase()
     : character.skeleton.joints[joint.joint]?.name
   return `${verb} ${name} at frame ${frame}`
 }
@@ -414,7 +418,7 @@ export function resetSelection(): void {
   const { lead, character, control } = target
   const frame = keyFrame()
   const name = control
-    ? CONTROL_LABELS[control].toLowerCase()
+    ? controlLabel(character.rig, control).toLowerCase()
     : state.selection.joints.length === 1
       ? character.skeleton.joints[lead.joint]?.name
       : `${state.selection.joints.length} joints`
@@ -430,7 +434,7 @@ export function resetSelection(): void {
     commitEdits(character.id, frame, keys, [], label, lead, true)
     return
   }
-  if (control) {
+  if (control && isBuiltinControl(control)) {
     const rest = character.skeleton.joints[lead.joint]!.rest
     const type = controlKind(control)
     let value: ControlKey['value'] = type === 'rotation' ? rest.rotation : rest.translation
@@ -438,7 +442,7 @@ export function resetSelection(): void {
       const skeleton = compileSkeleton(character.skeleton, character.rig)
       const pose = createPose(skeleton)
       solvePose(skeleton, null, frame, pose)
-      const offset = CONTROL_IDS.indexOf(control) * 3
+      const offset = controlIndex(skeleton, control) * 3
       const positions = pose.controlPositions
       value = [positions[offset]!, positions[offset + 1]!, positions[offset + 2]!]
     }
@@ -875,11 +879,12 @@ export function keySelection(): void {
       runKey(character.id, frame, keys, stagedControls)
       return
     }
+    if (!isBuiltinControl(control)) return
     const kind = controlKind(control)
     const offset =
       kind === 'translation' || kind === 'rotation'
         ? lead.joint * LOCAL_STRIDE
-        : CONTROL_IDS.indexOf(control) * 3
+        : controlIndex(skeleton, control) * 3
     const source =
       kind === 'translation' || kind === 'rotation' ? pose.controlLocal : pose.controlPositions
     const value: ControlKey['value'] =
@@ -941,7 +946,7 @@ function keyDeletion(
               (joint) => `joint:${joint.id}` === range.rowId,
             ) ?? -1,
           ]
-  const controls: ControlId[] = CONTROL_IDS.filter(
+  const controls: BuiltinControlId[] = CONTROL_IDS.filter(
     (id) => range.rowId === 'character' || range.rowId === `control:${id}`,
   )
   const hasControlKeys = controls.some((id) =>

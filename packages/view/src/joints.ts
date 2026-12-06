@@ -1,4 +1,3 @@
-import { RIG_ROLES } from '@dilemma/core'
 import { WORLD_STRIDE, type CompiledSkeleton, type Pose } from '@dilemma/solve'
 import {
   BufferAttribute,
@@ -75,7 +74,7 @@ export class JointOverlay {
         depthWrite: false,
         allowOverride: false,
       }),
-      RIG_ROLES.length,
+      skeleton.count,
     )
     this.preview.renderOrder = 1002
     this.preview.frustumCulled = false

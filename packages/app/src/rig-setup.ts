@@ -1,15 +1,23 @@
 import {
   canMapJoint,
+  chainJoints,
+  chainProblem,
   CONTROL_LABELS,
   RIG_ROLES,
   buildRig,
+  rigChains,
   rigPicks,
   setRig,
+  suggestChains,
   suggestRig,
+  validChains,
   validRigPicks,
   type Character,
   type JointRef,
+  type RigChain,
+  type RigPicks,
   type RigRole,
+  type Skeleton,
 } from '@dilemma/core'
 import { selectJoints } from './animation.ts'
 import { editor } from './editor.ts'
@@ -31,6 +39,7 @@ export const rigSetupSteps = [
     focusHeight: 0.12,
     roles: ['leg.L/ik', 'leg.R/ik'],
   },
+  { title: 'Chains', focusHeight: null, roles: [] },
   { title: 'Review', focusHeight: null, roles: [] },
 ] as const satisfies readonly {
   title: string
@@ -39,6 +48,18 @@ export const rigSetupSteps = [
 }[]
 
 export const reviewStep = rigSetupSteps.length - 1
+export const chainsStep = reviewStep - 1
+
+/** Keeps the chains that still fit after the picks change, or suggests them again if untouched. */
+function fitChains(
+  skeleton: Skeleton,
+  joints: RigPicks,
+  chains: readonly RigChain[],
+  edited: boolean,
+): readonly RigChain[] {
+  if (!edited) return suggestChains(skeleton, joints)
+  return chains.filter((chain) => !chainProblem(skeleton, joints, chains, chain))
+}
 
 export function openRigSetup(character: Character): void {
   const ui = useUi.getState()
@@ -47,16 +68,25 @@ export function openRigSetup(character: Character): void {
   const joints = character.rig?.confirmed
     ? rigPicks(character.rig)
     : suggestRig(character.skeleton).joints
+  // A rig fitted before chains existed gets suggestions; one with chains keeps its own.
+  const saved = character.rig?.confirmed ? rigChains(character.rig) : []
   useUi.setState({
     rigSetup: {
       characterId: character.id,
       step: null,
       confirmedSteps: character.rig?.confirmed
         ? rigSetupSteps.flatMap(({ roles }, index) =>
-            index === reviewStep || roles.some((role) => joints[role] !== undefined) ? [index] : [],
+            index === reviewStep ||
+            (index === chainsStep && saved.length) ||
+            roles.some((role) => joints[role] !== undefined)
+              ? [index]
+              : [],
           )
         : [],
       joints: { ...joints },
+      chains: saved.length ? saved : suggestChains(character.skeleton, joints),
+      chainsEdited: saved.length > 0,
+      chainPick: null,
       previewRole: null,
       pickRole: null,
       error: null,
@@ -75,7 +105,7 @@ export function skipRigSetup(character: Character): void {
 }
 
 export function updateRigSetup(
-  patch: Partial<Omit<RigSetupDraft, 'characterId' | 'joints'>>,
+  patch: Partial<Omit<RigSetupDraft, 'characterId' | 'joints' | 'chains' | 'chainsEdited'>>,
 ): void {
   useUi.setState(({ rigSetup }) => (rigSetup ? { rigSetup: { ...rigSetup, ...patch } } : {}))
 }
@@ -89,6 +119,7 @@ export function confirmRigSetupStep(): void {
     confirmedSteps: confirmedSteps.includes(step) ? confirmedSteps : [...confirmedSteps, step],
     previewRole: null,
     pickRole: null,
+    chainPick: null,
     error: null,
   })
 }
@@ -116,14 +147,21 @@ export function assignRigJoint(role: RigRole, joint: number | undefined): void {
   if (joint === undefined) delete joints[role]
   else joints[role] = joint
   const group = rigSetupSteps.findIndex(({ roles }) => roles.some((entry) => entry === role))
+  const chains = fitChains(character.skeleton, joints, rigSetup.chains, rigSetup.chainsEdited)
+  // New picks can change the suggested chains too, and then those need another look.
+  const chainsChanged = JSON.stringify(chains) !== JSON.stringify(rigSetup.chains)
   const confirmedSteps =
     joint === rigSetup.joints[role]
       ? rigSetup.confirmedSteps
-      : rigSetup.confirmedSteps.filter((step) => step !== group && step !== reviewStep)
+      : rigSetup.confirmedSteps.filter(
+          (step) =>
+            step !== group && step !== reviewStep && (!chainsChanged || step !== chainsStep),
+        )
   useUi.setState({
     rigSetup: {
       ...rigSetup,
       joints,
+      chains,
       confirmedSteps,
       previewRole: role,
       pickRole: null,
@@ -134,9 +172,100 @@ export function assignRigJoint(role: RigRole, joint: number | undefined): void {
 
 export function pickRigJoint(ref: JointRef): void {
   const { rigSetup } = useUi.getState()
-  if (rigSetup?.pickRole && ref.characterId === rigSetup.characterId) {
-    assignRigJoint(rigSetup.pickRole, ref.joint)
+  if (!rigSetup || ref.characterId !== rigSetup.characterId) return
+  if (rigSetup.pickRole) assignRigJoint(rigSetup.pickRole, ref.joint)
+  else if (rigSetup.chainPick) pickChainJoint(ref.joint)
+}
+
+function setupCharacter() {
+  const { rigSetup } = useUi.getState()
+  const character = editor
+    .getState()
+    .doc.characters.find((item) => item.id === rigSetup?.characterId)
+  return rigSetup && character ? { rigSetup, character } : undefined
+}
+
+function setChains(chains: readonly RigChain[], patch: Partial<RigSetupDraft> = {}): void {
+  const setup = setupCharacter()
+  if (!setup) return
+  const { rigSetup } = setup
+  useUi.setState({
+    rigSetup: {
+      ...rigSetup,
+      chains,
+      chainsEdited: true,
+      confirmedSteps: rigSetup.confirmedSteps.filter(
+        (step) => step !== chainsStep && step !== reviewStep,
+      ),
+      chainPick: null,
+      error: null,
+      ...patch,
+    },
+  })
+}
+
+export function removeRigChain(id: string): void {
+  const chains = setupCharacter()?.rigSetup.chains
+  if (chains) setChains(chains.filter((chain) => chain.id !== id))
+}
+
+/** Starts picking a new chain in the viewport, or stops when it is already picking. */
+export function toggleChainPick(): void {
+  const setup = setupCharacter()?.rigSetup
+  if (!setup) return
+  updateRigSetup({
+    chainPick: setup.chainPick ? null : { root: null },
+    pickRole: null,
+    previewRole: null,
+    error: null,
+  })
+}
+
+/** A chain's name, from its first joint: "LeftHandIndex1" reads "Left Hand Index1". */
+function chainName(skeleton: Skeleton, joint: number): string {
+  // Exporter prefixes such as Mixamo's say nothing about the chain.
+  const name = skeleton.joints[joint]!.name.split(/[:|]/)
+    .at(-1)!
+    .replace(/^mixamorig_?/i, '')
+  const words = name
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .replace(/[._-]+/g, ' ')
+    .trim()
+  return words || `Chain ${joint}`
+}
+
+function chainId(name: string, chains: readonly RigChain[]): string {
+  const base =
+    name
+      .toLowerCase()
+      .replace(/[^a-z0-9.]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'chain'
+  let id = base
+  for (let n = 2; chains.some((chain) => chain.id === id); n++) id = `${base}-${n}`
+  return id
+}
+
+function pickChainJoint(joint: number): void {
+  const setup = setupCharacter()
+  const pick = setup?.rigSetup.chainPick
+  if (!setup || !pick) return
+  const { rigSetup, character } = setup
+  const { skeleton } = character
+  const root = pick.root
+  if (root === null) {
+    updateRigSetup({ chainPick: { root: joint }, error: null })
+    return
   }
+  // Either end may be picked first: the chain runs from whichever sits higher.
+  const [first, last] = chainJoints(skeleton, joint, root) ? [joint, root] : [root, joint]
+  const name = chainName(skeleton, first)
+  const chain = { id: chainId(name, rigSetup.chains), name, root: first, tip: last }
+  const problem = chainProblem(skeleton, rigSetup.joints, rigSetup.chains, chain)
+  if (problem) {
+    updateRigSetup({ chainPick: { root: null }, error: problem })
+    return
+  }
+  setChains([...rigSetup.chains, chain])
 }
 
 export function finishRigSetup(): void {
@@ -145,15 +274,16 @@ export function finishRigSetup(): void {
     .getState()
     .doc.characters.find((item) => item.id === rigSetup?.characterId)
   if (!character || !rigSetup) return
-  const { joints } = rigSetup
+  const { joints, chains } = rigSetup
   const first = RIG_ROLES.find((role) => joints[role] !== undefined)
-  if (!first || !validRigPicks(character.skeleton, joints)) return
   if (
-    !character.rig?.confirmed ||
-    RIG_ROLES.some((role) => rigPicks(character.rig!)[role] !== joints[role])
-  ) {
-    editor.run(setRig(character.id, buildRig(character.skeleton, joints)))
-  }
+    !first ||
+    !validRigPicks(character.skeleton, joints) ||
+    !validChains(character.skeleton, joints, chains)
+  )
+    return
+  const rig = buildRig(character.skeleton, joints, true, chains)
+  if (JSON.stringify(rig) !== JSON.stringify(character.rig)) editor.run(setRig(character.id, rig))
   closeRigSetup()
   selectJoints([{ characterId: character.id, joint: joints[first]!, control: first }])
 }

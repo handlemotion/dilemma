@@ -2,6 +2,9 @@ import {
   bendControl,
   CONTROL_LABELS,
   controlJoint,
+  controlLabel,
+  isChainControl,
+  rigChains,
   EFFECTORS,
   isEffector,
   type Clip,
@@ -44,22 +47,28 @@ export function PoseInspector({ character }: { character: Character }) {
     ref?.characterId === character.id ? selectedControl(skeleton, rig, ref) : undefined
   const effector =
     selected && EFFECTORS.find((id) => id === selected || bendControl(id) === selected)
+  const chains = rig?.confirmed ? rigChains(rig) : []
+  const chain =
+    selected && isChainControl(selected)
+      ? chains.find(({ id }) => selected.startsWith(`${id}/`))
+      : undefined
 
-  function row(control: ControlId) {
+  /** One control's row. A chain row selects the chain's first ring and stays lit for any of them. */
+  function row(control: ControlId, name?: string, active = selected === control) {
     const joint = controlJoint(skeleton, rig, control)
     if (joint === undefined) return null
     const target = { characterId: character.id, joint, control }
-    const label = CONTROL_LABELS[control]
+    const label = name ?? controlLabel(rig, control)
     const pinned = isEffector(control) && Boolean(clip?.pins?.[control])
     return (
       <div
         key={control}
         className="selection-tint relative isolate flex min-h-7 min-w-0 items-center rounded-md hover:bg-control"
-        data-tinted={selected === control || undefined}
+        data-tinted={active || undefined}
       >
         <button
           type="button"
-          aria-pressed={selected === control}
+          aria-pressed={active}
           className="min-w-0 flex-1 self-stretch truncate rounded-md px-2 text-left"
           onClick={() => selectJoints([target])}
         >
@@ -114,7 +123,7 @@ export function PoseInspector({ character }: { character: Character }) {
         {character.name}
       </h2>
       {groups.map(({ name, controls }) => {
-        const rows = controls.map(row).filter(Boolean)
+        const rows = controls.map((control) => row(control)).filter(Boolean)
         if (!rows.length) return null
         return (
           <div key={name} role="group" aria-label={name}>
@@ -123,6 +132,20 @@ export function PoseInspector({ character }: { character: Character }) {
           </div>
         )
       })}
+      {chains.length > 0 && (
+        <div role="group" aria-label="Chains">
+          <h3 className="px-2 pb-0.5 text-[11px] font-medium text-muted">Chains</h3>
+          {chains.map(({ id, name }) => row(`${id}/1`, name, chain?.id === id))}
+        </div>
+      )}
+      {chain && (
+        <div role="group" aria-label={`${chain.name} rings`}>
+          <h3 className="truncate px-2 pb-0.5 text-[11px] font-medium text-muted">{chain.name}</h3>
+          {(rig?.components.find(({ id }) => id === chain.id)?.joints ?? []).map((_, index) =>
+            row(`${chain.id}/${index + 1}`),
+          )}
+        </div>
+      )}
       {clip && contact && <ContactProperties key={contact.id} clip={clip} contact={contact} />}
       {effector && (
         <div role="group" aria-label="Bend direction">

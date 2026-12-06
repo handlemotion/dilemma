@@ -2,6 +2,7 @@ import {
   CONTROL_LABELS,
   CURVE_AXES,
   controlKind,
+  isBuiltinControl,
   curveTweenBias,
   findCharacter,
   groupCommands,
@@ -11,7 +12,7 @@ import {
   type Character,
   type Clip,
   type Command,
-  type ControlId,
+  type BuiltinControlId,
   type ControlKey,
   type EditorState,
   type Quat,
@@ -45,12 +46,12 @@ export interface TweenTarget {
   source: 'curves' | 'timeline' | 'selection'
   name: string
   channels: readonly CurveChannel[]
-  controls: readonly ControlId[]
+  controls: readonly BuiltinControlId[]
   /** Where a key already at the playhead sits between its neighbours, from 0 to 1. */
   bias: number | undefined
 }
 
-function controlStride(control: ControlId): 3 | 4 {
+function controlStride(control: BuiltinControlId): 3 | 4 {
   return controlKind(control) === 'rotation' ? 4 : 3
 }
 
@@ -90,7 +91,7 @@ export function tweenTarget(
     CURVE_AXES.map((axis) => ({ layerId, joint, property: 'rotations', axis }))
 
   let channels: CurveChannel[] = []
-  let controls: ControlId[] = []
+  let controls: BuiltinControlId[] = []
   let source: TweenTarget['source'] | undefined
   if (ui.timelineMode === 'curves' && ui.curveTarget?.clipId === clip.id) {
     const picked = new Set(ui.curveSelection.map(({ curve }) => curve))
@@ -118,7 +119,8 @@ export function tweenTarget(
           selectedSinceRow(selection)
         )
           continue
-        if (row.control) controls.push(row.control)
+        // Only built-in controls have channels; chain rings key joint rotations, listed as joints.
+        if (row.control && isBuiltinControl(row.control)) controls.push(row.control)
         else channels.push(...rowChannels(row, rows, clip, layerId))
       }
       if (channels.length || controls.length) source = 'timeline'
@@ -137,7 +139,7 @@ export function tweenTarget(
       else if ((kind === 'target' || kind === 'bend') && bakesToFk(clip, control))
         for (const limbJoint of limbJoints(character, control))
           channels.push(...rotations(limbJoint))
-      else {
+      else if (isBuiltinControl(control)) {
         controls.push(control)
         if (kind === 'translation' || kind === 'target') channels.push(...rotations(joint))
       }
@@ -171,7 +173,7 @@ export function tweenTarget(
 function tweenName(
   character: Character,
   channels: readonly CurveChannel[],
-  controls: readonly ControlId[],
+  controls: readonly BuiltinControlId[],
 ): string {
   const properties = new Set(channels.map(groupKey))
   const joints = new Set(channels.map(({ joint }) => joint))

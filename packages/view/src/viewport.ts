@@ -1,5 +1,4 @@
 import {
-  CONTROL_IDS,
   controlKind,
   selectedControl,
   sceneClip,
@@ -14,6 +13,7 @@ import {
   compileClip,
   compilePosePreview,
   compileSkeleton,
+  controlIndex,
   createPose,
   solvePose,
   WORLD_STRIDE,
@@ -498,7 +498,10 @@ export class Viewport {
       const control = this.selectedPoseControl(entry)?.control
       points.push(
         control
-          ? new Vector3().fromArray(entry.pose.controlPositions, CONTROL_IDS.indexOf(control) * 3)
+          ? new Vector3().fromArray(
+              entry.pose.controlPositions,
+              controlIndex(entry.skeleton, control) * 3,
+            )
           : worldPosition(entry.pose, ref.joint),
       )
     }
@@ -522,9 +525,15 @@ export class Viewport {
       } else if (next.rig !== entry.character.rig) {
         entry.character = next
         const compiled = compileSkeleton(next.skeleton, next.rig)
-        entry.skeleton.controls.set(compiled.controls)
+        entry.skeleton.controlIds = compiled.controlIds
+        entry.skeleton.controls = compiled.controls
         entry.skeleton.bodyJoints = compiled.bodyJoints
         entry.pose = createPose(entry.skeleton)
+        // Chains add or drop rings, so the controls are drawn again from the new list.
+        this.scene.remove(entry.controls.group)
+        entry.controls.dispose()
+        entry.controls = new PoseControls(id, entry.skeleton)
+        this.scene.add(entry.controls.group)
       } else entry.character = next
     }
     const added: Entry[] = []

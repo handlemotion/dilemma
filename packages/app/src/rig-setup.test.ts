@@ -7,8 +7,11 @@ import {
   confirmRigSetupStep,
   finishRigSetup,
   openRigSetup,
+  chainsStep,
   pickRigJoint,
+  removeRigChain,
   reviewStep,
+  toggleChainPick,
   updateRigSetup,
 } from './rig-setup.ts'
 import { useUi } from './ui-store.ts'
@@ -88,9 +91,50 @@ it('confirms the current section and advances only when a section is open', () =
   updateRigSetup({ step: 2 })
   confirmRigSetupStep()
   confirmRigSetupStep()
-  expect(useUi.getState().rigSetup).toMatchObject({ confirmedSteps: [0, 2], step: reviewStep })
+  confirmRigSetupStep()
+  expect(useUi.getState().rigSetup).toMatchObject({
+    confirmedSteps: [0, 2, chainsStep],
+    step: reviewStep,
+  })
   assignRigJoint('leg.L/ik', 3)
-  expect(useUi.getState().rigSetup?.confirmedSteps).toEqual([0, 2])
+  expect(useUi.getState().rigSetup?.confirmedSteps).toEqual([0, 2, chainsStep])
   assignRigJoint('leg.L/ik', undefined)
-  expect(useUi.getState().rigSetup?.confirmedSteps).toEqual([0])
+  expect(useUi.getState().rigSetup?.confirmedSteps).toEqual([0, chainsStep])
+})
+
+it('adds a chain from two picks in either order and fits it on confirmation', () => {
+  editor.run(addCharacter(character))
+  openRigSetup(character)
+  expect(useUi.getState().rigSetup?.joints['spine/hips']).toBe(0)
+  updateRigSetup({ step: chainsStep })
+  toggleChainPick()
+  // The hips already have a control, so a chain cannot start there.
+  pickRigJoint({ characterId: 'asset', joint: 0 })
+  pickRigJoint({ characterId: 'asset', joint: 1 })
+  expect(useUi.getState().rigSetup?.error).toContain('another control')
+  expect(useUi.getState().rigSetup?.chainPick).toEqual({ root: null })
+  pickRigJoint({ characterId: 'asset', joint: 2 })
+  pickRigJoint({ characterId: 'asset', joint: 1 })
+  const setup = useUi.getState().rigSetup!
+  expect(setup.chains).toEqual([{ id: 'j1', name: 'j1', root: 1, tip: 2 }])
+  expect(setup.chainPick).toBeNull()
+
+  finishRigSetup()
+  const rig = editor.getState().doc.characters[0]?.rig
+  expect(rig?.components.at(-1)).toEqual({
+    id: 'j1',
+    name: 'j1',
+    joints: [1, 2],
+    controls: { 1: 1, 2: 2 },
+  })
+  expect(editor.undo()).toBe(true)
+  expect(editor.getState().doc.characters[0]?.rig).toBeUndefined()
+
+  openRigSetup(character)
+  updateRigSetup({ step: chainsStep })
+  toggleChainPick()
+  pickRigJoint({ characterId: 'asset', joint: 1 })
+  pickRigJoint({ characterId: 'asset', joint: 2 })
+  removeRigChain('j1')
+  expect(useUi.getState().rigSetup?.chains).toEqual([])
 })

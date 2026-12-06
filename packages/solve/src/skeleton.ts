@@ -3,6 +3,8 @@ import { multiplyQuaternion, rotate } from './limb.ts'
 import {
   CONTROL_IDS,
   controlJoint,
+  rigControls,
+  type ControlId,
   controlKind,
   EFFECTORS,
   curveHandles,
@@ -25,8 +27,16 @@ export interface CompiledSkeleton {
   parents: Int32Array
   /** Rest pose, LOCAL_STRIDE floats per joint. */
   rest: Float64Array
+  /** The rig's controls: the built-in slots in `CONTROL_IDS` order, then each chain's rings. */
+  controlIds: readonly ControlId[]
+  /** The joint each control in `controlIds` drives, -1 when the rig leaves it unfitted. */
   controls: Int32Array
   bodyJoints: Int32Array
+}
+
+/** Where a control sits in `controlIds`, `controls` and the pose's control arrays, or -1. */
+export function controlIndex(skeleton: CompiledSkeleton, id: ControlId): number {
+  return skeleton.controlIds.indexOf(id)
 }
 
 export interface Pose {
@@ -45,7 +55,7 @@ export interface Pose {
     point: Float64Array
     rotation: Float64Array
   }
-  /** World-space marker positions indexed by CONTROL_IDS. */
+  /** World-space marker positions indexed like `CompiledSkeleton.controlIds`. */
   controlPositions: Float64Array
   pinned: Uint8Array
   ik: {
@@ -93,7 +103,8 @@ export function compileSkeleton(skeleton: Skeleton, rig?: Rig): CompiledSkeleton
     rest.set(joint.rest.rotation, o + 3)
     rest.set(joint.rest.scale, o + 7)
   })
-  const controls = Int32Array.from(CONTROL_IDS, (id) => controlJoint(skeleton, rig, id) ?? -1)
+  const controlIds = rigControls(rig)
+  const controls = Int32Array.from(controlIds, (id) => controlJoint(skeleton, rig, id) ?? -1)
   const hips = controls[0]!
   const pivots = new Set<number>()
   if (hips >= 0) {
@@ -108,7 +119,7 @@ export function compileSkeleton(skeleton: Skeleton, rig?: Rig): CompiledSkeleton
       pivots.add(spine)
     }
   }
-  return { count, parents, rest, controls, bodyJoints: Int32Array.from(pivots) }
+  return { count, parents, rest, controlIds, controls, bodyJoints: Int32Array.from(pivots) }
 }
 
 export function createPose(skeleton: CompiledSkeleton): Pose {
@@ -128,8 +139,8 @@ export function createPose(skeleton: CompiledSkeleton): Pose {
       point: new Float64Array(3),
       rotation: new Float64Array(4),
     },
-    controlPositions: new Float64Array(CONTROL_IDS.length * 3),
-    pinned: new Uint8Array(CONTROL_IDS.length),
+    controlPositions: new Float64Array(skeleton.controlIds.length * 3),
+    pinned: new Uint8Array(skeleton.controlIds.length),
     ik: {
       tip: -1,
       target: new Float64Array(3),

@@ -1,12 +1,12 @@
 import { debugLog } from '../debug-log.ts'
-import { RIG_ROLES, type JointRef } from '@dilemma/core'
+import { chainJoints, RIG_ROLES, type JointRef } from '@dilemma/core'
 import { Viewport, type RigSetupPreview } from '@dilemma/view'
 import { useCallback, useEffect, useRef } from 'react'
 import { beginTransform, selectJoints } from '../animation.ts'
 import { editor, useEditorState } from '../editor.ts'
 import { sampleMotionTrail } from '../motion-trail.ts'
 import { navigationOf, usePreferences } from '../preferences.ts'
-import { pickRigJoint, rigSetupSteps } from '../rig-setup.ts'
+import { chainsStep, pickRigJoint, rigSetupSteps } from '../rig-setup.ts'
 import { useUi, type RigSetupDraft } from '../ui-store.ts'
 import { curveEditCommand } from './curve-channels.ts'
 import { RigSetupGuide } from './rig-review.tsx'
@@ -27,13 +27,26 @@ function setupPreview(setup: RigSetupDraft | null): RigSetupPreview | null {
     return joint === undefined ? [] : [joint]
   })
   const highlighted = setup.previewRole && setup.joints[setup.previewRole]
+  const chains = setup.step === chainsStep
+  const character = chains
+    ? editor.getState().doc.characters.find(({ id }) => id === setup.characterId)
+    : undefined
+  // The chains step marks every chained joint, and the first end of a chain being picked.
+  const chained = character
+    ? [
+        ...setup.chains.flatMap(
+          ({ root, tip }) => chainJoints(character.skeleton, root, tip) ?? [],
+        ),
+        ...(setup.chainPick?.root != null ? [setup.chainPick.root] : []),
+      ]
+    : []
   return {
     characterId: setup.characterId,
     overview: setup.step === null,
     focusHeight,
     focusJoints: mapped.length === roles.length ? mapped : [],
-    highlightedJoints: typeof highlighted === 'number' ? [highlighted] : mapped,
-    picking: setup.pickRole !== null,
+    highlightedJoints: chains ? chained : typeof highlighted === 'number' ? [highlighted] : mapped,
+    picking: setup.pickRole !== null || setup.chainPick !== null,
   }
 }
 

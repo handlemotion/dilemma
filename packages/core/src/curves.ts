@@ -168,6 +168,32 @@ function cubic(p0: number, p1: number, p2: number, p3: number, t: number): numbe
   return u * u * u * p0 + 3 * u * u * t * p1 + 3 * u * t * t * p2 + t * t * t * p3
 }
 
+/**
+ * The curve parameter whose time is `fraction`, on a time curve from 0 to 1 with inner
+ * control points `x1` and `x2` in [0, 1]. Newton steps inside a shrinking bracket, as in
+ * WebKit's UnitBezier: usually four steps, and a halving wherever Newton would leave the
+ * bracket, so flat spots (x1 = 1, x2 = 0) still converge.
+ */
+function bezierParameter(fraction: number, x1: number, x2: number): number {
+  const a = 3 * x1 - 3 * x2 + 1
+  const b = 3 * x2 - 6 * x1
+  const c = 3 * x1
+  let lo = 0
+  let hi = 1
+  let t = fraction
+  for (let i = 0; i < 40; i++) {
+    const error = ((a * t + b) * t + c) * t - fraction
+    if (Math.abs(error) < 1e-12) break
+    if (error < 0) lo = t
+    else hi = t
+    if (hi - lo < 1e-15) break
+    const slope = (3 * a * t + 2 * b) * t + c
+    const next = slope > 0 ? t - error / slope : lo
+    t = next > lo && next < hi ? next : (lo + hi) / 2
+  }
+  return t
+}
+
 /** The handle time offsets are divided by the segment length before sampling. */
 export function bezierValue(
   fraction: number,
@@ -180,17 +206,10 @@ export function bezierValue(
 ): number {
   const x1 = Math.max(0, Math.min(1, outTime))
   const x2 = 1 + Math.min(0, Math.max(-1, inTime))
-  let t = fraction
-  if (Math.abs(x1 - 1 / 3) > 1e-12 || Math.abs(x2 - 2 / 3) > 1e-12) {
-    let lo = 0
-    let hi = 1
-    for (let i = 0; i < 24; i++) {
-      const mid = (lo + hi) / 2
-      if (cubic(0, x1, x2, 1, mid) < fraction) lo = mid
-      else hi = mid
-    }
-    t = (lo + hi) / 2
-  }
+  const t =
+    Math.abs(x1 - 1 / 3) > 1e-12 || Math.abs(x2 - 2 / 3) > 1e-12
+      ? bezierParameter(fraction, x1, x2)
+      : fraction
   return cubic(start, start + outValue, end + inValue, end, t)
 }
 

@@ -83,22 +83,38 @@ import { debugLog } from './debug-log.ts'
 import { editor } from './editor.ts'
 import { editingLayer, selectedLayerIds, useUi, type TransformDraft } from './ui-store.ts'
 
+/**
+ * Select joints and controls from any panel. The outliner, timeline and viewport all pick
+ * through here, so the editor's selection is the one every panel reads.
+ */
 export function selectJoints(joints: JointRef[]): void {
   const ui = useUi.getState()
   if (ui.activeTimelineRow?.rowId.startsWith('layer:')) ui.setActiveTimelineRow(null)
   const contact = selectedContact(activeClip(), ui.selectedContact)
   if (contact && (joints.length !== 1 || joints[0]?.control !== contact.effector))
     ui.setSelectedContact(null)
-  const first = joints[0]
-  if (first && joints.every((joint) => joint.characterId === first.characterId)) {
-    const { doc, playhead } = editor.getState()
-    const active = doc.clips.find((clip) => clip.id === playhead.clipId)
-    if (active?.characterId !== first.characterId) {
-      const clip = sceneClip(editor.getState(), first.characterId)
-      editor.setPlayhead({ clipId: clip?.id ?? null, frame: playhead.frame })
-    }
-  }
+  showObjects(joints.map((joint) => joint.characterId))
   editor.select(joints)
+}
+
+/** Select whole objects by character id, as the outliner's object rows and the timeline's object row do. */
+export function selectObjects(ids: string[]): void {
+  const ui = useUi.getState()
+  if (ui.activeTimelineRow?.rowId.startsWith('layer:')) ui.setActiveTimelineRow(null)
+  if (ui.selectedContact) ui.setSelectedContact(null)
+  showObjects(ids)
+  editor.selectObjects(ids)
+}
+
+/** Open the timeline on the one object a selection belongs to. */
+function showObjects(ids: readonly string[]) {
+  const first = ids[0]
+  if (first === undefined || ids.some((id) => id !== first)) return
+  const { doc, playhead } = editor.getState()
+  const active = doc.clips.find((clip) => clip.id === playhead.clipId)
+  if (active?.characterId === first) return
+  const clip = sceneClip(editor.getState(), first)
+  editor.setPlayhead({ clipId: clip?.id ?? null, frame: playhead.frame })
 }
 
 export function selectLayer(id: string): void {
@@ -106,7 +122,11 @@ export function selectLayer(id: string): void {
   if (!clip) return
   const { doc, selection } = editor.getState()
   const character = doc.characters.find((item) => item.id === clip.characterId)
-  if (character && !selection.joints.some((ref) => ref.characterId === character.id)) {
+  if (
+    character &&
+    !selection.objects.includes(character.id) &&
+    !selection.joints.some((ref) => ref.characterId === character.id)
+  ) {
     const joint = clip.layers?.find((l) => l.id === id)?.tracks[0]?.joint ?? 0
     if (character.skeleton.joints[joint]) selectJoints([{ characterId: character.id, joint }])
   }
@@ -330,7 +350,7 @@ function fkReset(
   return limbJoints(character, control)
 }
 
-function limbJoints(character: Character, control: ControlId): number[] {
+export function limbJoints(character: Character, control: ControlId): number[] {
   const limb = controlLimb(control)
   return character.rig?.components.find(({ id }) => id === limb)?.joints ?? []
 }
@@ -1116,9 +1136,10 @@ function rangeKeyCommands(
   return commands
 }
 
-export function deleteObjects(explicitIds: readonly string[] = []): boolean {
+/** Delete the selected objects, and the primitives whose joint is selected. */
+export function deleteObjects(): boolean {
   const { doc, selection } = editor.getState()
-  const ids = new Set(explicitIds)
+  const ids = new Set(selection.objects)
   for (const ref of selection.joints) {
     const character = findCharacter(doc, ref.characterId)
     if (character && primitiveShape(character.source.uri)) ids.add(character.id)

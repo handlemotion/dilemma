@@ -21,7 +21,8 @@ export function InspectorSection({
   const expanded = useUi((state) => state.inspectorExpansion[id] ?? defaultExpanded)
   return (
     <article aria-labelledby={railId} className="border-b border-line">
-      <h2>
+      {/* The header stays at the top of the panel while its properties scroll under it. */}
+      <h2 className="sticky top-0 z-10 bg-panel">
         <button
           id={railId}
           type="button"

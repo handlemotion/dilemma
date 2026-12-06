@@ -24,9 +24,12 @@ export function ToolTip({
   shortcut,
   badge,
   demo,
+  disabled = false,
   children,
 }: {
   label: string
+  /** Keeps the tooltip shut, such as while its control is dragged. */
+  disabled?: boolean
   hint?: string | undefined
   shortcut?: string | undefined
   /** A short tag where the shortcut goes, such as Soon for a tool that is not ready. */
@@ -35,7 +38,7 @@ export function ToolTip({
   children: ReactElement
 }) {
   return (
-    <Tooltip.Root>
+    <Tooltip.Root disabled={disabled}>
       {/* The span takes the hover, since a disabled button gets no pointer events. */}
       <Tooltip.Trigger
         delay={TIP_DELAY}
@@ -57,10 +60,9 @@ export function ToolTip({
               {shortcut && <kbd className="tool-tip-key">{shortcut}</kbd>}
               {badge && <span className="tool-tip-key">{badge}</span>}
             </span>
-            {demo ? (
-              <span className="tool-tip-text">{toolDemoText[demo]}</span>
-            ) : (
-              hint && <span className="tool-tip-hint">{hint}</span>
+            {demo && <span className="tool-tip-text">{toolDemoText[demo]}</span>}
+            {hint && (
+              <span className={demo ? 'tool-tip-text tool-tip-hint' : 'tool-tip-hint'}>{hint}</span>
             )}
           </Tooltip.Popup>
         </Tooltip.Positioner>

@@ -5,6 +5,7 @@ import {
   emptyDocument,
   setSceneTiming,
   type Character,
+  type Transform,
   type TransformKey,
 } from '@dilemma/core'
 import { afterEach, expect, it } from 'vitest'
@@ -16,6 +17,8 @@ import {
   newAnimationLayer,
   selectedLayers,
   selectJoints,
+  selectObjects,
+  deleteObjects,
   selectLayerHeader,
   keyProperty,
   togglePropertyKey,
@@ -23,6 +26,7 @@ import {
   toggleAxisKey,
   toggleLayers,
 } from './animation.ts'
+import { timelineRows } from './components/timeline-tracks.ts'
 import { editor, stepEditHistory } from './editor.ts'
 import { useUi } from './ui-store.ts'
 
@@ -380,3 +384,145 @@ it('picks layers with Shift and Cmd and edits them together', () => {
   expect(stepEditHistory('undo')).toBe(true)
   expect(activeClip()!.layers).toHaveLength(6)
 })
+
+it('lets go of timeline picks on a joint once any panel picks another joint', () => {
+  const character: Character = {
+    id: 'rig',
+    name: 'Rig',
+    source: { uri: 'rig.glb' },
+    skeleton: {
+      joints: [
+        { id: 'root', name: 'Root', parent: -1, rest: rest() },
+        { id: 'arm', name: 'Arm', parent: 0, rest: rest() },
+      ],
+    },
+  }
+  const clip = {
+    id: 'take',
+    name: 'Take',
+    characterId: character.id,
+    ...emptyDocument().sceneTiming,
+    tracks: [],
+  }
+  editor.load({ ...emptyDocument(), characters: [character], clips: [clip] })
+  editor.setPlayhead({ clipId: clip.id, frame: 4 })
+  const root = { characterId: character.id, joint: 0 }
+  const arm = { characterId: character.id, joint: 1 }
+  for (const joint of [root, arm]) {
+    selectJoints([joint])
+    keyProperty({ layerId: undefined, joint: joint.joint, property: 'translations' })
+  }
+  const row = timelineRows(character, activeClip()!).find((entry) => entry.joint === 0)!
+  const pick = () => {
+    useUi.setState({
+      activeTimelineRow: { clipId: clip.id, rowId: row.id },
+      timelineRange: { clipId: clip.id, rowId: row.id, anchor: 4, edge: 4 },
+    })
+  }
+
+  // The timeline picks the root's row and key, then the root, the way a row click does.
+  pick()
+  selectJoints([root])
+  expect(picks().every(Boolean)).toBe(true)
+  // Adding the arm in the viewport or outliner keeps them.
+  selectJoints([root, arm])
+  expect(picks().every(Boolean)).toBe(true)
+  // Picking the arm alone lets them go.
+  selectJoints([arm])
+  expect(picks()).toEqual([null, null])
+
+  // Picking the whole object lets the joints go, keeps the object's own row, and outlines it.
+  pick()
+  useUi.setState({ activeTimelineRow: { clipId: clip.id, rowId: 'character' } })
+  selectObjects([character.id])
+  expect(editor.getState().selection).toEqual({ joints: [], objects: [character.id] })
+  expect(picks()).toEqual([{ clipId: clip.id, rowId: 'character' }, null])
+
+  // A scene without the take lets go of picks on its rows.
+  selectJoints([root])
+  pick()
+  editor.load({ ...emptyDocument(), characters: [character] })
+  expect(picks()).toEqual([null, null])
+})
+
+it('keeps one selected property across the timeline, inspector and viewport tool', () => {
+  expect([useUi.getState().selectedProperty, useUi.getState().transformMode]).toEqual([
+    'rotations',
+    'rotate',
+  ])
+  // A tool in the viewport picks the property it edits.
+  useUi.getState().setTransformMode('translate')
+  expect(useUi.getState().selectedProperty).toBe('translations')
+  // A property row in the timeline or a section in the inspector picks its tool.
+  useUi.getState().selectProperty('scales')
+  expect(useUi.getState().transformMode).toBe('scale')
+  // The IK row has no tool of its own, so the tool stays.
+  useUi.getState().selectProperty('ikTarget')
+  expect([useUi.getState().selectedProperty, useUi.getState().transformMode]).toEqual([
+    'ikTarget',
+    'scale',
+  ])
+  // Rig setup holds the rotate tool.
+  useUi.setState({ transformMode: 'rotate', rigSetup: {} as never })
+  useUi.getState().selectProperty('translations')
+  expect([useUi.getState().selectedProperty, useUi.getState().transformMode]).toEqual([
+    'translations',
+    'rotate',
+  ])
+})
+
+it('lets go of picked curve keys when another take opens', () => {
+  const box: Character = {
+    id: 'box',
+    name: 'Box',
+    source: { uri: 'primitive:cube' },
+    skeleton: { joints: [{ id: 'root', name: 'Object', parent: -1, rest: rest() }] },
+  }
+  const ball = { ...box, id: 'ball', name: 'Ball' }
+  const clips = [box, ball].map((object) => ({
+    ...emptyDocument().sceneTiming,
+    characterId: object.id,
+    id: object.id + '-take',
+    name: 'Take',
+    tracks: [],
+  }))
+  editor.load({ ...emptyDocument(), characters: [box, ball], clips })
+  selectJoints([{ characterId: box.id, joint: 0 }])
+  // Both objects have a root at joint 0, so the same point would land on the ball's curve.
+  const point = { curve: JSON.stringify([null, 0, 'rotations', 0]), frame: 4 }
+  useUi.getState().setCurveSelection([point])
+  selectJoints([{ characterId: box.id, joint: 0 }])
+  expect(useUi.getState().curveSelection).toEqual([point])
+  selectJoints([{ characterId: ball.id, joint: 0 }])
+  expect(editor.getState().playhead.clipId).toBe('ball-take')
+  expect(useUi.getState().curveSelection).toEqual([])
+})
+
+it('deletes the objects picked in the outliner or the timeline', () => {
+  const box: Character = {
+    id: 'box',
+    name: 'Box',
+    source: { uri: 'primitive:cube' },
+    skeleton: {
+      joints: [
+        {
+          id: 'root',
+          name: 'Root',
+          parent: -1,
+          rest: { translation: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+        },
+      ],
+    },
+  }
+  const rig: Character = { ...box, id: 'rig', name: 'Rig', source: { uri: 'rig.glb' } }
+  editor.load({ ...emptyDocument(), characters: [box, rig] })
+  expect(deleteObjects()).toBe(false)
+  selectObjects(['rig'])
+  expect(deleteObjects()).toBe(true)
+  expect(editor.getState().doc.characters.map(({ id }) => id)).toEqual(['box'])
+  expect(editor.getState().selection.objects).toEqual([])
+})
+
+const rest = (): Transform => ({ translation: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] })
+
+const picks = () => [useUi.getState().activeTimelineRow, useUi.getState().timelineRange]

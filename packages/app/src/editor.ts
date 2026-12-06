@@ -1,12 +1,54 @@
-import { setSceneWorkArea, Editor, sceneClip, type EditorState } from '@dilemma/core'
+import { setSceneWorkArea, Editor, sceneClip, type EditorState, type JointRef } from '@dilemma/core'
 import { useSyncExternalStore } from 'react'
-import { useUi } from './ui-store.ts'
+import { timelineRows } from './components/timeline-tracks.ts'
+import { useUi, type TimelineRowRef } from './ui-store.ts'
 
 /** The one editor for this window. Document, command log, selection and playhead live here. */
 export const editor = new Editor()
 
+/** The joint a timeline row stands for, as the timeline listed it in `state`. */
+function rowJoint(state: EditorState, { clipId, rowId }: TimelineRowRef): JointRef | null {
+  const clip = state.doc.clips.find(({ id }) => id === clipId)
+  const character = clip && state.doc.characters.find(({ id }) => id === clip.characterId)
+  if (!clip || !character) return null
+  const selected = state.selection.joints
+    .filter((ref) => ref.characterId === character.id)
+    .map((ref) => ref.joint)
+  const joint = timelineRows(character, clip, { selected }).find(({ id }) => id === rowId)?.joint
+  return joint == null ? null : { characterId: character.id, joint }
+}
+
+/**
+ * Keep the timeline's picks on what the editor selects. Picking a joint in any panel lets go of
+ * a row or keys that belong to a joint no longer selected, and opening another object's take
+ * lets go of the last take's picks, even while the timeline is closed.
+ */
+function followSelection(state: EditorState, before: EditorState) {
+  const ui = useUi.getState()
+  const clipId = state.playhead.clipId
+  const kept = (ref: TimelineRowRef) => {
+    if (ref.clipId !== clipId) return false
+    if (state.selection === before.selection) return true
+    const joint = rowJoint(before, ref)
+    return (
+      !joint ||
+      state.selection.joints.some(
+        (pick) => pick.characterId === joint.characterId && pick.joint === joint.joint,
+      )
+    )
+  }
+  const patch: Partial<typeof ui> = {}
+  if (ui.activeTimelineRow && !kept(ui.activeTimelineRow)) patch.activeTimelineRow = null
+  if (ui.timelineRange && !kept(ui.timelineRange)) patch.timelineRange = null
+  // Curve points name a joint, property and axis but not a take, so they'd land on the next one.
+  if (ui.curveSelection.length && clipId !== before.playhead.clipId) patch.curveSelection = []
+  if (Object.keys(patch).length) useUi.setState(patch)
+}
+
 let previous = editor.getState()
 editor.subscribe((state) => {
+  if (state.selection !== previous.selection || state.playhead.clipId !== previous.playhead.clipId)
+    followSelection(state, previous)
   const ui = useUi.getState()
   if (ui.historyPreview !== null && state.history !== previous.history)
     useUi.setState({ historyPreview: null })
@@ -69,6 +111,17 @@ editor.subscribe((state) => {
   }
   previous = state
 })
+
+/** The joint selection as it stood when the active timeline row was picked. */
+let rowSelection = editor.getState().selection
+useUi.subscribe((ui, prev) => {
+  if (ui.activeTimelineRow !== prev.activeTimelineRow) rowSelection = editor.getState().selection
+})
+
+/** Whether the joint selection changed after the active timeline row was picked. */
+export function selectedSinceRow(selection = editor.getState().selection): boolean {
+  return selection !== rowSelection
+}
 
 /** Finish undoing a manual pose on this frame before stepping through document edits. */
 export function stepEditHistory(direction: 'undo' | 'redo'): boolean {

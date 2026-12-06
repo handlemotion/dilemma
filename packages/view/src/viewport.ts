@@ -167,7 +167,9 @@ export class Viewport {
   private assets: ReadonlyMap<string, ViewCharacter> = new Map()
   private clips = new WeakMap<Clip, CompiledClip>()
   private state: EditorState | null = null
+  /** The pending frame; 0 while the view is still and nothing is drawn. */
   private raf = 0
+  private input: AbortController = new AbortController()
   private resize: ResizeObserver
   private selectionPointer: SelectionPointer | null = null
   private frameTimes: number[] = []
@@ -200,12 +202,31 @@ export class Viewport {
     canvas.addEventListener('lostpointercapture', this.onPointerCancel)
     this.resize = new ResizeObserver(() => this.onResize())
     this.resize.observe(canvas)
+    // Draw only when something changes. Input reaches the camera controls and the gizmo's
+    // hover from these events; everything else arrives through the public methods.
+    const around = canvas.parentElement ?? canvas
+    for (const type of ['pointerdown', 'pointermove', 'pointerup', 'wheel'] as const) {
+      around.addEventListener(type, this.invalidate, {
+        capture: true,
+        passive: true,
+        signal: this.input.signal,
+      })
+    }
+    canvas.addEventListener('webglcontextrestored', this.invalidate, { signal: this.input.signal })
     this.onResize()
+  }
+
+  /** Draw a frame soon. Calls before that frame share it. Waking from idle restarts the clock. */
+  readonly invalidate = (): void => {
+    if (this.raf) return
+    this.last = performance.now()
     this.raf = requestAnimationFrame(this.tick)
   }
 
   dispose(): void {
     cancelAnimationFrame(this.raf)
+    this.raf = 0
+    this.input.abort()
     this.resize.disconnect()
     this.rig.dispose()
     this.gizmo.dispose()
@@ -227,15 +248,24 @@ export class Viewport {
   }
 
   setNavigation(preferences: NavigationPreferences): void {
+    this.invalidate()
     this.rig.setPreferences(preferences)
   }
 
   beginCameraDrag(action: CameraDrag): ((deltaX: number, deltaY: number) => void) | null {
     if (this.selectionPointer || this.gizmo.dragging) return null
-    return this.rig.beginShortcutDrag(action)
+    const drag = this.rig.beginShortcutDrag(action)
+    return (
+      drag &&
+      ((deltaX, deltaY) => {
+        drag(deltaX, deltaY)
+        this.invalidate()
+      })
+    )
   }
 
   setDisplay({ cameraLocked, floorGrid, shading, skeletonInPose }: ViewportDisplay): void {
+    this.invalidate()
     this.skeletonInPose = skeletonInPose
     const lockChanged = cameraLocked !== this.cameraLocked
     this.cameraLocked = cameraLocked
@@ -248,20 +278,24 @@ export class Viewport {
 
   /** Objects that stay drawn but can't be picked, posed or marquee-selected in the viewport. */
   setLocked(ids: ReadonlySet<string>): void {
+    this.invalidate()
     this.locked = ids
     if (this.state) this.paintSelection(this.state)
   }
 
   setAssets(assets: ReadonlyMap<string, ViewCharacter>): void {
+    this.invalidate()
     this.assets = assets
     if (this.state) this.sync(this.state)
   }
 
   setMotionTrail(data: MotionTrailData | null): void {
+    this.invalidate()
     this.motionTrail.setData(data)
   }
 
   setState(state: EditorState, autoFrame = true): void {
+    this.invalidate()
     const previous = this.state
     this.state = state
     if (!previous || previous.doc !== state.doc) this.sync(state, autoFrame)
@@ -295,11 +329,13 @@ export class Viewport {
   }
 
   setTransformMode(mode: TransformMode): void {
+    this.invalidate()
     this.transformMode = mode
     this.gizmo.setMode(mode)
   }
 
   setRigSetupPreview(preview: RigSetupPreview | null): void {
+    this.invalidate()
     const previous = this.setupPreview
     if (Boolean(preview) !== Boolean(previous)) {
       this.cancelTransform('rig setup changed')
@@ -344,6 +380,7 @@ export class Viewport {
   }
 
   setRigSetupSpace(space: RigSetupSpace): void {
+    this.invalidate()
     if (space.right === this.setupSpace?.right && space.bottom === this.setupSpace.bottom) return
     const animate = this.setupSpace === null && this.animateCamera
     this.setupSpace = space
@@ -407,6 +444,7 @@ export class Viewport {
   }
 
   setTransformPreviews(previews: readonly TransformPreview[]): void {
+    this.invalidate()
     this.transformPreviews.clear()
     for (const [id, entry] of this.entries) {
       const edits = previews
@@ -418,12 +456,14 @@ export class Viewport {
   }
 
   cancelTransform(reason?: string): boolean {
+    this.invalidate()
     const cancelled = this.gizmo.cancel(undefined, reason)
     if (cancelled) this.clearSelectionPointer()
     return cancelled
   }
 
   cancelSelection(): boolean {
+    this.invalidate()
     const pointer = this.selectionPointer
     if (!pointer) return false
     this.clearSelectionPointer()
@@ -433,6 +473,7 @@ export class Viewport {
 
   /** Frame selected handles or joints, or fit the visible character meshes. */
   frameSelection(): void {
+    this.invalidate()
     if (this.setupPreview) {
       this.frameRigSetup()
       return
@@ -440,10 +481,7 @@ export class Viewport {
     const points: Vector3[] = []
     const selected = this.state?.selection.joints ?? []
     if (!selected.length) {
-      const bounds = new Box3()
-      for (const { assets } of this.entries.values()) {
-        bounds.expandByObject(assets.root, true)
-      }
+      const bounds = this.objectBounds()
       if (!bounds.isEmpty()) points.push(bounds.min, bounds.max)
     }
     for (const ref of selected) {
@@ -559,20 +597,25 @@ export class Viewport {
       )
       entry.overlay.setSelected(set)
       const control = this.selectedPoseControl(entry)?.control
+      // A picked object outlines all of its skin, the way its joints would together.
+      const whole = state.selection.objects.includes(entry.character.id)
       this.outline.select(
         entry.assets.root,
         this.setupPreview || entry.character.hidden
           ? new Set()
-          : outlinedJoints(entry.skeleton, set, control),
+          : whole
+            ? new Set(entry.character.skeleton.joints.keys())
+            : outlinedJoints(entry.skeleton, set, control),
       )
     }
   }
 
   private tick = (now: number) => {
-    this.raf = requestAnimationFrame(this.tick)
+    this.raf = 0
     const start = performance.now()
+    let moving = false
     if (!this.gizmo.dragging && !this.selectionPointer?.direct) {
-      this.rig.update((start - this.last) / 1000)
+      moving = this.rig.update((start - this.last) / 1000)
     }
     this.camera.updateMatrixWorld()
     this.last = start
@@ -583,6 +626,10 @@ export class Viewport {
     this.frameTimes.push(now)
     while (this.frameTimes.length > 0 && now - this.frameTimes[0]! > 1000) this.frameTimes.shift()
     this.stats.fps = this.frameTimes.length
+    // Keep drawing while the camera eases or a drag is under way. A frame that continues an
+    // animation keeps `last` at this frame's start, so the camera's step includes render time.
+    if (!this.raf && (moving || this.rig.active || this.gizmo.dragging || this.selectionPointer))
+      this.raf = requestAnimationFrame(this.tick)
   }
 
   /**
@@ -732,6 +779,7 @@ export class Viewport {
     this.renderer.setSize(width, height, false)
     this.camera.aspect = width / height
     this.camera.updateProjectionMatrix()
+    this.invalidate()
     if (this.setupPreview && this.setupSpace) this.frameRigSetup(false)
   }
 
@@ -968,9 +1016,23 @@ export class Viewport {
     return best?.ref ?? null
   }
 
-  /** The middle of the selected joints, for the view to turn about. */
+  /** The meshes of the selected objects, or of every object when none is selected. */
+  private objectBounds(): Box3 {
+    const picked = this.state?.selection.objects ?? []
+    const bounds = new Box3()
+    for (const { assets, character } of this.entries.values()) {
+      if (!picked.length || picked.includes(character.id)) bounds.expandByObject(assets.root, true)
+    }
+    return bounds
+  }
+
+  /** The middle of the selected joints or objects, for the view to turn about. */
   private selectionCenter(): Vector3 | null {
     if (this.setupPreview) return null
+    if (this.state?.selection.objects.length) {
+      const bounds = this.objectBounds()
+      return bounds.isEmpty() ? null : bounds.getCenter(new Vector3())
+    }
     const selected = this.state?.selection.joints ?? []
     if (selected.length === 0) return null
     const center = new Vector3()

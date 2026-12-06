@@ -7,6 +7,7 @@ import {
   deleteObjects,
   editSelectedLayer,
   selectedLayers,
+  selectJoints,
   keySelection,
   toggleAnimatedProperties,
   newAnimationLayer,
@@ -483,7 +484,7 @@ function useShortcuts(run: (action: MenuAction) => void): void {
       } else if (e.key === 'f' && !mod) run('frame')
       else if (e.key === 'Escape') {
         const viewport = activeViewport()
-        if (!viewport?.cancelTransform() && !viewport?.cancelSelection()) editor.select([])
+        if (!viewport?.cancelTransform() && !viewport?.cancelSelection()) selectJoints([])
       } else if (e.key.toLowerCase() === 's' && !mod && !e.altKey && !e.repeat) keySelection()
       else if (e.key.toLowerCase() === 'u' && !mod && !e.altKey && !e.repeat)
         toggleAnimatedProperties()

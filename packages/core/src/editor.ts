@@ -11,6 +11,8 @@ export interface JointRef {
 
 export interface Selection {
   joints: JointRef[]
+  /** Whole objects, picked by their character id. Never set together with joints. */
+  objects: string[]
 }
 
 export interface Playhead {
@@ -50,7 +52,7 @@ export class Editor {
   constructor(doc: DilemmaDocument = emptyDocument()) {
     this.state = {
       doc,
-      selection: { joints: [] },
+      selection: { joints: [], objects: [] },
       playhead: { clipId: null, frame: doc.sceneTiming.start },
       sceneClips: new Map(),
       canUndo: false,
@@ -118,7 +120,7 @@ export class Editor {
     this.commit(
       {
         doc,
-        selection: { joints: [] },
+        selection: { joints: [], objects: [] },
         playhead: firstPlayhead(doc),
         sceneClips: new Map(),
         history: { steps: [], current: 0 },
@@ -127,8 +129,14 @@ export class Editor {
     )
   }
 
+  /** Select joints and controls. Any picked objects are let go. */
   select(joints: JointRef[]): void {
-    this.commit({ selection: { joints } })
+    this.commit({ selection: { joints, objects: [] } })
+  }
+
+  /** Select whole objects by character id. Any picked joints are let go. */
+  selectObjects(objects: string[]): void {
+    this.commit({ selection: { joints: [], objects } })
   }
 
   setPlayhead(playhead: Partial<Playhead>): void {
@@ -189,7 +197,9 @@ function pruneSelection(selection: Selection, doc: DilemmaDocument): Selection {
     }
     return [ref]
   })
-  return changed ? { joints } : selection
+  const objects = selection.objects.filter((id) => doc.characters.some((c) => c.id === id))
+  if (objects.length !== selection.objects.length) changed = true
+  return changed ? { joints, objects } : selection
 }
 
 /** Resolve an object's take even while another object is being edited. */

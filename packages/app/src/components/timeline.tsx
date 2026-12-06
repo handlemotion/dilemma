@@ -244,10 +244,9 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
     [selection.joints, character?.id],
   )
   const lead = selection.joints.findLast((ref) => ref.characterId === character?.id)
-  const curveProperty = useUi((s) => s.curveProperty)
+  const selectedProperty = useUi((s) => s.selectedProperty)
   const curveRows = useUi((s) => s.curveRows)
   const curveDraft = useUi((s) => s.curveDraft)
-  const transformMode = useUi((s) => s.transformMode)
   const graph = useMemo(() => {
     if (!showCurves) return null
     const layerId = selectedLayer?.id
@@ -276,15 +275,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
       if (!channels.length) {
         const ik = clip.limb?.tip === joint
         const property: KeyProperty =
-          curveProperty && (curveProperty !== 'ikTarget' || ik)
-            ? curveProperty
-            : transformMode === 'translate'
-              ? 'translations'
-              : transformMode === 'scale'
-                ? 'scales'
-                : transformMode === 'ik' && ik
-                  ? 'ikTarget'
-                  : 'rotations'
+          selectedProperty !== 'ikTarget' || ik ? selectedProperty : 'rotations'
         channels = CURVE_AXES.map((axis): CurveChannel => ({ layerId, joint, property, axis }))
       }
     }
@@ -304,8 +295,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
     curveRows,
     selectedLayer,
     lead?.joint,
-    curveProperty,
-    transformMode,
+    selectedProperty,
   ])
   const layerSelection = useUi((s) => s.layerSelection)
   const pickedLayers = useMemo(
@@ -322,7 +312,11 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
     return new Set(
       rows
         .filter((row) => {
-          if (row.id === 'character') return !expanded && selectedJoints.size > 0
+          if (row.id === 'character')
+            return (
+              (!expanded && selectedJoints.size > 0) ||
+              selection.objects.includes(character?.id ?? '')
+            )
           if (row.layer) return pickedLayers.has(row.layer.id)
           return row.axis !== undefined
             ? row.id === activeRow?.rowId && row.owner === selectedLayer?.id
@@ -334,7 +328,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                   )
                 : row.joint !== null &&
                   selectedJoints.has(row.joint) &&
-                  (!row.property || row.property === curveProperty)
+                  (!row.property || row.property === selectedProperty)
         })
         .map((row) => row.id),
     )
@@ -348,7 +342,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
     selected,
     selection.joints,
     character,
-    curveProperty,
+    selectedProperty,
     graph,
   ])
   const selectedRowIndex = rows.findIndex((row) =>
@@ -358,7 +352,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
         ? row.control === selected?.effector
         : row.joint === lead?.joint &&
           row.control === lead?.control &&
-          (!row.property || row.property === curveProperty),
+          (!row.property || row.property === selectedProperty),
   )
   const rangeRow =
     timelineRange?.clipId === clipId
@@ -386,12 +380,6 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
   }, [timecode])
 
   useEffect(() => {
-    const previous = useUi.getState()
-    if (previous.timelineRange && previous.timelineRange.clipId !== clipId)
-      previous.setTimelineRange(null)
-    if (previous.activeTimelineRow && previous.activeTimelineRow.clipId !== clipId)
-      previous.setActiveTimelineRow(null)
-
     function clearSelection(event: KeyboardEvent) {
       if (event.key !== 'Escape' || event.target instanceof HTMLInputElement) return
       const ui = useUi.getState()
@@ -731,7 +719,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
     const id = row?.layer?.id ?? row?.owner
     if (id) selectLayer(id)
     const property = row?.property
-    if (property) useUi.getState().setCurveProperty(property)
+    if (property) useUi.getState().selectProperty(property)
     useUi.getState().setActiveTimelineRow({ clipId, rowId })
   }
 
@@ -1060,14 +1048,16 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
           style={{ scrollPaddingTop: TRACK_HEIGHT }}
         >
           <div
-            className={`timeline-row sticky top-0 z-10 isolate flex items-center border-b border-line bg-panel ${character?.hidden ? '[&_.truncate]:text-faint' : ''}`}
+            className={`timeline-row sticky top-0 z-10 isolate flex items-center border-b border-line bg-panel ${character && allRows.length > 1 ? 'timeline-row-hover' : ''} ${character?.hidden ? '[&_.truncate]:text-faint' : ''}`}
             data-tinted={selectedRows.has(summary.id) ? '' : undefined}
             style={{ height: TRACK_HEIGHT }}
           >
             {character && allRows.length > 1 ? (
+              // The toggle spans the whole row, so its highlight does too. The switches sit
+              // above it on the right, and the name stops short of them.
               <button
                 type="button"
-                className="flex h-full min-w-0 flex-1 items-center gap-1.5 px-2 text-left font-medium text-ink hover:bg-control focus-visible:-outline-offset-2"
+                className="absolute inset-0 flex min-w-0 items-center gap-1.5 pr-16 pl-2 text-left font-medium text-ink focus-visible:-outline-offset-2"
                 data-timeline-track
                 aria-expanded={expanded}
                 aria-controls="timeline-joint-tracks"
@@ -1246,7 +1236,8 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                 // A property's key toggle sits under its parent's chevron and its name lines up
                 // with the parent's name. The axes of an open property indent one step further.
                 const toggleInset = rowIndent(row.depth - 1)
-                const nameInset = toggleInset + 23 + (row.group ? 14 : 0)
+                // The parent's name starts after its 20px chevron and the row's 4px gap.
+                const nameInset = toggleInset + 24 + (row.group ? 14 : 0)
                 const keyedHere = row.frames.includes(frame)
                 const keyAction = `${keyedHere ? 'Remove' : 'Add'} ${row.name} key at frame ${frame}`
                 const keyButton = (onClick: () => void) => (
@@ -1385,7 +1376,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                     return
                   }
                   useUi.getState().setSelectedContact(null)
-                  if (row.id === 'ik') useUi.getState().setCurveProperty('ikTarget')
+                  if (row.id === 'ik') useUi.getState().selectProperty('ikTarget')
                   activateRow(row.id)
                   // Picking a property picks every key on it, ready to move or delete.
                   const first = row.frames[0]
@@ -2118,7 +2109,7 @@ function ObjectSwitches({ id, name, hidden }: { id: string; name: string; hidden
   const eye = `${hidden ? 'Show' : 'Hide'} ${name}`
   const lock = `${locked ? 'Unlock' : 'Lock'} ${name}`
   return (
-    <div className="flex shrink-0 items-center gap-0.5 pr-1.5">
+    <div className="relative z-[1] ml-auto flex shrink-0 items-center gap-0.5 pr-1.5">
       <button
         type="button"
         className="shell-icon size-6"

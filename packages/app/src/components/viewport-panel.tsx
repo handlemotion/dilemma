@@ -107,7 +107,7 @@ export function ViewportPanel() {
         }
         const { joints } = editor.getState().selection
         if (!joint) {
-          if (!additive) editor.select([])
+          if (!additive) selectJoints([])
           return
         }
         if (!additive) return selectJoints([joint])

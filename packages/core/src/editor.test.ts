@@ -232,6 +232,19 @@ describe('Editor', () => {
     expect(editor.getState().selection.joints).toEqual([])
   })
 
+  it('selects objects or joints, never both, and drops objects that no longer exist', () => {
+    const editor = new Editor()
+    editor.run(addCharacter(character('a')))
+    editor.select([{ characterId: 'a', joint: 0 }])
+    editor.selectObjects(['a'])
+    expect(editor.getState().selection).toEqual({ joints: [], objects: ['a'] })
+    editor.select([{ characterId: 'a', joint: 0 }])
+    expect(editor.getState().selection.objects).toEqual([])
+    editor.selectObjects(['a'])
+    editor.undo()
+    expect(editor.getState().selection.objects).toEqual([])
+  })
+
   it('keeps the playhead on integer frames', () => {
     const editor = new Editor()
     editor.run(addCharacter(character('a'), [clip('c', 'a')]))

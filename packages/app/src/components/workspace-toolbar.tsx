@@ -8,7 +8,7 @@ export function WorkspaceToolbar({ run }: { run(action: MenuAction): void }) {
       data-animation-tools
       role="toolbar"
       aria-label="Workspace tools"
-      className="workspace-tools col-span-full row-start-2 flex min-w-0 items-center gap-0.5 overflow-x-auto border-b border-line bg-panel px-2"
+      className="workspace-tools col-span-full row-start-2 flex h-9 min-w-0 items-center justify-start overflow-x-auto border-b border-line bg-panel px-2"
     >
       <ProjectTools run={run} />
       <ViewportTransformTools />

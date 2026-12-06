@@ -45,6 +45,7 @@ import {
   type TransformKey,
   type TransformChannel,
   type PoseKey,
+  type KeyChannel,
 } from '@dilemma/core'
 import {
   canSolveLimb,
@@ -67,6 +68,7 @@ import {
   groupKey,
   hasPoint,
 } from './components/curve-channels.ts'
+import { channelValue } from './components/curve-channels.ts'
 import { timelineRows } from './components/timeline-tracks.ts'
 import { debugLog } from './debug-log.ts'
 import { editor } from './editor.ts'
@@ -400,11 +402,7 @@ export function resetSelection(): void {
       key: { channel: 'rotations', value: character.skeleton.joints[joint]!.rest.rotation },
     }))
     ui.setPlaying(false)
-    if (ui.autoKey) runKey(character.id, frame, keys, [], label)
-    else
-      stageTransforms(
-        keys.map(({ joint, key }) => ({ joint: { characterId: character.id, joint }, key })),
-      )
+    commitEdits(character.id, frame, keys, [], label, lead, true)
     return
   }
   if (control) {
@@ -427,12 +425,7 @@ export function resetSelection(): void {
         ? [{ joint: lead.joint, key: { channel: 'rotations', value: rest.rotation } }]
         : []
     ui.setPlaying(false)
-    if (ui.autoKey) runKey(character.id, frame, keys, controlKeys, label)
-    else
-      stageTransforms([
-        ...keys.map(({ key }) => ({ joint: lead, key })),
-        ...controlKeys.map((key) => ({ joint: lead, key })),
-      ])
+    commitEdits(character.id, frame, keys, controlKeys, label, lead)
     return
   }
 
@@ -451,11 +444,91 @@ export function resetSelection(): void {
     )
   }
   ui.setPlaying(false)
-  if (ui.autoKey) runKey(character.id, frame, keys, [], label)
-  else
-    stageTransforms(
-      keys.map(({ joint, key }) => ({ joint: { characterId: character.id, joint }, key })),
-    )
+  commitEdits(character.id, frame, keys, [], label, lead)
+}
+
+/** Adds a key at the playhead to one axis of a property, or removes the key already there. */
+export function toggleAxisKey(target: {
+  layerId: string | undefined
+  joint: number
+  property: TransformChannel
+  axis: CurveAxis
+}): void {
+  const clip = activeClip()
+  const character = clip && findCharacter(editor.getState().doc, clip.characterId)
+  const ui = useUi.getState()
+  if (!clip || !character || ui.rigSetup || ui.transformDraft) return
+  const { layerId, joint, property, axis } = target
+  const frame = keyFrame()
+  const curves: AxisCurves = [
+    ...axisCurves(keyChannel(clipForLayer(clip, layerId), joint, property), property),
+  ]
+  const keys = curves[axis]
+  const name = `${{ translations: 'position', rotations: 'rotation', scales: 'scale' }[property]} ${'XYZ'[axis]}`
+  let label: string
+  if (keys.some((key) => key.frame === frame)) {
+    curves[axis] = keys.filter((key) => key.frame !== frame)
+    label = `Remove ${name} key at frame ${frame}`
+  } else {
+    const value = channelValue(clip, character.skeleton.joints[joint]!.rest, target, frame)
+    const previous = keys.findLast((key) => key.frame <= frame)
+    const entry = { frame, value, interpolation: previous?.interpolation ?? ('linear' as const) }
+    curves[axis] = [...keys, entry].toSorted((a, b) => a.frame - b.frame)
+    label = `Key ${name} at frame ${frame}`
+  }
+  ui.setPlaying(false)
+  editor.run(setAxisCurves(clip.id, joint, property, curves, label, layerId))
+}
+
+function channelHasKeys(channel: KeyChannel | undefined): boolean {
+  return !!(channel?.curves?.some((axis) => axis.length) || channel?.frames?.length)
+}
+
+/** Key All Changes keys every edit. Otherwise an edit keys only a property that already has keys. */
+export function keysEdit(characterId: string, joint: number, key: PoseKey): boolean {
+  if (useUi.getState().autoKey) return true
+  const clip = activeClip()
+  if (clip?.characterId !== characterId) return false
+  if (key.channel === 'control') return channelHasKeys(clip.controls?.[key.control])
+  if (key.channel === 'ikTarget')
+    return clip.limb?.tip === joint && channelHasKeys(clip.limb.targets)
+  const tracks = (editingLayer(clip) ?? clip).tracks
+  return channelHasKeys(tracks.find((track) => track.joint === joint)?.[key.channel])
+}
+
+/**
+ * Keys the edits to animated properties and stages the rest. `together` keys or stages
+ * the whole group at once, so a limb never ends up half keyed.
+ */
+function commitEdits(
+  characterId: string,
+  frame: number,
+  keys: readonly JointKey[],
+  controlKeys: readonly ControlKey[],
+  label: string | undefined,
+  controlRef: JointRef,
+  together = false,
+): void {
+  const keyed = (joint: number, key: PoseKey) => keysEdit(characterId, joint, key)
+  const any =
+    keys.some(({ joint, key }) => keyed(joint, key)) ||
+    controlKeys.some((key) => keyed(controlRef.joint, key))
+  const keyNow = together ? (any ? keys : []) : keys.filter(({ joint, key }) => keyed(joint, key))
+  const controlNow = together
+    ? any
+      ? controlKeys
+      : []
+    : controlKeys.filter((key) => keyed(controlRef.joint, key))
+  if (keyNow.length || controlNow.length) runKey(characterId, frame, keyNow, controlNow, label)
+  const staged = [
+    ...keys
+      .filter((edit) => !keyNow.includes(edit))
+      .map(({ joint, key }) => ({ joint: { characterId, joint }, key })),
+    ...controlKeys
+      .filter((key) => !controlNow.includes(key))
+      .map((key) => ({ joint: controlRef, key })),
+  ]
+  if (staged.length) stageTransforms(staged)
 }
 
 function stageTransforms(edits: readonly { joint: JointRef; key: PoseKey }[]): void {
@@ -894,7 +967,7 @@ export function beginTransform(joint: JointRef) {
         field &&
         layer &&
         clip?.characterId === joint.characterId &&
-        (forceKey || current.autoKey) &&
+        (forceKey || keysEdit(joint.characterId, joint.joint, key)) &&
         key.channel !== 'control' &&
         key.channel !== 'ikTarget'
       ) {
@@ -914,6 +987,12 @@ export function beginTransform(joint: JointRef) {
           curves[field.axis] = [...keys.filter((k) => k.frame !== draft.frame), entry].toSorted(
             (a, b) => a.frame - b.frame,
           )
+          const staged = current.unkeyedTransforms.filter(
+            (edit) =>
+              edit.joint.characterId !== joint.characterId ||
+              edit.joint.joint !== joint.joint ||
+              !sameChannel(edit.key, key),
+          )
           editor.run(
             setAxisCurves(
               clip.id,
@@ -924,6 +1003,8 @@ export function beginTransform(joint: JointRef) {
               layer.id,
             ),
           )
+          // Writing the curve rebuilds the clip, which drops staged edits; keep the others.
+          if (staged.length) useUi.getState().setUnkeyedTransforms(staged)
           return
         }
       }
@@ -943,18 +1024,15 @@ export function beginTransform(joint: JointRef) {
         })
         if (!keys.length && !controlKeys.length) return
         const label = `Pose ${CONTROL_LABELS[key.control].toLowerCase()} at frame ${draft.frame}`
-        if (forceKey || current.autoKey) runKey(character.id, draft.frame, keys, controlKeys, label)
+        if (forceKey) runKey(character.id, draft.frame, keys, controlKeys, label)
         else {
-          const ref = (index: number) => ({ characterId: character.id, joint: index })
           const hips = character.rig && controlKeys.length ? controlJoint(character.rig) : -1
-          stageTransforms([
-            ...keys.map(({ joint: index, key: edit }) => ({ joint: ref(index), key: edit })),
-            ...controlKeys.map((edit) => ({ joint: ref(hips), key: edit })),
-          ])
+          const ref = { characterId: character.id, joint: hips }
+          commitEdits(character.id, draft.frame, keys, controlKeys, label, ref, true)
         }
         return
       }
-      if (forceKey || current.autoKey) {
+      if (forceKey || keysEdit(joint.characterId, joint.joint, key)) {
         runKey(
           joint.characterId,
           draft.frame,

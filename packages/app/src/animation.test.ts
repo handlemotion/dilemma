@@ -16,6 +16,7 @@ import {
   selectedLayers,
   selectJoints,
   selectLayerHeader,
+  toggleAxisKey,
   toggleLayers,
 } from './animation.ts'
 import { editor, stepEditHistory } from './editor.ts'
@@ -26,7 +27,7 @@ afterEach(() => {
   useUi.setState(useUi.getInitialState())
 })
 
-it('keeps manual pose edits off the timeline until keyed and discards them on seek', () => {
+it('keys edits to animated properties and stages the rest until keyed or a seek', () => {
   const character: Character = {
     id: 'rig',
     name: 'Rig',
@@ -78,15 +79,62 @@ it('keeps manual pose edits off the timeline until keyed and discards them on se
   ])
   expect(useUi.getState().unkeyedTransforms).toHaveLength(0)
 
+  // Translation has keys now, so editing it keys at once.
   pose({ channel: 'translations', value: [10, 20, 30] })
+  expect(activeClip()?.tracks[0]?.translations).toEqual({ frames: [7], values: [10, 20, 30] })
+  expect(useUi.getState().unkeyedTransforms).toHaveLength(0)
+  // Rotation has none, so the edit stays staged and a seek discards it.
+  pose({ channel: 'rotations', value: [0, 0, 1, 0] })
+  expect(useUi.getState().unkeyedTransforms).toHaveLength(1)
+  expect(activeClip()?.tracks[0]?.rotations).toBeUndefined()
   editor.setPlayhead({ frame: 8 })
+  expect(useUi.getState().unkeyedTransforms).toHaveLength(0)
   keySelection()
-  expect(activeClip()?.tracks[0]?.translations).toEqual({ frames: [7], values: [1, 2, 3] })
+  expect(activeClip()?.tracks[0]?.translations).toEqual({ frames: [7], values: [10, 20, 30] })
   expect(activeClip()?.tracks[0]?.rotations?.frames).toEqual([8])
+  expect(editor.undo()).toBe(true)
   expect(editor.undo()).toBe(true)
   expect(editor.undo()).toBe(true)
   expect(activeClip()).toBeUndefined()
 })
+
+it('adds and removes a key on one axis at the playhead', () => {
+  const character: Character = {
+    id: 'rig',
+    name: 'Rig',
+    source: { uri: 'rig.glb' },
+    skeleton: {
+      joints: [
+        {
+          id: 'root',
+          name: 'Root',
+          parent: -1,
+          rest: { translation: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+        },
+      ],
+    },
+  }
+  const joint = { characterId: character.id, joint: 0 }
+  editor.load({ ...emptyDocument(), characters: [character] })
+  selectJoints([joint])
+  const edit = beginTransform(joint)
+  edit.preview({ channel: 'translations', value: [0, 2, 0] })
+  edit.finish(true, true)
+  editor.setPlayhead({ frame: 5 })
+  const target = { layerId: undefined, joint: 0, property: 'translations', axis: 1 } as const
+  toggleAxisKey(target)
+  expect(positionY()?.map(({ frame, value }) => [frame, value])).toEqual([
+    [0, 2],
+    [5, 2],
+  ])
+  expect(editor.getState().history.steps.at(-1)).toBe('Key position Y at frame 5')
+  toggleAxisKey(target)
+  expect(positionY()?.map(({ frame }) => frame)).toEqual([0])
+})
+
+function positionY() {
+  return activeClip()?.tracks[0]?.translations?.curves?.[1]
+}
 
 it('records the destination clip and frame for first-key and new-layer history steps', () => {
   const character: Character = {

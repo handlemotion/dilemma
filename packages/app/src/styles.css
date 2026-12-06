@@ -179,6 +179,18 @@ body {
     opacity: 0.6;
   }
 
+  .timeline-crumb {
+    @apply flex h-6 min-w-0 items-center truncate rounded-md px-1.5 font-medium text-muted;
+  }
+
+  button.timeline-crumb {
+    @apply enabled:hover:bg-control enabled:hover:text-ink;
+  }
+
+  .timeline-crumb[aria-current] {
+    @apply text-ink;
+  }
+
   .shell-primary {
     @apply inline-flex h-[26px] shrink-0 items-center justify-center rounded-md px-2 font-semibold text-ink enabled:hover:bg-primary enabled:hover:text-white disabled:text-faint;
   }

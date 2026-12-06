@@ -23,10 +23,11 @@ import {
   type TransformLayer,
 } from '@dilemma/core'
 
-export const TRACK_HEIGHT = 28
+/** Track rows match the header and the bar above the timeline, so every row lines up at 36 px. */
 export const TIMELINE_HEADER_HEIGHT = 36
+export const TRACK_HEIGHT = TIMELINE_HEADER_HEIGHT
 export const MIN_KEY_TIMELINE_HEIGHT = TIMELINE_HEADER_HEIGHT + TRACK_HEIGHT + 1
-export const DEFAULT_TIMELINE_HEIGHT = MIN_KEY_TIMELINE_HEIGHT + 8 * TRACK_HEIGHT
+export const DEFAULT_TIMELINE_HEIGHT = MIN_KEY_TIMELINE_HEIGHT + 6 * TRACK_HEIGHT
 
 export type TimelineRowId =
   | `layer:${string}`

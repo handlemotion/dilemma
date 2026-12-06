@@ -21,7 +21,7 @@ import {
   setTransformKeys,
 } from './commands.ts'
 import type { Contact } from './contact.ts'
-import { emptyDocument, type Character, type Clip } from './document.ts'
+import { DOCUMENT_VERSION, emptyDocument, type Character, type Clip } from './document.ts'
 import { Editor } from './editor.ts'
 import { DocumentVersionError, migrate } from './migrate.ts'
 import { buildRig } from './rig.ts'
@@ -350,6 +350,7 @@ describe('migrate', () => {
     expect(migrate(JSON.parse(JSON.stringify(editor.getState().doc)))).toEqual({
       ...doc,
       sceneTiming,
+      shots: [{ ...doc.shots[0], start: -12, end: 48 }],
     })
     expect(editor.getState().doc.clips).toBe(doc.clips)
     expect(editor.undo()).toBe(true)
@@ -382,7 +383,7 @@ describe('migrate', () => {
       characters: [mannequin],
       clips: [source],
     })
-    expect(migrated.version).toBe(12)
+    expect(migrated.version).toBe(DOCUMENT_VERSION)
     expect(migrated.clips).toEqual([
       { ...source, contacts: [{ ...source.contacts[0], effector: 'leg.L/ik' }] },
     ])

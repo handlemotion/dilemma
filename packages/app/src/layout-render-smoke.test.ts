@@ -13,12 +13,12 @@ vi.mock('./editor.ts', async () => {
   }
 })
 
-it('renders the dock tabs, the viewport header, and a single workspace toolbar', async () => {
+it('renders the dock tabs, the viewport header, the workspace toolbar and the timeline bar', async () => {
   vi.stubGlobal('window', { dilemma: { platform: 'darwin' }, devicePixelRatio: 1 })
   try {
     const { App } = await import('./app.tsx')
     const markup = renderToStaticMarkup(createElement(App))
-    expect(markup.match(/role="toolbar"/g)).toHaveLength(1)
+    expect(markup.match(/role="toolbar"/g)).toHaveLength(2)
     expect(markup).toContain('id="side-tab-right-outliner"')
     expect(markup).toContain('id="side-tab-right-inspector"')
     expect(markup).toMatch(/<header[^>]*drag-region[^>]*col-span-full[^>]*bg-panel/)
@@ -37,11 +37,19 @@ it('renders the dock tabs, the viewport header, and a single workspace toolbar',
       'Undo',
       'Redo',
       'Import Character',
-      'Add Animation Layer',
       'Export Animation',
       'Move',
       'Rotate',
       'Scale',
+    ])
+      expect(toolbar).toContain(`aria-label="${label}"`)
+    // Animation tools sit above the timeline, after the crumbs that say where it is.
+    const timeline = markup.slice(markup.indexOf('aria-label="Timeline location"'))
+    expect(timeline).toMatch(/aria-current="location"[^>]*>SH010</)
+    const animation = timeline.slice(timeline.indexOf('aria-label="Animation tools"'))
+    for (const label of [
+      'Add Animation Layer',
+      'Set Key',
       'Pin Effector',
       'Reset Transforms',
       'Add Contact',
@@ -52,8 +60,10 @@ it('renders the dock tabs, the viewport header, and a single workspace toolbar',
       'Tween',
       'Hold Pose',
       'Motion Trails',
-    ])
-      expect(toolbar).toContain(`aria-label="${label}"`)
+    ]) {
+      expect(animation).toContain(`aria-label="${label}"`)
+      expect(toolbar).not.toContain(`aria-label="${label}"`)
+    }
     const viewport = markup.slice(markup.indexOf('<main'), markup.indexOf('</main>'))
     expect(viewport).toContain('aria-label="Application menu"')
     for (const label of ['File', 'Edit', 'Timeline']) {

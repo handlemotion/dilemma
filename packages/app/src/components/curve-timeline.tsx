@@ -21,7 +21,8 @@ import {
 } from '@dilemma/solve'
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import { deleteKeys } from '../animation.ts'
-import { commitWorkArea, editor, useEditorState } from '../editor.ts'
+import { commitWorkArea, editor } from '../editor.ts'
+import { currentTiming, useViewTiming } from '../sequence.ts'
 import { ActionIcon } from '../icons/action.tsx'
 import { resolveWorkArea, useUi } from '../ui-store.ts'
 import {
@@ -84,7 +85,7 @@ export function CurveWorkspace({
   const host = useRef<HTMLDivElement>(null)
   const graph = useRef<ReturnType<typeof mountCurveGraph> | null>(null)
   const current = useRef({ clip, channels, groups, curves, seek })
-  const timing = useEditorState((s) => s.doc.sceneTiming)
+  const timing = useViewTiming()
   const view = {
     curves,
     selection: picked,
@@ -142,7 +143,7 @@ export function CurveWorkspace({
           else if (key === '[' || key === ']') {
             const { doc, playhead } = editor.getState()
             const ui = useUi.getState()
-            const { start, end } = resolveWorkArea(doc.sceneTiming, ui.workArea ?? doc.workArea)
+            const { start, end } = resolveWorkArea(currentTiming(), ui.workArea ?? doc.workArea)
             commitWorkArea({
               start: key === '[' ? Math.min(playhead.frame, end) : start,
               end: key === ']' ? Math.max(playhead.frame, start) : end,

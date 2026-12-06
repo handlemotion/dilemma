@@ -23,6 +23,9 @@ import { IconRemoveKeyframe } from '@central-icons-react/round-outlined-radius-3
 import { IconExpand45 } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconExpand45'
 import { IconSplit } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconSplit'
 import { IconSquareBehindSquare2 } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconSquareBehindSquare2'
+import { IconEnter } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconEnter'
+import { IconScissors1 } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconScissors1'
+import { IconTrashCan } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconTrashCan'
 import { IconUserAddRight } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconUserAddRight'
 
 const glyphs = {
@@ -52,6 +55,9 @@ const glyphs = {
   addContact: IconFootsteps,
   removeContact: IconBezierRemove,
   motionTrails: IconAnimatePath,
+  splitShot: IconScissors1,
+  deleteShot: IconTrashCan,
+  openShot: IconEnter,
 }
 
 /** @type {typeof import('../src/icons/builtin-actions.tsx').ActionIcon} */

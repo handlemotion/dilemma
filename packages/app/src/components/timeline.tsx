@@ -30,6 +30,7 @@ import {
   toggleAxisKey,
 } from '../animation.ts'
 import { commitWorkArea, editor, useEditorState } from '../editor.ts'
+import { useViewTiming } from '../sequence.ts'
 import { Icon } from '../icons/central.tsx'
 import { seekKeyframe } from '../playback.ts'
 import {
@@ -81,6 +82,8 @@ import {
 const PAD = 6
 const LAYER_OVERHANG = 5
 const GRIP_WIDTH = 3
+const LAYER_BAR_HEIGHT = 20
+const CONTACT_BAR_HEIGHT = 14
 const MIN_GRIP_SPAN = 24
 const WORK_AREA_HEIGHT = 15
 const RULER = HEADER - WORK_AREA_HEIGHT
@@ -159,7 +162,8 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
   const gesture = useRef<Drag | null>(null)
   const timelineRange = useUi((s) => s.timelineRange)
   const clipId = clip?.id ?? null
-  const { start, end, fps } = doc.sceneTiming
+  const timing = useViewTiming()
+  const { start, end, fps } = timing
   const workArea = useUi((s) => s.workArea)
   const frame = playheadFrame
   const allRows = useMemo(
@@ -311,13 +315,10 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
     summary
   const clamp = (value: number) => Math.min(end, Math.max(start, value))
 
-  const { start: workStart, end: workEnd } = resolveWorkArea(
-    doc.sceneTiming,
-    workArea ?? doc.workArea,
-  )
+  const { start: workStart, end: workEnd } = resolveWorkArea(timing, workArea ?? doc.workArea)
   const timecode = formatTimelineTime(frame, fps)
   const storedView = useUi((s) => s.timelineView)
-  const view = resolveTimelineView(doc.sceneTiming, storedView)
+  const view = resolveTimelineView(timing, storedView)
   const { start: viewStart, end: viewEnd } = view
   /** Pixels per frame across a canvas `width` wide. */
   const scaleFor = (width: number) =>
@@ -455,9 +456,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
     if (Math.abs(sideways) > Math.abs(event.shiftKey ? 0 : event.deltaY)) {
       event.preventDefault()
       const ui = useUi.getState()
-      ui.setTimelineView(
-        panTimelineView(doc.sceneTiming, ui.timelineView, (sideways * lines) / scale),
-      )
+      ui.setTimelineView(panTimelineView(timing, ui.timelineView, (sideways * lines) / scale))
       return
     }
     if (list) list.scrollTop += event.deltaY * lines
@@ -475,16 +474,16 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
   useEffect(() => {
     if (gesture.current) return
     const ui = useUi.getState()
-    const next = revealFrame(doc.sceneTiming, ui.timelineView, frame)
+    const next = revealFrame(timing, ui.timelineView, frame)
     if (next !== ui.timelineView) ui.setTimelineView(next)
-  }, [frame, doc.sceneTiming])
+  }, [frame, timing])
 
   /** Zoom in by `factor` around `anchor`, or around the playhead when it is in view. */
   function zoomView(factor: number, anchor?: number) {
     const ui = useUi.getState()
     const around =
       anchor ?? (frame >= viewStart && frame <= viewEnd ? frame : (viewStart + viewEnd) / 2)
-    ui.setTimelineView(zoomTimelineView(doc.sceneTiming, ui.timelineView, factor, around))
+    ui.setTimelineView(zoomTimelineView(timing, ui.timelineView, factor, around))
   }
 
   function seek(value: number) {
@@ -915,7 +914,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
           style={{ scrollPaddingTop: TRACK_HEIGHT }}
         >
           <div
-            className="timeline-row sticky top-0 z-10 isolate flex items-center bg-panel"
+            className="timeline-row sticky top-0 z-10 isolate flex items-center border-b border-line bg-panel"
             data-tinted={selectedRows.has(summary.id) ? '' : undefined}
             style={{ height: TRACK_HEIGHT, borderLeft: `3px solid ${trackColor(summary)}` }}
           >
@@ -952,7 +951,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                   return (
                     <div
                       key={row.id}
-                      className="timeline-row relative isolate flex items-center gap-1 px-2 text-ink"
+                      className="timeline-row relative isolate flex items-center gap-1 border-b border-line px-2 text-ink"
                       data-tinted={selectedRows.has(row.id) ? '' : undefined}
                       onMouseDown={(event) => {
                         // Shift and Cmd clicks add to the selection: keep focus and text where they are.
@@ -1094,7 +1093,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                   <button
                     key={row.id}
                     type="button"
-                    className="timeline-row relative isolate block w-full truncate border-t border-line pr-1 text-left text-muted hover:bg-control hover:text-ink"
+                    className="timeline-row relative isolate block w-full truncate border-b border-line pr-1 text-left text-muted hover:bg-control hover:text-ink"
                     style={{
                       height: TRACK_HEIGHT,
                       boxShadow: `inset 3px 0 ${trackColor(row)}`,
@@ -1430,7 +1429,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
         </div>
       ) : (
         <TimelineZoom
-          scene={doc.sceneTiming}
+          scene={timing}
           frame={frame}
           view={view}
           stored={storedView}
@@ -1546,12 +1545,11 @@ function draw(
       ctx.fillStyle = rowHighlight
       ctx.fillRect(0, top, width, TRACK_HEIGHT)
     }
-    if (row.joint !== null) {
-      ctx.fillStyle = palette.getPropertyValue('--color-line')
-      ctx.fillRect(0, top, width, 1)
-    }
+    // Every row ends on a divider, matching the row list beside it.
+    ctx.fillStyle = palette.getPropertyValue('--color-line')
+    ctx.fillRect(0, top + TRACK_HEIGHT - 1, width, 1)
     ctx.fillStyle = blue
-    const mid = top + TRACK_HEIGHT / 2
+    const mid = top + (TRACK_HEIGHT - 1) / 2
     const color = trackColor(row)
     const first = row.frames[0]
     const last = row.frames.at(-1)
@@ -1561,10 +1559,11 @@ function draw(
       const overhang = hasGrips ? LAYER_OVERHANG : 2
       const left = x(first) - overhang
       const barWidth = spanWidth + 2 * overhang
-      const barHeight = TRACK_HEIGHT - 8
+      const barHeight = LAYER_BAR_HEIGHT
+      const barTop = mid - barHeight / 2
       ctx.fillStyle = color
       ctx.beginPath()
-      ctx.roundRect(left, top + 4, barWidth, barHeight, 4)
+      ctx.roundRect(left, barTop, barWidth, barHeight, 4)
       ctx.fill()
       ctx.strokeStyle = 'rgba(29, 17, 66, 0.16)'
       ctx.lineWidth = 1
@@ -1573,7 +1572,13 @@ function draw(
         ctx.fillStyle = 'rgba(255,255,255,0.85)'
         ctx.beginPath()
         for (const center of [x(first), x(last)])
-          ctx.roundRect(center - GRIP_WIDTH / 2, top + 8, GRIP_WIDTH, barHeight - 8, GRIP_WIDTH / 2)
+          ctx.roundRect(
+            center - GRIP_WIDTH / 2,
+            barTop + 4,
+            GRIP_WIDTH,
+            barHeight - 8,
+            GRIP_WIDTH / 2,
+          )
         ctx.fill()
       }
     }
@@ -1581,8 +1586,8 @@ function draw(
       const span = preview?.id === contact.id ? preview : contact
       const left = x(span.start)
       const right = Math.max(left + 6, x(span.end))
-      const barTop = top + 7
-      const barHeight = TRACK_HEIGHT - 14
+      const barHeight = CONTACT_BAR_HEIGHT
+      const barTop = mid - barHeight / 2
       ctx.fillStyle = color
       ctx.beginPath()
       ctx.roundRect(left, barTop, right - left, barHeight, 3)

@@ -2,6 +2,7 @@ import {
   CONTROL_IDS,
   controlKind,
   selectedControl,
+  sceneClip,
   type Character,
   type ControlId,
   type Clip,
@@ -115,6 +116,7 @@ export interface TransformPreview {
 interface Entry {
   character: Character
   assets: ViewCharacter
+  clip: CompiledClip | null
   skeleton: CompiledSkeleton
   pose: Pose
   overlay: JointOverlay
@@ -252,6 +254,17 @@ export class Viewport {
     this.state = state
     if (!previous || previous.doc !== state.doc) this.sync(state, autoFrame)
     const clip = state.doc.clips.find(({ id }) => id === state.playhead.clipId) ?? null
+    if (
+      state.doc !== previous?.doc ||
+      state.sceneClips !== previous?.sceneClips ||
+      state.playhead.clipId !== previous?.playhead.clipId
+    ) {
+      for (const entry of this.entries.values()) {
+        const take =
+          clip?.characterId === entry.character.id ? clip : sceneClip(state, entry.character.id)
+        entry.clip = take ? this.compiled(take, entry) : null
+      }
+    }
     if (clip !== this.propClip) {
       this.propClip = clip
       this.props.clear()
@@ -472,7 +485,18 @@ export class Viewport {
       this.scene.add(assets.root, overlay.group, controls.group)
       this.outline.add(assets.root, assets.bones)
       const picker = new MeshPicker(assets.root, assets.bones)
-      const entry = { character, assets, skeleton, pose, overlay, picker, controls }
+      const entry: Entry = {
+        character,
+        assets,
+        skeleton,
+        pose,
+        overlay,
+        picker,
+        controls,
+        clip: null,
+      }
+      const take = sceneClip(state, character.id)
+      if (take) entry.clip = this.compiled(take, entry)
       this.entries.set(character.id, entry)
       added.push(entry)
     }
@@ -529,15 +553,10 @@ export class Viewport {
 
   private solveAll(): void {
     const playhead = this.state?.playhead
-    const clip = playhead?.clipId
-      ? this.state?.doc.clips.find((c) => c.id === playhead.clipId)
-      : undefined
     for (const entry of this.entries.values()) {
-      const compiled =
-        clip && clip.characterId === entry.character.id ? this.compiled(clip, entry) : null
       solvePose(
         entry.skeleton,
-        compiled,
+        entry.clip,
         playhead?.frame ?? 0,
         entry.pose,
         this.transformPreviews.get(entry.character.id),

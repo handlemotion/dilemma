@@ -269,6 +269,10 @@ function validateDocument(doc: Record<string, unknown>): void {
   ) {
     invalid()
   }
+  if (doc['workArea'] !== undefined) {
+    const area = object(doc['workArea'])
+    if (integer(area['start']) > integer(area['end'])) invalid()
+  }
   const skeletons = new Map<string, number[]>()
   for (const raw of array(doc['characters'])) {
     const character = object(raw)

@@ -147,7 +147,6 @@ export function openProject(): Promise<void> {
     ui.setSelectedContact(null)
     closeRigSetup()
     ui.setWorkArea(null)
-    ui.setPreviewFrame(restored.sceneTiming.start)
     ui.setAssets(assets)
     savedProject = JSON.stringify(restored)
     editor.load(restored)

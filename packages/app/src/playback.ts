@@ -5,17 +5,15 @@ import { resolveWorkArea, useUi } from './ui-store.ts'
 /** While playing, advance the playhead on wall-clock time within the work area. */
 export function usePlayback(): void {
   const playing = useUi((s) => s.playing)
-  const clip = useEditorState(({ doc, playhead }) =>
-    doc.clips.find(({ id }) => id === playhead.clipId),
-  )
-  const sceneTiming = useEditorState(({ doc }) => doc.sceneTiming)
+  const doc = useEditorState((s) => s.doc)
+  const { sceneTiming } = doc
   const workArea = useUi((s) => s.workArea)
-  const { clipId, start, end } = resolveWorkArea(clip, sceneTiming, workArea)
-  const fps = (clip ?? sceneTiming).fps
+  const { start, end } = resolveWorkArea(sceneTiming, workArea ?? doc.workArea)
+  const fps = sceneTiming.fps
 
   useEffect(() => {
     if (!playing) return
-    const frame = clipId ? editor.getState().playhead.frame : useUi.getState().previewFrame
+    const frame = editor.getState().playhead.frame
     const length = end - start + 1
     const startFrame = frame < start || frame >= end ? start : frame
     let offset = startFrame - start
@@ -30,8 +28,7 @@ export function usePlayback(): void {
       const finished = !ui.loopPlayback && offset >= length
       if (ui.loopPlayback) offset %= length
       const next = Math.min(end, start + Math.floor(offset))
-      if (clipId) editor.setPlayhead({ frame: next })
-      else ui.setPreviewFrame(next)
+      editor.setPlayhead({ frame: next })
       if (finished) {
         ui.setPlaying(false)
         return
@@ -40,5 +37,5 @@ export function usePlayback(): void {
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [playing, clipId, start, end, fps])
+  }, [playing, start, end, fps])
 }

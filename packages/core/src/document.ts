@@ -149,6 +149,7 @@ export function validSceneTiming({ fps, start, end }: SceneTiming): boolean {
 export interface DilemmaDocument {
   version: typeof DOCUMENT_VERSION
   sceneTiming: SceneTiming
+  workArea?: { start: number; end: number }
   characters: Character[]
   clips: Clip[]
 }

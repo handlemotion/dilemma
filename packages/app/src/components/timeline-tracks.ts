@@ -26,9 +26,7 @@ import {
 export const TRACK_HEIGHT = 28
 export const TIMELINE_HEADER_HEIGHT = 36
 export const MIN_KEY_TIMELINE_HEIGHT = TIMELINE_HEADER_HEIGHT + TRACK_HEIGHT + 1
-export const DEFAULT_TIMELINE_HEIGHT = MIN_KEY_TIMELINE_HEIGHT + 2.5 * TRACK_HEIGHT
-export const MIN_CURVE_TIMELINE_HEIGHT = 176
-export const DEFAULT_CURVE_TIMELINE_HEIGHT = 264
+export const DEFAULT_TIMELINE_HEIGHT = MIN_KEY_TIMELINE_HEIGHT + 4 * TRACK_HEIGHT
 
 export type TimelineRowId =
   | `layer:${string}`
@@ -240,15 +238,6 @@ export function timelineRowAt(
   if (bodyY < 0) return undefined
   const index = bodyY < TRACK_HEIGHT ? 0 : Math.floor((bodyY + scrollTop) / TRACK_HEIGHT)
   return rows[index]
-}
-
-export function timelineHeight(jointCount: number, expanded: boolean, resizedHeight?: number) {
-  if (!expanded || jointCount === 0) return resizedHeight ?? DEFAULT_TIMELINE_HEIGHT
-  const defaultHeight = Math.max(
-    DEFAULT_TIMELINE_HEIGHT,
-    MIN_KEY_TIMELINE_HEIGHT + Math.min(jointCount, 4) * TRACK_HEIGHT,
-  )
-  return Math.max(MIN_KEY_TIMELINE_HEIGHT + TRACK_HEIGHT, resizedHeight ?? defaultHeight)
 }
 
 /** The closest key strictly before or after the playhead, in the active clip. */

@@ -55,6 +55,21 @@ export function setSceneTiming(timing: Partial<SceneTiming>): Command {
   }
 }
 
+export function setSceneWorkArea(area: DilemmaDocument['workArea']): Command {
+  return {
+    label: 'Set scene work area',
+    apply(doc) {
+      if (
+        area &&
+        (!Number.isInteger(area.start) || !Number.isInteger(area.end) || area.start > area.end)
+      )
+        throw new Error('Enter a whole-frame work area in start-to-end order.')
+      const { workArea, ...rest } = doc
+      return { doc: area ? { ...rest, workArea: area } : rest, inverse: setSceneWorkArea(workArea) }
+    },
+  }
+}
+
 export function addCharacter(character: Character, clips: Clip[] = []): Command {
   return {
     label: `Add ${character.name}`,
@@ -93,8 +108,16 @@ export function setRig(id: string, rig: Rig | undefined): Command {
   }
 }
 
+/** An edit can extend an older take into the scene's working range. */
+function includeSceneFrames(clip: Clip, timing: SceneTiming, first: number, last = first): Clip {
+  const start = first >= timing.start ? Math.min(first, clip.start) : clip.start
+  const end = last <= timing.end ? Math.max(last, clip.end) : clip.end
+  return start === clip.start && end === clip.end ? clip : { ...clip, start, end }
+}
+
 export function setControlKey(target: Clip | string, frame: number, key: ControlKey): Command {
-  return editPoseClip(target, 'Set pose key', (clip, character) => {
+  return editPoseClip(target, 'Set pose key', (source, character, timing) => {
+    const clip = includeSceneFrames(source, timing, frame)
     if (controlJoint(character.skeleton, character.rig, key.control) === undefined) {
       throw new Error('Confirm the rig before keying this control.')
     }
@@ -170,14 +193,14 @@ export function setContact(target: Clip | string, id: string, contact?: Contact)
 function editPoseClip(
   target: Clip | string,
   label: string,
-  edit: (clip: Clip, character: Character) => Clip,
+  edit: (clip: Clip, character: Character, timing: SceneTiming) => Clip,
 ): Command {
   const id = typeof target === 'string' ? target : target.id
   return editClip(id, label, (current, doc) => {
     const clip = current ?? (typeof target === 'string' ? undefined : target)
     const character = doc.characters.find((entry) => entry.id === clip?.characterId)
     if (!clip || !character) throw new Error('The clip has no character.')
-    return edit(clip, character)
+    return edit(clip, character, doc.sceneTiming)
   })
 }
 
@@ -275,8 +298,11 @@ export function setAxisCurves(
   return editClip(
     id,
     label,
-    (clip) => {
-      if (!clip) throw new Error(`No clip ${id}.`)
+    (source, doc) => {
+      if (!source) throw new Error(`No clip ${id}.`)
+      const first = Math.min(source.start, ...curves.map((axis) => axis[0]?.frame ?? source.start))
+      const last = Math.max(source.end, ...curves.map((axis) => axis.at(-1)?.frame ?? source.end))
+      const clip = includeSceneFrames(source, doc.sceneTiming, first, last)
       const empty = curves.every((curve) => curve.length === 0)
       if (!empty && !validAxisCurves(curves, clip.start, clip.end)) {
         throw new Error('Curve keys need unique whole frames within the clip and finite values.')
@@ -338,8 +364,9 @@ export function setTransformKeys(
     id,
     label,
     (current, doc) => {
-      const clip = current ?? (typeof target === 'string' ? undefined : target)
-      if (!clip) throw new Error(`No clip ${id}.`)
+      const source = current ?? (typeof target === 'string' ? undefined : target)
+      if (!source) throw new Error(`No clip ${id}.`)
+      const clip = includeSceneFrames(source, doc.sceneTiming, frame)
       if (!Number.isInteger(frame) || frame < clip.start || frame > clip.end) {
         throw new Error('The key must be on an integer frame within the clip.')
       }
@@ -436,9 +463,10 @@ function insertKey(
 
 export function setLimbTargetKey(target: Clip | string, tip: number, frame: number, value: Vec3) {
   const id = typeof target === 'string' ? target : target.id
-  return editClip(id, 'Set IK target key', (current) => {
-    const clip = current ?? (typeof target === 'string' ? undefined : target)
-    if (!clip) throw new Error(`No clip ${id}.`)
+  return editClip(id, 'Set IK target key', (current, doc) => {
+    const source = current ?? (typeof target === 'string' ? undefined : target)
+    if (!source) throw new Error(`No clip ${id}.`)
+    const clip = includeSceneFrames(source, doc.sceneTiming, frame)
     if (!Number.isInteger(frame) || frame < clip.start || frame > clip.end) {
       throw new Error('The key must be on an integer frame within the clip.')
     }

@@ -12,13 +12,14 @@ import {
   type Vec3,
 } from '@dilemma/core'
 import { compileClip, compileSkeleton, LOCAL_STRIDE, sampleClip } from '@dilemma/solve'
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useMemo } from 'react'
 import { Euler, MathUtils, Quaternion } from 'three'
 import { beginTransform } from '../animation.ts'
 import { useEditorState } from '../editor.ts'
 import { Icon } from '../icons/central.tsx'
 import { editingLayer, useUi } from '../ui-store.ts'
 import { InspectorSection } from './inspector-section.tsx'
+import { NumberField, type ScrubEdit } from './number-field.tsx'
 import { PoseInspector } from './pose-inspector.tsx'
 import { SceneInspector } from './scene-inspector.tsx'
 
@@ -225,184 +226,43 @@ function JointProperties({
               </button>
             </div>
             <div className="grid gap-1">
-              {axes.map((axis, index) => (
-                <AxisField
-                  key={axis}
-                  axis={axis}
-                  label={`${label} ${axis}`}
-                  value={shown[index]!}
-                  step={step}
-                  start={() => {
-                    const edit = beginTransform(selected)
-                    let fieldValue = values[index]!
-                    return {
-                      preview(next) {
-                        fieldValue = next
-                        const updated: Vec3 = [...values]
-                        updated[index] = next
-                        edit.preview(next === values[index] ? null : toKey(channel, updated))
-                      },
-                      finish: (commit) =>
-                        edit.finish(commit, false, { axis: index as CurveAxis, value: fieldValue }),
-                    }
-                  }}
-                />
-              ))}
+              {axes.map((axis, index) => {
+                const start = (): ScrubEdit => {
+                  const edit = beginTransform(selected)
+                  let fieldValue = values[index]!
+                  return {
+                    preview(next) {
+                      fieldValue = next
+                      const updated: Vec3 = [...values]
+                      updated[index] = next
+                      edit.preview(next === values[index] ? null : toKey(channel, updated))
+                    },
+                    finish: (commit) =>
+                      edit.finish(commit, false, { axis: index as CurveAxis, value: fieldValue }),
+                  }
+                }
+                return (
+                  <NumberField
+                    key={axis}
+                    prefix={axis}
+                    label={`${label} ${axis}`}
+                    value={shown[index]!}
+                    step={step}
+                    decimals={4}
+                    onFocus={() => useUi.getState().setPlaying(false)}
+                    onScrub={start}
+                    onCommit={(next) => {
+                      const edit = start()
+                      edit.preview(next)
+                      edit.finish(true)
+                    }}
+                  />
+                )
+              })}
             </div>
           </section>
         )
       })}
     </>
-  )
-}
-
-interface AxisEdit {
-  preview(value: number): void
-  finish(commit: boolean): void
-}
-
-interface Scrub {
-  pointer: number
-  x: number
-  value: number
-  next: number
-  edit: AxisEdit
-}
-
-function parseValue(text: string): number {
-  const number = text.trim().replace(',', '.')
-  return /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(number) ? Number(number) : NaN
-}
-
-function AxisField({
-  axis,
-  label,
-  value,
-  step,
-  start,
-}: {
-  axis: string
-  label: string
-  value: number
-  step: number
-  start(): AxisEdit
-}) {
-  const input = useRef<HTMLInputElement>(null)
-  const grip = useRef<HTMLSpanElement>(null)
-  const drag = useRef<Scrub | null>(null)
-  const [text, setText] = useState<string | null>(null)
-  const [scrubValue, setScrubValue] = useState<number | null>(null)
-  const display = String(Number((scrubValue ?? value).toFixed(4)))
-
-  useLayoutEffect(() => () => drag.current?.edit.finish(false), [])
-
-  function commit(next: number) {
-    if (!Number.isFinite(next) || next === value) return
-    const edit = start()
-    edit.preview(next)
-    edit.finish(true)
-  }
-
-  function endScrub(keepValue: boolean) {
-    const current = drag.current
-    if (!current) return
-    drag.current = null
-    setScrubValue(null)
-    if (grip.current?.hasPointerCapture(current.pointer)) {
-      grip.current.releasePointerCapture(current.pointer)
-    }
-    current.edit.finish(keepValue)
-  }
-
-  return (
-    <div className="inspector-field" data-scrubbing={scrubValue !== null || undefined}>
-      <span aria-hidden="true" className="pl-2 text-[11px] font-medium text-muted">
-        {axis}
-      </span>
-      <span
-        ref={grip}
-        aria-hidden="true"
-        className="inspector-scrub"
-        title={`Drag to adjust ${label.toLowerCase()}`}
-        onPointerDown={(event) => {
-          if (!event.isPrimary || event.button !== 0 || drag.current) return
-          event.preventDefault()
-          input.current?.focus()
-          setText(null)
-          event.currentTarget.setPointerCapture(event.pointerId)
-          drag.current = {
-            pointer: event.pointerId,
-            x: event.clientX,
-            value,
-            next: value,
-            edit: start(),
-          }
-          setScrubValue(value)
-        }}
-        onPointerMove={(event) => {
-          const current = drag.current
-          if (!current || current.pointer !== event.pointerId) return
-          const delta = event.clientX - current.x
-          const speed = event.altKey ? 0.1 : event.shiftKey ? 10 : 1
-          const next = current.value + delta * step * speed
-          if (next === current.next || !Number.isFinite(next)) return
-          current.next = next
-          setScrubValue(next)
-          current.edit.preview(next)
-        }}
-        onPointerUp={(event) => {
-          const current = drag.current
-          if (current?.pointer !== event.pointerId) return
-          endScrub(true)
-          if (current.next !== current.value) input.current?.blur()
-        }}
-        onLostPointerCapture={(event) => {
-          if (drag.current?.pointer === event.pointerId) endScrub(false)
-        }}
-      />
-      <input
-        ref={input}
-        type="text"
-        inputMode="decimal"
-        aria-label={label}
-        autoComplete="off"
-        spellCheck={false}
-        value={text ?? display}
-        onFocus={(event) => {
-          useUi.getState().setPlaying(false)
-          event.currentTarget.select()
-        }}
-        onChange={(event) => setText(event.currentTarget.value)}
-        onBlur={() => {
-          if (drag.current) endScrub(false)
-          if (text !== null) commit(parseValue(text))
-          setText(null)
-        }}
-        onKeyDown={(event) => {
-          if (event.nativeEvent.isComposing) return
-          if (event.key === 'Escape') {
-            event.preventDefault()
-            setText(null)
-            endScrub(false)
-          } else if (event.key === 'Enter') {
-            event.preventDefault()
-            event.currentTarget.blur()
-          } else if (
-            !event.metaKey &&
-            !event.ctrlKey &&
-            (event.key === 'ArrowUp' || event.key === 'ArrowDown')
-          ) {
-            event.preventDefault()
-            if (drag.current) return
-            const typed = text === null ? value : parseValue(text)
-            const base = Number.isFinite(typed) ? typed : value
-            const direction = event.key === 'ArrowUp' ? 1 : -1
-            const speed = event.altKey ? 0.1 : event.shiftKey ? 10 : 1
-            commit(base + direction * step * speed)
-            setText(null)
-          }
-        }}
-      />
-    </div>
   )
 }

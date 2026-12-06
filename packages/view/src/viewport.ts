@@ -160,6 +160,7 @@ export class Viewport {
   private setupSpace: RigSetupSpace | null = null
   private setupCamera: { position: Vector3; target: Vector3 } | null = null
   private cameraLocked = false
+  private locked: ReadonlySet<string> = new Set()
   private transformPreviews = new Map<string, PosePreview>()
   private last = performance.now()
   private entries = new Map<string, Entry>()
@@ -243,6 +244,12 @@ export class Viewport {
     this.grid.visible = floorGrid
     this.scene.overrideMaterial =
       shading === 'clay' ? this.clay : shading === 'wireframe' ? this.wireframe : null
+  }
+
+  /** Objects that stay drawn but can't be picked, posed or marquee-selected in the viewport. */
+  setLocked(ids: ReadonlySet<string>): void {
+    this.locked = ids
+    if (this.state) this.paintSelection(this.state)
   }
 
   setAssets(assets: ReadonlyMap<string, ViewCharacter>): void {
@@ -480,7 +487,7 @@ export class Viewport {
         entry.skeleton.controls.set(compiled.controls)
         entry.skeleton.bodyJoints = compiled.bodyJoints
         entry.pose = createPose(entry.skeleton)
-      }
+      } else entry.character = next
     }
     const added: Entry[] = []
     for (const character of state.doc.characters) {
@@ -515,6 +522,7 @@ export class Viewport {
       this.entries.set(character.id, entry)
       added.push(entry)
     }
+    for (const entry of this.entries.values()) entry.assets.root.visible = !entry.character.hidden
     this.paintSelection(state)
     if (!autoFrame) return
     if (
@@ -544,7 +552,9 @@ export class Viewport {
       const control = this.selectedPoseControl(entry)?.control
       this.outline.select(
         entry.assets.root,
-        this.setupPreview ? new Set() : outlinedJoints(entry.skeleton, set, control),
+        this.setupPreview || entry.character.hidden
+          ? new Set()
+          : outlinedJoints(entry.skeleton, set, control),
       )
     }
   }
@@ -643,14 +653,14 @@ export class Viewport {
         this.setupPreview?.characterId === entry.character.id ? this.setupPreview : null
       entry.overlay.update(
         entry.pose,
-        this.showJointOverlay(entry),
+        this.showJointOverlay(entry) && this.interactive(entry),
         preview?.highlightedJoints,
         this.camera,
         this.canvas.clientHeight,
       )
       entry.controls.update(
         entry.pose,
-        !this.setupPreview,
+        !this.setupPreview && this.interactive(entry),
         this.selectedPoseControl(entry)?.control,
         this.camera,
         this.canvas.clientHeight,
@@ -662,18 +672,24 @@ export class Viewport {
   private updateGizmo(): void {
     const selected = this.state?.selection.joints
     const joint = !this.setupPreview && selected?.length === 1 ? selected[0]! : null
-    const entry = joint ? this.entries.get(joint.characterId) : undefined
+    const found = joint ? this.entries.get(joint.characterId) : undefined
+    const entry = found && this.interactive(found) ? found : undefined
     this.gizmo.update(
       entry && joint
         ? (this.selectedPoseControl(entry) ?? {
             characterId: joint.characterId,
             joint: joint.joint,
           })
-        : joint,
+        : null,
       entry?.pose,
       entry?.skeleton,
       entry?.character.rig?.confirmed,
     )
+  }
+
+  /** A hidden or locked object ignores the pointer: no joints, controls, gizmo or picks. */
+  private interactive(entry: Entry): boolean {
+    return !entry.character.hidden && !this.locked.has(entry.character.id)
   }
 
   private showJointOverlay(entry: Entry): boolean {
@@ -845,7 +861,7 @@ export class Viewport {
     const height = this.canvas.clientHeight
     const p = new Vector3()
     for (const entry of this.entries.values()) {
-      if (!this.showJointOverlay(entry)) continue
+      if (!this.showJointOverlay(entry) || !this.interactive(entry)) continue
       for (let joint = 0; joint < entry.skeleton.count; joint++) {
         const offset = joint * WORLD_STRIDE + 12
         const world = entry.pose.world
@@ -864,6 +880,7 @@ export class Viewport {
     if (this.setupPreview) return null
     let hit: (SkeletonHit & { outOfReach: boolean }) | null = null
     for (const entry of this.entries.values()) {
+      if (!this.interactive(entry)) continue
       const candidate = entry.controls.pick(
         x,
         y,
@@ -884,7 +901,7 @@ export class Viewport {
     let dot: SkeletonHit | null = null
     let bone: SkeletonHit | null = null
     for (const entry of this.entries.values()) {
-      if (!this.showJointOverlay(entry)) continue
+      if (!this.showJointOverlay(entry) || !this.interactive(entry)) continue
       const characterId = entry.character.id
       const projected = Array.from({ length: entry.skeleton.count }, (_, joint) => {
         const p = worldPosition(entry.pose, joint).project(this.camera)
@@ -930,7 +947,7 @@ export class Viewport {
     raycaster.setFromCamera(new Vector2((x / width) * 2 - 1, 1 - (y / height) * 2), this.camera)
     let best: { ref: JointRef; distance: number } | null = null
     for (const entry of this.entries.values()) {
-      if (!this.showJointOverlay(entry)) continue
+      if (!this.showJointOverlay(entry) || !this.interactive(entry)) continue
       const hit = entry.picker.pick(raycaster.ray)
       if (hit && (!best || hit.distance < best.distance)) {
         best = {

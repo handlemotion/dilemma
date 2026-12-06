@@ -18,6 +18,7 @@ import {
   selectJoints,
   selectLayerHeader,
   keyProperty,
+  toggleObjectHidden,
   toggleAxisKey,
   toggleLayers,
 } from './animation.ts'
@@ -189,6 +190,35 @@ it('keys a property with no keys at the value it shows, and clears its staged ed
   const scale = axisCurves(activeClip()?.tracks[0]?.scales, 'scales')
   expect(scale.map((axis) => axis.map(({ value }) => value))).toEqual([[1], [1], [1]])
   expect(editor.getState().history.steps.at(-1)).toBe('Key scale at frame 4')
+})
+
+it('hides an object through an undoable command and keeps the lock in UI state', () => {
+  const character: Character = {
+    id: 'box',
+    name: 'Box',
+    source: { uri: 'primitive:cube' },
+    skeleton: {
+      joints: [
+        {
+          id: 'root',
+          name: 'Root',
+          parent: -1,
+          rest: { translation: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+        },
+      ],
+    },
+  }
+  editor.load({ ...emptyDocument(), characters: [character] })
+  toggleObjectHidden('box')
+  expect(editor.getState().doc.characters[0]?.hidden).toBe(true)
+  expect(editor.getState().history.steps.at(-1)).toBe('Hide object')
+  toggleObjectHidden('box')
+  expect(editor.getState().doc.characters[0]?.hidden).toBeUndefined()
+  useUi.getState().toggleObjectLock('box')
+  expect(useUi.getState().lockedObjects).toEqual(['box'])
+  expect(editor.getState().doc.characters[0]).toEqual(character)
+  useUi.getState().toggleObjectLock('box')
+  expect(useUi.getState().lockedObjects).toEqual([])
 })
 
 function positionY() {

@@ -37,6 +37,8 @@ export interface Character {
   source: { uri: string }
   skeleton: Skeleton
   rig?: Rig
+  /** Left out of the viewport, its renders and picking. Absent means shown. */
+  hidden?: true
 }
 
 /** Integer frames in ascending order, with one flattened value per frame. */

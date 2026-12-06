@@ -14,6 +14,7 @@ import {
   setControlKey,
   setEffectorPin,
   setRig,
+  setCharacterHidden,
   setLimbTargetKey,
   setRotationKey,
   setSceneTiming,
@@ -295,6 +296,22 @@ describe('migrate', () => {
     expect(() => migrate({ version: 99 })).toThrow(DocumentVersionError)
     expect(() => migrate({})).toThrow(DocumentVersionError)
     expect(() => migrate(null)).toThrow(DocumentVersionError)
+  })
+
+  it('hides and shows an object as one undoable step that survives a save', () => {
+    const editor = new Editor()
+    editor.run(addCharacter(character('a'), [clip('c', 'a')]))
+    const shown = editor.getState().doc
+    editor.run(setCharacterHidden('a', true))
+    const hidden = editor.getState().doc
+    expect(hidden.characters[0]?.hidden).toBe(true)
+    expect(migrate(JSON.parse(JSON.stringify(hidden)))).toEqual(hidden)
+    editor.undo()
+    expect(editor.getState().doc).toEqual(shown)
+    expect('hidden' in editor.getState().doc.characters[0]!).toBe(false)
+    expect(() =>
+      migrate({ ...hidden, characters: [{ ...hidden.characters[0], hidden: 'yes' }] }),
+    ).toThrow()
   })
 
   it('round trips through JSON', () => {

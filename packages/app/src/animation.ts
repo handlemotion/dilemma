@@ -35,6 +35,7 @@ import {
   setAxisCurves,
   setLimbTargetKey,
   setTransformKeys,
+  setCharacterHidden,
   TRANSFORM_CHANNELS,
   type Clip,
   type EditorState,
@@ -480,6 +481,12 @@ export function toggleAxisKey(target: {
   ui.setPlaying(false)
   editor.run(setAxisCurves(clip.id, joint, property, curves, label, layerId))
   if (remaining.length) ui.setUnkeyedTransforms(remaining)
+}
+
+/** Hides an object from the viewport and its renders, or shows it again. One undo step. */
+export function toggleObjectHidden(id: string): void {
+  const character = findCharacter(editor.getState().doc, id)
+  if (character) editor.run(setCharacterHidden(id, !character.hidden))
 }
 
 /** Lists only keyed properties in the timeline, or every Transform property again, and opens the object. */

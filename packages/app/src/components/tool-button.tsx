@@ -1,6 +1,7 @@
 import { Tooltip } from '@base-ui/react/tooltip'
 import type { ReactElement, ReactNode } from 'react'
 import { ActionIcon, type ActionIconName } from '../icons/action.tsx'
+import { ToolDemo, toolDemoText, type ToolDemoName } from './tool-demos.tsx'
 
 const TIP_DELAY = 120
 
@@ -13,15 +14,21 @@ export function ToolTipGroup({ children }: { children: ReactNode }) {
   )
 }
 
+/**
+ * A toolbar tooltip. Text-only by default; with a `demo` it becomes a card
+ * with a short looping recording of the tool in use above its name.
+ */
 export function ToolTip({
   label,
   hint,
   shortcut,
+  demo,
   children,
 }: {
   label: string
   hint?: string | undefined
   shortcut?: string | undefined
+  demo?: ToolDemoName | undefined
   children: ReactElement
 }) {
   return (
@@ -36,11 +43,17 @@ export function ToolTip({
       </Tooltip.Trigger>
       <Tooltip.Portal>
         <Tooltip.Positioner side="bottom" sideOffset={4} collisionPadding={6} className="z-50">
-          <Tooltip.Popup className="tool-tip">
+          <Tooltip.Popup className="tool-tip" data-rich={demo ? '' : undefined}>
+            {demo && (
+              <div className="tool-tip-media">
+                <ToolDemo name={demo} />
+              </div>
+            )}
             <span className="tool-tip-label">
               {label}
               {shortcut && <kbd className="tool-tip-key">{shortcut}</kbd>}
             </span>
+            {demo && <span className="tool-tip-text">{toolDemoText[demo]}</span>}
             {hint && <span className="tool-tip-hint">{hint}</span>}
           </Tooltip.Popup>
         </Tooltip.Positioner>
@@ -55,6 +68,7 @@ export function ToolButton({
   hint,
   shortcut,
   keys = shortcut?.length === 1 ? shortcut : undefined,
+  demo,
   icon,
   pressed,
   disabled = false,
@@ -66,13 +80,15 @@ export function ToolButton({
   shortcut?: string
   /** The aria-keyshortcuts value, when `shortcut` is not already a single key. */
   keys?: string
+  /** A short recording shown in the tooltip, for tools that are easier shown than told. */
+  demo?: ToolDemoName
   icon: ActionIconName
   pressed?: boolean
   disabled?: boolean
   onClick?(): void
 }) {
   return (
-    <ToolTip label={tip} hint={hint} shortcut={shortcut}>
+    <ToolTip label={tip} hint={hint} shortcut={shortcut} demo={demo}>
       <button
         type="button"
         className={

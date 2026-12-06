@@ -39,6 +39,7 @@ export function KeyTools({ run }: { run(action: MenuAction): void }) {
         label="Set Key"
         shortcut="S"
         hint={selection.joints.length ? undefined : 'Select a joint or control'}
+        demo="setKey"
         icon="setKey"
         disabled={busy || !selection.joints.length}
         onClick={keySelection}
@@ -87,10 +88,9 @@ export function MotionDisplayTools() {
       <ToolButton
         label="Motion Trails"
         hint={
-          canTrail || showTrails
-            ? 'Show the selected joint’s path over the Preview range'
-            : 'Select one joint or pose control in an active clip'
+          canTrail || showTrails ? undefined : 'Select one joint or pose control in an active clip'
         }
+        demo="motionTrails"
         icon="motionTrails"
         pressed={showTrails && !rigSetup}
         disabled={rigSetup || (!canTrail && !showTrails)}

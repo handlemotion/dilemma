@@ -138,20 +138,99 @@ body {
     pointer-events: none;
   }
 
+  /* Tooltips: one dark card. Text-only ones are a compact label; ones with a
+     demo add a recording above the name and a line saying what the tool does. */
   .tool-tip {
-    @apply flex max-w-56 flex-col rounded-[5px] bg-white px-1.5 py-[3px] text-[11px] leading-[14px] text-neutral-900 select-none;
+    @apply flex max-w-60 flex-col gap-0.5 rounded-md bg-[#161618] px-2 py-1 text-[11px] leading-[15px] text-ink shadow-[0_0_0_1px_rgb(255_255_255/9%),0_8px_24px_rgb(0_0_0/45%)] select-none;
+    transform-origin: var(--transform-origin);
+    transition:
+      opacity 120ms ease-out,
+      transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .tool-tip:is([data-starting-style], [data-ending-style]) {
+    @apply scale-[0.97] opacity-0;
+  }
+
+  .tool-tip[data-instant] {
+    transition: none;
+  }
+
+  .tool-tip[data-rich] {
+    @apply w-[272px] max-w-none gap-0 rounded-[10px] p-2 pb-2.5;
+  }
+
+  .tool-tip-media {
+    @apply mb-2 overflow-hidden rounded-[6px] bg-viewport shadow-[inset_0_0_0_1px_rgb(255_255_255/6%)];
   }
 
   .tool-tip-label {
     @apply flex items-center gap-1.5 font-medium;
   }
 
+  .tool-tip[data-rich] .tool-tip-label {
+    @apply px-0.5 text-[13px] leading-[18px] font-semibold;
+  }
+
   .tool-tip-key {
-    @apply ms-auto font-sans text-neutral-500;
+    @apply ms-auto rounded-[4px] bg-white/8 px-1 font-sans text-[10px] leading-[14px] text-muted;
+  }
+
+  .tool-tip-text {
+    @apply mt-0.5 px-0.5 text-[12px] leading-4 text-muted;
   }
 
   .tool-tip-hint {
-    @apply text-neutral-600;
+    @apply text-faint;
+  }
+
+  .tool-tip[data-rich] .tool-tip-hint {
+    @apply mt-1.5 px-0.5;
+  }
+
+  /* The demo scenes inside rich tooltips. */
+  .tool-demo {
+    @apply relative h-[144px] w-[256px];
+  }
+
+  .tool-demo > svg {
+    @apply block;
+  }
+
+  .tool-demo-bar {
+    @apply absolute top-2 left-2 flex rounded-md bg-panel/90 p-0.5 shadow-[0_0_0_1px_rgb(255_255_255/6%)];
+  }
+
+  .tool-demo-pop {
+    transform: scale(0);
+    opacity: 0;
+    transition:
+      transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1),
+      opacity 120ms ease-out;
+  }
+
+  .tool-demo-pop[data-show] {
+    transform: scale(1);
+    opacity: 1;
+  }
+
+  .tool-demo-trail path {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+    transition: stroke-dashoffset 600ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .tool-demo-trail circle {
+    opacity: 0;
+    transition: opacity 200ms ease-out;
+  }
+
+  .tool-demo-trail[data-show] path {
+    stroke-dashoffset: 0;
+  }
+
+  .tool-demo-trail[data-show] circle {
+    opacity: 1;
   }
 
   .shell-icon {

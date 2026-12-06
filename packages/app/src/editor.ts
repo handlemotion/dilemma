@@ -27,6 +27,14 @@ editor.subscribe((state) => {
   ) {
     ui.setCurveDraft(null)
   }
+  if (
+    ui.curveRows &&
+    state.selection.joints !== previous.selection.joints &&
+    JSON.stringify(state.selection.joints) !== JSON.stringify(previous.selection.joints)
+  ) {
+    // A new joint selection picks the graph's curves again, from the selected joint.
+    useUi.setState({ curveRows: null })
+  }
   if (state.doc.sceneTiming !== previous.doc.sceneTiming) {
     const { start, end } = state.doc.sceneTiming
     const range = ui.timelineRange

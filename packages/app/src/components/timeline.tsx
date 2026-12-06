@@ -3,8 +3,10 @@ import {
   renameTransformLayer,
   toggleTransformLayer,
   CONTROL_LABELS,
+  CURVE_AXES,
   findCharacter,
   handEffector,
+  type KeyProperty,
   type Clip,
   type Contact,
   type DilemmaDocument,
@@ -27,7 +29,16 @@ import {
 import { commitWorkArea, editor, useEditorState } from '../editor.ts'
 import { Icon } from '../icons/central.tsx'
 import { editingLayer, resolveWorkArea, useUi, type TimelineRange } from '../ui-store.ts'
-import { CurveTimeline } from './curve-timeline.tsx'
+import {
+  channelColors,
+  channelId,
+  jointChannels,
+  rowChannels,
+  uniqueChannels,
+  type CurveChannel,
+} from './curve-channels.ts'
+import { CurveWorkspace } from './curve-timeline.tsx'
+
 import {
   PREVIEW_ROW,
   TIMELINE_HEADER_HEIGHT as HEADER,
@@ -131,7 +142,74 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
   )
   const lead = selection.joints.findLast((ref) => ref.characterId === character?.id)
   const curveProperty = useUi((s) => s.curveProperty)
+  const curveRows = useUi((s) => s.curveRows)
+  const transformMode = useUi((s) => s.transformMode)
+  const graph = useMemo(() => {
+    if (!showCurves) return null
+    const layerId = selectedLayer?.id
+    const picked =
+      curveRows?.clipId === clip.id
+        ? curveRows.ids.filter((id) => allRows.some((row) => row.id === id))
+        : []
+    let channels = uniqueChannels(
+      picked.flatMap((id) =>
+        rowChannels(
+          allRows.find((row) => row.id === id)!,
+          allRows,
+          clip,
+          layerId,
+        ),
+      ),
+    )
+    if (!picked.length) {
+      // Nothing picked in the list: show what the selected joint has keyed in the editing layer.
+      const joint =
+        lead?.joint ??
+        clip.tracks.find((item) => character.skeleton.joints[item.joint])?.joint ??
+        clip.limb?.tip ??
+        0
+      channels = jointChannels(clip, joint, layerId)
+      if (!channels.length) {
+        const ik = clip.limb?.tip === joint
+        const property: KeyProperty =
+          curveProperty && (curveProperty !== 'ikTarget' || ik)
+            ? curveProperty
+            : transformMode === 'translate'
+              ? 'translations'
+              : transformMode === 'scale'
+                ? 'scales'
+                : transformMode === 'ik' && ik
+                  ? 'ikTarget'
+                  : 'rotations'
+        channels = CURVE_AXES.map((axis): CurveChannel => ({ layerId, joint, property, axis }))
+      }
+    }
+    const colors = channelColors(channels)
+    const rowColors = new Map(
+      channels.map((channel, i) => [`axis:${channelId(channel)}`, colors[i]!]),
+    )
+    const shown = picked.length
+      ? picked
+      : [...rowColors.keys()].filter((id) => allRows.some((row) => row.id === id))
+    return { channels, colors, rowColors, shown: shown as TimelineRowId[] }
+  }, [
+    showCurves,
+    clip,
+    character,
+    allRows,
+    curveRows,
+    selectedLayer,
+    lead?.joint,
+    curveProperty,
+    transformMode,
+  ])
   const selectedRows = useMemo(() => {
+    if (graph)
+      return new Set(
+        rows
+          .filter((row) => graph.shown.includes(row.id) || graph.rowColors.has(row.id))
+          .map((row) => row.id),
+      )
     return new Set(
       rows
         .filter((row) => {
@@ -161,6 +239,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
     selection.joints,
     character,
     curveProperty,
+    graph,
   ])
   const selectedRowIndex = rows.findIndex((row) =>
     row.axis !== undefined
@@ -459,8 +538,23 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
     if (id) selectLayer(id)
     const property = row?.property
     if (property) useUi.getState().setCurveProperty(property)
-    if (row?.axis !== undefined) useUi.getState().setCurveAxes([row.axis])
     useUi.getState().setActiveTimelineRow({ clipId, rowId })
+  }
+
+  /** Picks the row the graph draws. In graph mode Shift, Cmd or Ctrl add or remove it. */
+  function pickCurveRow(
+    rowId: TimelineRowId,
+    event: { shiftKey: boolean; metaKey: boolean; ctrlKey: boolean },
+  ) {
+    if (!clipId) return
+    const additive = graph && (event.shiftKey || event.metaKey || event.ctrlKey)
+    const base = graph?.shown ?? []
+    const ids = !additive
+      ? [rowId]
+      : base.includes(rowId)
+        ? base.filter((id) => id !== rowId)
+        : [...base, rowId]
+    useUi.getState().setCurveRows({ clipId, ids })
   }
 
   function selectRange(rowId: TimelineRowId, anchor: number, edge: number) {
@@ -710,33 +804,6 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
     </div>
   )
 
-  if (showCurves) {
-    const joint =
-      lead?.joint ??
-      (activeRow?.clipId === clip.id && activeRow.rowId === 'ik' ? clip.limb?.tip : undefined) ??
-      clip.tracks.find((item) => character.skeleton.joints[item.joint])?.joint ??
-      clip.limb?.tip ??
-      0
-    return (
-      <div
-        ref={timelineBody}
-        className="group/timeline grid h-full grid-cols-[max-content_minmax(0,1fr)] overflow-hidden border-t border-line bg-panel"
-        data-curve-timeline
-      >
-        <CurveTimeline
-          clip={clip}
-          character={character}
-          joint={joint}
-          frame={frame}
-          workStart={workStart}
-          workEnd={workEnd}
-          seek={seek}
-          controls={controls}
-        />
-      </div>
-    )
-  }
-
   return (
     <div className="group/timeline grid h-full grid-cols-[max-content_minmax(0,1fr)] grid-rows-[minmax(0,1fr)_auto] overflow-hidden border-t border-line bg-panel">
       <div className="flex min-h-0 min-w-0 flex-col border-r border-line">
@@ -791,6 +858,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                       onClick={(event) => {
                         if ((event.target as Element).closest('input')) return
                         selectLayerHeader(layer.id)
+                        pickCurveRow(row.id, event)
                       }}
                       data-layer-header={layer.id}
                       style={{ height: TRACK_HEIGHT, boxShadow: `inset 3px 0 ${trackColor(row)}` }}
@@ -908,259 +976,296 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                     aria-pressed={rowSelected}
                     data-tinted={rowSelected ? '' : undefined}
                     title={row.name}
-                    onClick={() => {
-                      if (!character) return
-                      const contact =
-                        row.contacts?.find((entry) => frame >= entry.start && frame <= entry.end) ??
-                        row.contacts?.[0]
-                      if (contact) {
-                        selectTrackedContact(contact, row)
-                        seek(contact.start)
-                        return
-                      }
-                      useUi.getState().setSelectedContact(null)
-                      if (row.id === 'ik') useUi.getState().setCurveProperty('ikTarget')
-                      activateRow(row.id)
-                      if (joint === null) return
-                      selectJoints([
-                        {
-                          characterId: character.id,
-                          joint,
-                          ...(row.control && { control: row.control }),
-                        },
-                      ])
+                    onClick={(event) => {
+                      clickRow()
+                      pickCurveRow(row.id, event)
                     }}
                     onKeyDown={(event) => handleTimelineKey(event, row.id)}
                   >
                     {row.name}
+                    {graph?.rowColors.has(row.id) && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute top-1/2 right-2 h-0.5 w-3 -translate-y-1/2 rounded-full"
+                        style={{ background: graph.rowColors.get(row.id) }}
+                      />
+                    )}
                   </button>
                 )
+                function clickRow() {
+                  if (!character) return
+                  const contact =
+                    row.contacts?.find((entry) => frame >= entry.start && frame <= entry.end) ??
+                    row.contacts?.[0]
+                  if (contact) {
+                    selectTrackedContact(contact, row)
+                    seek(contact.start)
+                    return
+                  }
+                  useUi.getState().setSelectedContact(null)
+                  if (row.id === 'ik') useUi.getState().setCurveProperty('ikTarget')
+                  activateRow(row.id)
+                  if (joint === null) return
+                  selectJoints([
+                    {
+                      characterId: character.id,
+                      joint,
+                      ...(row.control && { control: row.control }),
+                    },
+                  ])
+                }
               })}
           </div>
         </div>
       </div>
-      <canvas
-        ref={canvas}
-        tabIndex={0}
-        id="timeline-frames"
-        aria-label="Timeline frames"
-        aria-description={`Frame ${frame}.${rangeDescription}${contactDescription} Drag a layer edge grip to move its outer key. Drag across rows and frames to select keys. Pinch, or scroll with Alt held, to zoom; scroll sideways or with Shift held to pan; press equals or minus to zoom in or out. Backspace or Delete removes selected keys. Use arrows to seek, Shift and arrows to select, comma and period to jump between keys, B to set the work area start, or N to set its end.`}
-        className="block h-full min-h-0 w-full touch-none cursor-crosshair bg-timeline outline-none"
-        onKeyDown={(e) => handleTimelineKey(e, keyboardRow.id)}
-        onPointerDown={(e) => {
-          if (e.button !== 0 || !e.isPrimary) return
-          e.preventDefault()
-          e.currentTarget.focus({ preventScroll: true })
-          const rect = e.currentTarget.getBoundingClientRect()
-          const anchor = frameAt(e.clientX, rect)
-          const mode = modeAt(e.clientX, e.clientY, rect)
-          const row = timelineRowAt(
-            rows,
-            e.clientY - rect.top - HEADER,
-            trackList.current?.scrollTop ?? 0,
-          )
-          const pointer = e.pointerId
-          const span = spanHit(row, e.clientX, rect)
-          if (span && row && clip) {
-            setPlaying(false)
-            gesture.current = { pointer, anchor, mode: 'span', row, clip, ...span, edge: span.from }
-            e.currentTarget.setPointerCapture(pointer)
-            e.currentTarget.style.cursor = 'ew-resize'
-            return
-          }
-          const hit = contactHit(row, e.clientX, rect)
-          if (hit && row && clip) {
-            gesture.current = { pointer, anchor, mode: 'contact', edge: anchor, ...hit }
-            selectTrackedContact(hit.contact, row)
-            seek(Math.min(hit.contact.end, Math.max(hit.contact.start, anchor)))
-            e.currentTarget.style.cursor = cursorFor(hit.action, true)
-            e.currentTarget.setPointerCapture(pointer)
-            paint.current?.()
-            return
-          }
-          useUi.getState().setSelectedContact(null)
-          if (mode === 'select') {
-            gesture.current = {
-              pointer,
-              anchor,
-              mode,
-              rowId: row?.id ?? summary.id,
-              keyFrame: row && keyAt(row, e.clientX, e.clientY, rect),
-              x: e.clientX,
-              y: e.clientY,
-              moved: false,
-            }
-            useUi.getState().setActiveTimelineRow(null)
-            if (row && !row.layer && !row.owner) activateRow(row.id)
-            useUi.getState().setTimelineRange(null)
-            seek(anchor)
-          } else if (mode === 'scrub') {
-            gesture.current = { pointer, anchor, mode }
-            seek(anchor)
-          } else {
-            gesture.current = { pointer, anchor, mode, workStart, workEnd }
-          }
-          e.currentTarget.style.cursor = cursorFor(mode, true)
-          e.currentTarget.setPointerCapture(pointer)
-        }}
-        onPointerMove={(e) => {
-          const drag = gesture.current
-          const rect = e.currentTarget.getBoundingClientRect()
-          if (!drag) {
-            const row = timelineRowAt(
-              rows,
-              e.clientY - rect.top - HEADER,
-              trackList.current?.scrollTop ?? 0,
-            )
-            if (spanHit(row, e.clientX, rect)) {
-              e.currentTarget.style.cursor = 'ew-resize'
-              return
-            }
-            const hit = contactHit(row, e.clientX, rect)
-            e.currentTarget.style.cursor = cursorFor(
-              hit?.action ?? modeAt(e.clientX, e.clientY, rect),
-            )
-            return
-          }
-          if (drag.pointer !== e.pointerId) return
-          const edge = frameAt(e.clientX, rect)
-          const setWorkArea = useUi.getState().setWorkArea
-          switch (drag.mode) {
-            case 'span':
-              drag.edge = spanFrame(drag, edge)
-              paint.current?.()
-              break
-            case 'contact':
-              drag.edge = edge
-              paint.current?.()
-              break
-            case 'select':
-              drag.moved ||= Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 4
-              if (drag.moved)
-                marquee(drag, edge, e.clientY, e.currentTarget.getBoundingClientRect())
-              break
-            case 'scrub':
-              seek(edge)
-              break
-            case 'start':
-              setWorkArea({ start: Math.min(edge, drag.workEnd), end: drag.workEnd })
-              break
-            case 'end':
-              setWorkArea({ start: drag.workStart, end: Math.max(edge, drag.workStart) })
-              break
-            case 'move': {
-              const delta = Math.max(
-                start - drag.workStart,
-                Math.min(end - drag.workEnd, edge - drag.anchor),
+      {graph && clip && character ? (
+        <CurveWorkspace
+          clip={clip}
+          character={character}
+          channels={graph.channels}
+          colors={graph.colors}
+          frame={frame}
+          workStart={workStart}
+          workEnd={workEnd}
+          seek={seek}
+        />
+      ) : (
+        <>
+          <canvas
+            ref={canvas}
+            tabIndex={0}
+            id="timeline-frames"
+            aria-label="Timeline frames"
+            aria-description={`Frame ${frame}.${rangeDescription}${contactDescription} Drag a layer edge grip to move its outer key. Drag across rows and frames to select keys. Pinch, or scroll with Alt held, to zoom; scroll sideways or with Shift held to pan; press equals or minus to zoom in or out. Backspace or Delete removes selected keys. Use arrows to seek, Shift and arrows to select, comma and period to jump between keys, B to set the work area start, or N to set its end.`}
+            className="block h-full min-h-0 w-full touch-none cursor-crosshair bg-timeline outline-none"
+            onKeyDown={(e) => handleTimelineKey(e, keyboardRow.id)}
+            onPointerDown={(e) => {
+              if (e.button !== 0 || !e.isPrimary) return
+              e.preventDefault()
+              e.currentTarget.focus({ preventScroll: true })
+              const rect = e.currentTarget.getBoundingClientRect()
+              const anchor = frameAt(e.clientX, rect)
+              const mode = modeAt(e.clientX, e.clientY, rect)
+              const row = timelineRowAt(
+                rows,
+                e.clientY - rect.top - HEADER,
+                trackList.current?.scrollTop ?? 0,
               )
-              setWorkArea({ start: drag.workStart + delta, end: drag.workEnd + delta })
-              break
-            }
-          }
-        }}
-        onPointerUp={(e) => {
-          const drag = gesture.current
-          if (!drag || drag.pointer !== e.pointerId) return
-          if (drag.mode === 'start' || drag.mode === 'end' || drag.mode === 'move') {
-            const area = useUi.getState().workArea
-            if (area) commitWorkArea(area)
-            return
-          }
-          if (drag.mode === 'span') {
-            gesture.current = null
-            const to = spanFrame(drag, frameAt(e.clientX, e.currentTarget.getBoundingClientRect()))
-            const { row } = drag
-            const target = row.layer
-              ? { layerId: row.layer.id }
-              : row.property && row.joint !== null
-                ? { joint: row.joint, property: row.property }
-                : null
-            if (target && clip === drag.clip && to !== drag.from)
-              editor.run(moveTransformEdge(clip.id, target, drag.side, to))
-            if (clip === drag.clip) {
-              activateRow(row.id)
-              useUi.getState().setSelectedContact(null)
-              useUi
-                .getState()
-                .setTimelineRange(
-                  row.layer ? null : { clipId, rowId: row.id, anchor: to, edge: to },
-                )
-              seek(to)
-            }
-            paint.current?.()
-            return
-          }
-          if (drag.mode === 'contact' && clip) {
-            gesture.current = null
-            const edge = frameAt(e.clientX, e.currentTarget.getBoundingClientRect())
-            const original = clip.contacts?.find(({ id }) => id === drag.contact.id)
-            if (original === drag.contact) {
-              const next = dragContact(clip, original, drag.action, edge - drag.anchor)
-              if (next.start !== original.start || next.end !== original.end) {
-                editEffectorContact(clip.id, original.id, next)
-                seek(Math.min(next.end, Math.max(next.start, frame)))
+              const pointer = e.pointerId
+              const span = spanHit(row, e.clientX, rect)
+              if (span && row && clip) {
+                setPlaying(false)
+                gesture.current = {
+                  pointer,
+                  anchor,
+                  mode: 'span',
+                  row,
+                  clip,
+                  ...span,
+                  edge: span.from,
+                }
+                e.currentTarget.setPointerCapture(pointer)
+                e.currentTarget.style.cursor = 'ew-resize'
+                return
               }
-            }
-            paint.current?.()
-            return
-          }
-          if (drag.mode !== 'select') return
-          const moved = drag.moved || Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 4
-          if (!moved && drag.keyFrame !== undefined) activateRow(drag.rowId)
-          const clickedRow = rows.find((row) => row.id === drag.rowId)
-          if (
-            !moved &&
-            clickedRow?.layer &&
-            drag.keyFrame === undefined &&
-            clickedRow.frames.length &&
-            drag.anchor >= clickedRow.frames[0]! &&
-            drag.anchor <= clickedRow.frames.at(-1)!
-          )
-            selectLayerHeader(clickedRow.layer.id)
-          if (!moved && drag.keyFrame !== undefined) {
-            useUi.getState().setTimelineRange({
-              clipId,
-              rowId: drag.rowId,
-              anchor: drag.keyFrame,
-              edge: drag.keyFrame,
-            })
-            if (clickedRow?.layer) useUi.getState().setActiveTimelineRow(null)
-            seek(drag.keyFrame)
-          } else if (moved) {
-            const edge = frameAt(e.clientX, e.currentTarget.getBoundingClientRect())
-            marquee(drag, edge, e.clientY, e.currentTarget.getBoundingClientRect())
-          }
-        }}
-        onPointerCancel={(e) => {
-          useUi.getState().setWorkArea(null)
-          const drag = gesture.current
-          if (drag?.mode === 'select' && drag.pointer === e.pointerId) {
-            useUi.getState().setTimelineRange(null)
-          }
-        }}
-        onDoubleClick={(e) => {
-          const y = e.clientY - e.currentTarget.getBoundingClientRect().top
-          if (y >= RULER && y < HEADER) commitWorkArea(null)
-        }}
-        title={`Work area ${workStart}–${workEnd}. Press B to set the start or N to set the end. Drag handles to trim or double-click to reset.`}
-        onLostPointerCapture={(e) => {
-          if (gesture.current?.pointer === e.pointerId) {
-            gesture.current = null
-            paint.current?.()
-          }
-          e.currentTarget.style.cursor = cursorFor(
-            modeAt(e.clientX, e.clientY, e.currentTarget.getBoundingClientRect()),
-          )
-        }}
-      />
-      <TimelineZoom
-        scene={doc.sceneTiming}
-        frame={frame}
-        view={view}
-        stored={storedView}
-        zoom={zoomView}
-        canvasId="timeline-frames"
-      />
+              const hit = contactHit(row, e.clientX, rect)
+              if (hit && row && clip) {
+                gesture.current = { pointer, anchor, mode: 'contact', edge: anchor, ...hit }
+                selectTrackedContact(hit.contact, row)
+                seek(Math.min(hit.contact.end, Math.max(hit.contact.start, anchor)))
+                e.currentTarget.style.cursor = cursorFor(hit.action, true)
+                e.currentTarget.setPointerCapture(pointer)
+                paint.current?.()
+                return
+              }
+              useUi.getState().setSelectedContact(null)
+              if (mode === 'select') {
+                gesture.current = {
+                  pointer,
+                  anchor,
+                  mode,
+                  rowId: row?.id ?? summary.id,
+                  keyFrame: row && keyAt(row, e.clientX, e.clientY, rect),
+                  x: e.clientX,
+                  y: e.clientY,
+                  moved: false,
+                }
+                useUi.getState().setActiveTimelineRow(null)
+                if (row && !row.layer && !row.owner) activateRow(row.id)
+                useUi.getState().setTimelineRange(null)
+                seek(anchor)
+              } else if (mode === 'scrub') {
+                gesture.current = { pointer, anchor, mode }
+                seek(anchor)
+              } else {
+                gesture.current = { pointer, anchor, mode, workStart, workEnd }
+              }
+              e.currentTarget.style.cursor = cursorFor(mode, true)
+              e.currentTarget.setPointerCapture(pointer)
+            }}
+            onPointerMove={(e) => {
+              const drag = gesture.current
+              const rect = e.currentTarget.getBoundingClientRect()
+              if (!drag) {
+                const row = timelineRowAt(
+                  rows,
+                  e.clientY - rect.top - HEADER,
+                  trackList.current?.scrollTop ?? 0,
+                )
+                if (spanHit(row, e.clientX, rect)) {
+                  e.currentTarget.style.cursor = 'ew-resize'
+                  return
+                }
+                const hit = contactHit(row, e.clientX, rect)
+                e.currentTarget.style.cursor = cursorFor(
+                  hit?.action ?? modeAt(e.clientX, e.clientY, rect),
+                )
+                return
+              }
+              if (drag.pointer !== e.pointerId) return
+              const edge = frameAt(e.clientX, rect)
+              const setWorkArea = useUi.getState().setWorkArea
+              switch (drag.mode) {
+                case 'span':
+                  drag.edge = spanFrame(drag, edge)
+                  paint.current?.()
+                  break
+                case 'contact':
+                  drag.edge = edge
+                  paint.current?.()
+                  break
+                case 'select':
+                  drag.moved ||= Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 4
+                  if (drag.moved)
+                    marquee(drag, edge, e.clientY, e.currentTarget.getBoundingClientRect())
+                  break
+                case 'scrub':
+                  seek(edge)
+                  break
+                case 'start':
+                  setWorkArea({ start: Math.min(edge, drag.workEnd), end: drag.workEnd })
+                  break
+                case 'end':
+                  setWorkArea({ start: drag.workStart, end: Math.max(edge, drag.workStart) })
+                  break
+                case 'move': {
+                  const delta = Math.max(
+                    start - drag.workStart,
+                    Math.min(end - drag.workEnd, edge - drag.anchor),
+                  )
+                  setWorkArea({ start: drag.workStart + delta, end: drag.workEnd + delta })
+                  break
+                }
+              }
+            }}
+            onPointerUp={(e) => {
+              const drag = gesture.current
+              if (!drag || drag.pointer !== e.pointerId) return
+              if (drag.mode === 'start' || drag.mode === 'end' || drag.mode === 'move') {
+                const area = useUi.getState().workArea
+                if (area) commitWorkArea(area)
+                return
+              }
+              if (drag.mode === 'span') {
+                gesture.current = null
+                const to = spanFrame(
+                  drag,
+                  frameAt(e.clientX, e.currentTarget.getBoundingClientRect()),
+                )
+                const { row } = drag
+                const target = row.layer
+                  ? { layerId: row.layer.id }
+                  : row.property && row.joint !== null
+                    ? { joint: row.joint, property: row.property }
+                    : null
+                if (target && clip === drag.clip && to !== drag.from)
+                  editor.run(moveTransformEdge(clip.id, target, drag.side, to))
+                if (clip === drag.clip) {
+                  activateRow(row.id)
+                  useUi.getState().setSelectedContact(null)
+                  useUi
+                    .getState()
+                    .setTimelineRange(
+                      row.layer ? null : { clipId, rowId: row.id, anchor: to, edge: to },
+                    )
+                  seek(to)
+                }
+                paint.current?.()
+                return
+              }
+              if (drag.mode === 'contact' && clip) {
+                gesture.current = null
+                const edge = frameAt(e.clientX, e.currentTarget.getBoundingClientRect())
+                const original = clip.contacts?.find(({ id }) => id === drag.contact.id)
+                if (original === drag.contact) {
+                  const next = dragContact(clip, original, drag.action, edge - drag.anchor)
+                  if (next.start !== original.start || next.end !== original.end) {
+                    editEffectorContact(clip.id, original.id, next)
+                    seek(Math.min(next.end, Math.max(next.start, frame)))
+                  }
+                }
+                paint.current?.()
+                return
+              }
+              if (drag.mode !== 'select') return
+              const moved = drag.moved || Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 4
+              if (!moved && drag.keyFrame !== undefined) activateRow(drag.rowId)
+              const clickedRow = rows.find((row) => row.id === drag.rowId)
+              if (
+                !moved &&
+                clickedRow?.layer &&
+                drag.keyFrame === undefined &&
+                clickedRow.frames.length &&
+                drag.anchor >= clickedRow.frames[0]! &&
+                drag.anchor <= clickedRow.frames.at(-1)!
+              )
+                selectLayerHeader(clickedRow.layer.id)
+              if (!moved && drag.keyFrame !== undefined) {
+                useUi.getState().setTimelineRange({
+                  clipId,
+                  rowId: drag.rowId,
+                  anchor: drag.keyFrame,
+                  edge: drag.keyFrame,
+                })
+                if (clickedRow?.layer) useUi.getState().setActiveTimelineRow(null)
+                seek(drag.keyFrame)
+              } else if (moved) {
+                const edge = frameAt(e.clientX, e.currentTarget.getBoundingClientRect())
+                marquee(drag, edge, e.clientY, e.currentTarget.getBoundingClientRect())
+              }
+            }}
+            onPointerCancel={(e) => {
+              useUi.getState().setWorkArea(null)
+              const drag = gesture.current
+              if (drag?.mode === 'select' && drag.pointer === e.pointerId) {
+                useUi.getState().setTimelineRange(null)
+              }
+            }}
+            onDoubleClick={(e) => {
+              const y = e.clientY - e.currentTarget.getBoundingClientRect().top
+              if (y >= RULER && y < HEADER) commitWorkArea(null)
+            }}
+            title={`Work area ${workStart}–${workEnd}. Press B to set the start or N to set the end. Drag handles to trim or double-click to reset.`}
+            onLostPointerCapture={(e) => {
+              if (gesture.current?.pointer === e.pointerId) {
+                gesture.current = null
+                paint.current?.()
+              }
+              e.currentTarget.style.cursor = cursorFor(
+                modeAt(e.clientX, e.clientY, e.currentTarget.getBoundingClientRect()),
+              )
+            }}
+          />
+          <TimelineZoom
+            scene={doc.sceneTiming}
+            frame={frame}
+            view={view}
+            stored={storedView}
+            zoom={zoomView}
+            canvasId="timeline-frames"
+          />
+        </>
+      )}
     </div>
   )
 }

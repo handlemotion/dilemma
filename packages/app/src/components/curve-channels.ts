@@ -1,0 +1,185 @@
+import {
+  axisCurves,
+  clipForLayer,
+  CURVE_AXES,
+  groupCommands,
+  keyChannel,
+  setAxisCurves,
+  TRANSFORM_CHANNELS,
+  type AxisCurves,
+  type Clip,
+  type Command,
+  type CurveAxis,
+  type CurveKey,
+  type KeyChannel,
+  type KeyProperty,
+} from '@dilemma/core'
+import type { TimelineRow } from './timeline-tracks.ts'
+
+/** One axis of one property, on one joint, in one layer. The graph draws one curve per channel. */
+export interface CurveChannel {
+  layerId: string | undefined
+  joint: number
+  property: KeyProperty
+  axis: CurveAxis
+}
+
+/** A key on a drawn curve. `curve` is the channel id. */
+export interface CurvePoint {
+  curve: string
+  frame: number
+}
+
+/** The keyed property a group of channels shares, with its current curves. */
+export interface ChannelGroup {
+  layerId: string | undefined
+  joint: number
+  property: KeyProperty
+  channel: KeyChannel | undefined
+  curves: AxisCurves
+}
+
+export interface ChannelEdit {
+  layerId: string | undefined
+  joint: number
+  property: KeyProperty
+  curves: AxisCurves
+}
+
+export const AXIS_COLORS = ['#ee8290', '#65bd8e', '#829ef3'] as const
+const MIXED_COLORS = [
+  '#e7b453',
+  '#c48cf2',
+  '#5cc9d2',
+  '#ee8290',
+  '#9fd16a',
+  '#829ef3',
+  '#f19763',
+  '#65bd8e',
+] as const
+
+/** Matches the payload of the timeline's `axis:` row ids. */
+export function channelId({ layerId, joint, property, axis }: CurveChannel): string {
+  return JSON.stringify([layerId ?? null, joint, property, axis])
+}
+
+export function groupKey({ layerId, joint, property }: Omit<CurveChannel, 'axis'>): string {
+  return JSON.stringify([layerId ?? null, joint, property])
+}
+
+export function hasPoint(points: readonly CurvePoint[], curve: string, frame: number): boolean {
+  return points.some((point) => point.curve === curve && point.frame === frame)
+}
+
+function layerExists(clip: Clip, layerId: string | undefined): boolean {
+  return !layerId || Boolean(clip.layers?.some((layer) => layer.id === layerId))
+}
+
+/** Every keyed axis of a joint, in the given layer. */
+export function jointChannels(clip: Clip, joint: number, layerId: string | undefined) {
+  if (!layerExists(clip, layerId)) return []
+  const source = clipForLayer(clip, layerId)
+  const properties: KeyProperty[] = [...TRANSFORM_CHANNELS]
+  if (clip.limb?.tip === joint) properties.push('ikTarget')
+  return properties.flatMap((property) => {
+    const curves = axisCurves(keyChannel(source, joint, property), property)
+    return CURVE_AXES.filter((axis) => curves[axis].length).map((axis): CurveChannel => ({
+      layerId,
+      joint,
+      property,
+      axis,
+    }))
+  })
+}
+
+/** The curves a timeline row stands for: an axis row is one curve, a layer or joint row all of its keyed axes. */
+export function rowChannels(
+  row: TimelineRow,
+  rows: readonly TimelineRow[],
+  clip: Clip,
+  layerId: string | undefined,
+): CurveChannel[] {
+  if (row.axis !== undefined && row.property && row.joint !== null) {
+    return [{ layerId: row.owner, joint: row.joint, property: row.property, axis: row.axis }]
+  }
+  if (row.layer) {
+    const id = row.layer.id
+    return rows
+      .filter((child) => child.owner === id)
+      .flatMap((child) => rowChannels(child, rows, clip, layerId))
+  }
+  if (row.id === 'ik' && row.joint !== null) {
+    return CURVE_AXES.map((axis) => ({ layerId, joint: row.joint!, property: 'ikTarget', axis }))
+  }
+  if (row.id.startsWith('joint:') && row.joint !== null)
+    return jointChannels(clip, row.joint, layerId)
+  return []
+}
+
+export function uniqueChannels(channels: readonly CurveChannel[]): CurveChannel[] {
+  const seen = new Set<string>()
+  return channels.filter((channel) => {
+    const id = channelId(channel)
+    if (seen.has(id)) return false
+    seen.add(id)
+    return true
+  })
+}
+
+/** Axis colors while the graph shows one property, a distinct color per curve once it mixes properties. */
+export function channelColors(channels: readonly CurveChannel[]): string[] {
+  const mixed = new Set(channels.map(groupKey)).size > 1
+  return channels.map((channel, index) =>
+    mixed ? MIXED_COLORS[index % MIXED_COLORS.length]! : AXIS_COLORS[channel.axis],
+  )
+}
+
+export function channelGroups(clip: Clip, channels: readonly CurveChannel[]) {
+  const groups = new Map<string, ChannelGroup>()
+  for (const { layerId, joint, property } of channels) {
+    const key = groupKey({ layerId, joint, property })
+    if (groups.has(key)) continue
+    const channel = layerExists(clip, layerId)
+      ? keyChannel(clipForLayer(clip, layerId), joint, property)
+      : undefined
+    groups.set(key, { layerId, joint, property, channel, curves: axisCurves(channel, property) })
+  }
+  return groups
+}
+
+/** The properties whose keys differ from `next`, which holds one key list per channel. */
+export function channelEdits(
+  channels: readonly CurveChannel[],
+  groups: ReadonlyMap<string, ChannelGroup>,
+  next: readonly (readonly CurveKey[])[],
+): ChannelEdit[] {
+  const edits = new Map<string, ChannelEdit>()
+  channels.forEach((channel, index) => {
+    const key = groupKey(channel)
+    const group = groups.get(key)
+    const keys = next[index]
+    if (!group || !keys || JSON.stringify(keys) === JSON.stringify(group.curves[channel.axis]))
+      return
+    const edit = edits.get(key) ?? {
+      layerId: group.layerId,
+      joint: group.joint,
+      property: group.property,
+      curves: [...group.curves] as AxisCurves,
+    }
+    edit.curves[channel.axis] = [...keys]
+    edits.set(key, edit)
+  })
+  return [...edits.values()]
+}
+
+/** One undo step for edits that may span several properties and layers. */
+export function curveEditCommand(
+  clipId: string,
+  edits: readonly ChannelEdit[],
+  label?: string,
+): Command {
+  const commands = edits.map(({ joint, property, curves, layerId }) =>
+    setAxisCurves(clipId, joint, property, curves, label, layerId),
+  )
+  return commands.length === 1 ? commands[0]! : groupCommands(label ?? 'Edit curves', commands)
+}

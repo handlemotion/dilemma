@@ -1,5 +1,5 @@
 import { debugLog } from '../debug-log.ts'
-import { RIG_ROLES, setAxisCurves, type JointRef } from '@dilemma/core'
+import { RIG_ROLES, type JointRef } from '@dilemma/core'
 import { Viewport, type RigSetupPreview } from '@dilemma/view'
 import { useCallback, useEffect, useRef } from 'react'
 import { beginTransform, selectJoints } from '../animation.ts'
@@ -8,6 +8,7 @@ import { sampleMotionTrail } from '../motion-trail.ts'
 import { navigationOf, usePreferences } from '../preferences.ts'
 import { pickRigJoint, rigSetupSteps } from '../rig-setup.ts'
 import { useUi, type RigSetupDraft } from '../ui-store.ts'
+import { curveEditCommand } from './curve-channels.ts'
 import { RigSetupGuide } from './rig-review.tsx'
 import { ViewportGuides } from './viewport-tools.tsx'
 
@@ -187,14 +188,7 @@ export function ViewportPanel() {
         const state = editor.getState()
         const draft = ui.curveDraft
         const doc = draft
-          ? setAxisCurves(
-              draft.clipId,
-              draft.joint,
-              draft.property,
-              draft.curves,
-              undefined,
-              draft.layerId,
-            ).apply(state.doc).doc
+          ? curveEditCommand(draft.clipId, draft.edits).apply(state.doc).doc
           : state.doc
         viewport.setState(ui.historyPreview === null ? { ...state, doc } : displayed(state), false)
       }

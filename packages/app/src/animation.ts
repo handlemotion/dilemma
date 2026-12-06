@@ -58,6 +58,14 @@ import {
   solvePose,
 } from '@dilemma/solve'
 import { bakeLimbDrag, bakesToFk } from './bake.ts'
+import {
+  channelEdits,
+  channelGroups,
+  channelId,
+  curveEditCommand,
+  groupKey,
+  hasPoint,
+} from './components/curve-channels.ts'
 import { timelineRows } from './components/timeline-tracks.ts'
 import { debugLog } from './debug-log.ts'
 import { editor } from './editor.ts'
@@ -90,9 +98,16 @@ export function selectLayer(id: string): void {
     const joint = clip.layers?.find((l) => l.id === id)?.tracks[0]?.joint ?? 0
     if (character.skeleton.joints[joint]) selectJoints([{ characterId: character.id, joint }])
   }
-  const selected = useUi.getState().selectedLayer
+  const { selectedLayer: selected, layerDisclosure } = useUi.getState()
   if (selected?.clipId === clip.id && selected.id === id) return
+  // The editing layer opens by default. Keep it open once another layer takes over.
+  const previous = editingLayer(clip, selected)?.id
+  const shown = JSON.stringify([clip.id, previous])
   useUi.setState({
+    layerDisclosure:
+      previous && layerDisclosure[shown] === undefined
+        ? { ...layerDisclosure, [shown]: true }
+        : layerDisclosure,
     selectedLayer: { clipId: clip.id, id },
     poseUndo: [],
     poseRedo: [],
@@ -688,20 +703,20 @@ export function deleteKeys(): boolean {
   const ui = useUi.getState()
   const clip = activeClip()
   if (ui.timelineMode === 'curves' && ui.curveTarget) {
-    const { clipId, joint, property } = ui.curveTarget
+    const { clipId, channels } = ui.curveTarget
     if (clip?.id !== clipId || !ui.curveSelection.length) return false
-    const layerId = editingLayer(clip)?.id
-    const source = axisCurves(keyChannel(clipForLayer(clip, layerId), joint, property), property)
-    const curves = source.map((keys, axis) =>
-      keys.filter(
-        (key) =>
-          !ui.curveSelection.some((point) => point.axis === axis && point.frame === key.frame),
-      ),
-    ) as AxisCurves
-    if (curves.every((keys, axis) => keys.length === source[axis]?.length)) return false
+    const groups = channelGroups(clip, channels)
+    const next = channels.map((channel) =>
+      groups
+        .get(groupKey(channel))!
+        .curves[channel.axis].filter(
+          (key) => !hasPoint(ui.curveSelection, channelId(channel), key.frame),
+        ),
+    )
+    const edits = channelEdits(channels, groups, next)
+    if (!edits.length) return false
     ui.setPlaying(false)
-    if (ui.curveProperty !== property) ui.setCurveProperty(property)
-    editor.run(setAxisCurves(clipId, joint, property, curves, 'Delete curve keys', layerId))
+    editor.run(curveEditCommand(clipId, edits, 'Delete curve keys'))
     ui.setCurveSelection([])
     return true
   }

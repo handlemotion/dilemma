@@ -852,49 +852,83 @@ export function toggleTransformLayer(clipId: string, id: string): Command {
   })
 }
 
-/** Move the outer key column of a stored pass or one editable transform channel. */
+/**
+ * Where each key column lands when one outer edge of a span moves to `to` and the other edge
+ * stays put. Every key scales by the same factor, so the timing keeps its proportions in a
+ * shorter or longer window. Keys stay on integer frames and never merge. Returns undefined when
+ * the span can't hold every key at its new length.
+ */
+export function retimeSpan(
+  frames: readonly number[],
+  side: 'start' | 'end',
+  to: number,
+): Map<number, number> | undefined {
+  const ordered = [...new Set(frames)].toSorted((a, b) => a - b)
+  const count = ordered.length
+  if (count < 2 || !Number.isInteger(to)) return
+  const first = ordered[0]!,
+    last = ordered.at(-1)!
+  const pivot = side === 'start' ? last : first
+  const from = side === 'start' ? first : last
+  const length = side === 'start' ? pivot - to : to - pivot
+  if (length < count - 1) return
+  const factor = (to - pivot) / (from - pivot)
+  const placed = ordered.map((frame) => pivot + Math.round((frame - pivot) * factor))
+  placed[side === 'start' ? 0 : count - 1] = to
+  placed[side === 'start' ? count - 1 : 0] = pivot
+  // Rounding can land two keys on one frame; nudge them apart inside the fixed edges.
+  for (let i = 1; i < count - 1; i++) placed[i] = Math.max(placed[i]!, placed[i - 1]! + 1)
+  for (let i = count - 2; i > 0; i--) placed[i] = Math.min(placed[i]!, placed[i + 1]! - 1)
+  return new Map(ordered.map((frame, i) => [frame, placed[i]!]))
+}
+
+/**
+ * Stretch or squash a stored pass or one editable transform channel by moving one outer key
+ * column. The opposite edge stays put and every key in between scales with it.
+ */
 export function moveTransformEdge(
   clipId: string,
   target: { layerId: string } | { joint: number; property: TransformChannel },
   side: 'start' | 'end',
   to: number,
 ): Command {
-  return editPoseClip(clipId, 'Move transform span edge', (clip) => {
+  return editPoseClip(clipId, 'Retime transform span', (clip) => {
     const layer =
       'layerId' in target ? clip.layers?.find((entry) => entry.id === target.layerId) : undefined
     if ('layerId' in target && !layer) throw new Error('Missing transform layer.')
     const tracks = layer?.tracks ?? clip.tracks
     const properties = 'property' in target ? [target.property] : TRANSFORM_CHANNELS
     const applies = (track: JointTrack) => !('joint' in target) || track.joint === target.joint
-    const frames = new Set<number>()
+    const frames: number[] = []
     for (const track of tracks.filter(applies))
-      for (const property of properties)
-        for (const frame of keyFrames(track[property])) frames.add(frame)
-    const ordered = [...frames].toSorted((a, b) => a - b)
-    const first = side === 'start'
-    const from = first ? ordered[0] : ordered.at(-1)
-    if (
-      from === undefined ||
-      !Number.isInteger(to) ||
-      to < clip.start ||
-      to > clip.end ||
-      (first && ordered.length > 1 && to >= ordered[1]!) ||
-      (!first && ordered.length > 1 && to <= ordered.at(-2)!)
-    )
-      throw new Error('The edge must stay inside the clip and before its neighboring key.')
+      for (const property of properties) frames.push(...keyFrames(track[property]))
+    const placed = retimeSpan(frames, side, to)
+    if (!placed || to < clip.start || to > clip.end)
+      throw new Error('The span must stay inside the clip with a frame for every key.')
+    const ordered = [...placed.keys()].toSorted((a, b) => a - b)
+    const factor =
+      (placed.get(ordered.at(-1)!)! - placed.get(ordered[0]!)!) / (ordered.at(-1)! - ordered[0]!)
+    const retimeKey = (key: CurveKey): CurveKey => ({
+      ...key,
+      frame: placed.get(key.frame)!,
+      ...(key.tangent && {
+        tangent: {
+          ...key.tangent,
+          inDx: key.tangent.inDx * factor,
+          outDx: key.tangent.outDx * factor,
+        },
+      }),
+    })
     const moved = tracks.map((track) => {
       if (!applies(track)) return track
       const next = { ...track }
       for (const property of properties) {
         const channel = track[property]
-        if (!channel || !keyFrames(channel).includes(from)) continue
+        if (!channel) continue
         if (channel.curves) {
-          const move = (keys: CurveKey[]) =>
-            keys.map((key) => (key.frame === from ? { ...key, frame: to } : key))
           const [x, y, z] = channel.curves
-          next[property] = { curves: [move(x), move(y), move(z)] }
-        } else
-          next[property] = { ...channel, frames: channel.frames.map((f) => (f === from ? to : f)) }
+          next[property] = { curves: [x.map(retimeKey), y.map(retimeKey), z.map(retimeKey)] }
+        } else next[property] = { ...channel, frames: channel.frames.map((f) => placed.get(f)!) }
       }
       return next
     })

@@ -7,7 +7,7 @@
 import type { Contact } from './contact.ts'
 import type { ControlId, Effector, Rig } from './rig.ts'
 
-export const DOCUMENT_VERSION = 11
+export const DOCUMENT_VERSION = 12
 
 export type Vec3 = [number, number, number]
 export type Quat = [number, number, number, number]
@@ -177,6 +177,42 @@ export function primitiveShape(uri: string): PrimitiveShape | undefined {
   if (uri === 'primitive:cube') return 'cube'
   if (uri === 'primitive:sphere') return 'sphere'
   return undefined
+}
+
+/** Bring transform-only clips with the same timebase into one editable layer stack. */
+export function layerTransformClips(clips: Clip[]): Clip[] {
+  const result: Clip[] = []
+  for (const clip of clips) {
+    const standalone = (source: Clip) =>
+      Boolean(source.limb || source.controls || source.pins || source.contacts?.length)
+    const anchor = result.find(
+      (item) => item.characterId === clip.characterId && item.fps === clip.fps && !standalone(item),
+    )
+    if (!anchor || standalone(clip)) {
+      result.push(clip)
+      continue
+    }
+    const layers = [...(anchor.layers ?? [])]
+    function append(id: string, name: string, tracks: JointTrack[], muted: boolean) {
+      while (layers.some((layer) => layer.id === id)) id += '-layer'
+      layers.push({ id, name, base: false, muted, tracks })
+    }
+    if (!layers.length || anchor.tracks.length) append(anchor.id, anchor.name, anchor.tracks, false)
+    for (const pass of clip.layers ?? []) {
+      const name =
+        pass.base || pass.name === 'Animation' ? clip.name : clip.name + ' · ' + pass.name
+      append(pass.id, name, pass.tracks, true)
+    }
+    if (!clip.layers?.length || clip.tracks.length) append(clip.id, clip.name, clip.tracks, true)
+    result[result.indexOf(anchor)] = {
+      ...anchor,
+      start: Math.min(anchor.start, clip.start),
+      end: Math.max(anchor.end, clip.end),
+      tracks: [],
+      layers,
+    }
+  }
+  return result
 }
 
 /** Stored passes evaluate bottom to top, followed by the current editing pass. */

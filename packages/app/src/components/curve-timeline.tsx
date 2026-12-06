@@ -53,11 +53,10 @@ interface CurveTimelineProps {
   workEnd: number
   seek(frame: number): void
   controls: ReactNode
-  clipPicker: ReactNode
 }
 
 export function CurveTimeline(props: CurveTimelineProps) {
-  const { character, clip, joint, controls, clipPicker } = props
+  const { character, clip, joint, controls } = props
   const layerId = useUi((s) => editingLayer(clip, s.selectedLayer)?.id)
   const editable = useMemo(() => clipForLayer(clip, layerId), [clip, layerId])
   const preferred = useUi((state) => state.curveProperty)
@@ -100,7 +99,6 @@ export function CurveTimeline(props: CurveTimelineProps) {
                 </option>
               ))}
             </select>
-            {clipPicker}
           </div>
           <select
             className={fieldClass}

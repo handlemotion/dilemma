@@ -25,7 +25,7 @@ export type MenuAction =
   | 'undo'
   | 'redo'
   | 'frame'
-  | 'newClip'
+  | 'newLayer'
   | 'keySelection'
   | 'deleteKeys'
   | 'togglePlayback'

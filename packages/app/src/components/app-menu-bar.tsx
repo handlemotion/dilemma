@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import type { MenuAction } from '../../electron/ipc.ts'
 import { newAnimationLayer } from '../animation.ts'
 import { bridge } from '../bridge.ts'
-import { useEditorState } from '../editor.ts'
+import { editor, useEditorState } from '../editor.ts'
 import { useUi } from '../ui-store.ts'
 
 const itemClass =
@@ -21,6 +21,9 @@ export function AppMenuBar({ run }: { run(action: MenuAction): void }) {
       : state.selectedContact?.clipId === playhead.clipId ||
         Boolean(state.timelineRange && state.timelineRange.rowId !== 'preview'),
   )
+  const active = doc.clips.find((clip) => clip.id === playhead.clipId)
+  const owner = selection.joints[0]?.characterId ?? active?.characterId ?? doc.characters[0]?.id
+  const takes = doc.clips.filter((clip) => clip.characterId === owner)
   const hasCharacter = doc.characters.length > 0
   const fileDisabled = !bridge || Boolean(loading)
   const mac = bridge?.platform === 'darwin' || (!bridge && navigator.platform.startsWith('Mac'))
@@ -94,12 +97,37 @@ export function AppMenuBar({ run }: { run(action: MenuAction): void }) {
         />
         <Toggle label="Loop Playback" value={loop} onChange={() => run('toggleLoopPlayback')} />
         <Menu.Separator className="my-1 border-t border-line" />
-        <Command label="New Clip" disabled={!hasCharacter} onClick={() => run('newClip')} />
-        <Command
-          label="Add Animation Layer"
-          disabled={!playhead.clipId}
-          onClick={newAnimationLayer}
-        />
+        {takes.length > 1 && (
+          <Menu.SubmenuRoot>
+            <Menu.SubmenuTrigger className={itemClass} disabled={!hasCharacter}>
+              Source clips <span aria-hidden="true">›</span>
+            </Menu.SubmenuTrigger>
+            <Menu.Portal>
+              <Menu.Positioner side="right" align="start" sideOffset={3} className="z-50">
+                <Menu.Popup className="min-w-36 rounded-md border border-line bg-raised p-1 text-xs outline-none">
+                  <Menu.RadioGroup
+                    value={active?.id ?? ''}
+                    onValueChange={(id) => {
+                      const ui = useUi.getState()
+                      ui.setPlaying(false)
+                      ui.setTimelineRange(null)
+                      ui.setActiveTimelineRow(null)
+                      editor.setPlayhead({ clipId: id })
+                    }}
+                  >
+                    {takes.map((take) => (
+                      <Menu.RadioItem key={take.id} value={take.id} className={itemClass}>
+                        {take.name}
+                        <Menu.RadioItemIndicator aria-hidden="true">✓</Menu.RadioItemIndicator>
+                      </Menu.RadioItem>
+                    ))}
+                  </Menu.RadioGroup>
+                </Menu.Popup>
+              </Menu.Positioner>
+            </Menu.Portal>
+          </Menu.SubmenuRoot>
+        )}
+        <Command label="Add Animation Layer" disabled={!hasCharacter} onClick={newAnimationLayer} />
         <Command
           label="Set Key"
           shortcut="S"

@@ -30,6 +30,7 @@ import {
   toggleAxisKey,
 } from '../animation.ts'
 import { commitWorkArea, editor, useEditorState } from '../editor.ts'
+import { useViewTiming } from '../sequence.ts'
 import { Icon } from '../icons/central.tsx'
 import { seekKeyframe } from '../playback.ts'
 import {
@@ -159,7 +160,8 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
   const gesture = useRef<Drag | null>(null)
   const timelineRange = useUi((s) => s.timelineRange)
   const clipId = clip?.id ?? null
-  const { start, end, fps } = doc.sceneTiming
+  const timing = useViewTiming()
+  const { start, end, fps } = timing
   const workArea = useUi((s) => s.workArea)
   const frame = playheadFrame
   const allRows = useMemo(
@@ -311,13 +313,10 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
     summary
   const clamp = (value: number) => Math.min(end, Math.max(start, value))
 
-  const { start: workStart, end: workEnd } = resolveWorkArea(
-    doc.sceneTiming,
-    workArea ?? doc.workArea,
-  )
+  const { start: workStart, end: workEnd } = resolveWorkArea(timing, workArea ?? doc.workArea)
   const timecode = formatTimelineTime(frame, fps)
   const storedView = useUi((s) => s.timelineView)
-  const view = resolveTimelineView(doc.sceneTiming, storedView)
+  const view = resolveTimelineView(timing, storedView)
   const { start: viewStart, end: viewEnd } = view
   /** Pixels per frame across a canvas `width` wide. */
   const scaleFor = (width: number) =>
@@ -455,9 +454,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
     if (Math.abs(sideways) > Math.abs(event.shiftKey ? 0 : event.deltaY)) {
       event.preventDefault()
       const ui = useUi.getState()
-      ui.setTimelineView(
-        panTimelineView(doc.sceneTiming, ui.timelineView, (sideways * lines) / scale),
-      )
+      ui.setTimelineView(panTimelineView(timing, ui.timelineView, (sideways * lines) / scale))
       return
     }
     if (list) list.scrollTop += event.deltaY * lines
@@ -475,16 +472,16 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
   useEffect(() => {
     if (gesture.current) return
     const ui = useUi.getState()
-    const next = revealFrame(doc.sceneTiming, ui.timelineView, frame)
+    const next = revealFrame(timing, ui.timelineView, frame)
     if (next !== ui.timelineView) ui.setTimelineView(next)
-  }, [frame, doc.sceneTiming])
+  }, [frame, timing])
 
   /** Zoom in by `factor` around `anchor`, or around the playhead when it is in view. */
   function zoomView(factor: number, anchor?: number) {
     const ui = useUi.getState()
     const around =
       anchor ?? (frame >= viewStart && frame <= viewEnd ? frame : (viewStart + viewEnd) / 2)
-    ui.setTimelineView(zoomTimelineView(doc.sceneTiming, ui.timelineView, factor, around))
+    ui.setTimelineView(zoomTimelineView(timing, ui.timelineView, factor, around))
   }
 
   function seek(value: number) {
@@ -1430,7 +1427,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
         </div>
       ) : (
         <TimelineZoom
-          scene={doc.sceneTiming}
+          scene={timing}
           frame={frame}
           view={view}
           stored={storedView}

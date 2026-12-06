@@ -1,6 +1,14 @@
-import { setSceneTiming, type SceneTiming } from '@dilemma/core'
+import {
+  renameShot,
+  setSceneTiming,
+  shotLength,
+  trimShot,
+  type Command,
+  type SceneTiming,
+} from '@dilemma/core'
 import type { ReactNode } from 'react'
 import { commitWorkArea, editor, useEditorState } from '../editor.ts'
+import { useActiveShot, useViewTiming } from '../sequence.ts'
 import {
   COMPOSITION_GRIDS,
   SHADING_MODES,
@@ -29,6 +37,7 @@ export function SceneInspector({ timing }: { timing: SceneTiming }) {
 
   return (
     <InspectorSection id="scene" title="Scene Settings" defaultExpanded>
+      <ShotFields />
       <CompositionFields timing={timing} />
       <SettingsGroup title="Viewport">
         <Setting label="Shading">
@@ -116,13 +125,75 @@ function SettingSwitch({
   )
 }
 
+function run(command: Command) {
+  try {
+    editor.run(command)
+  } catch (error) {
+    useUi.getState().setError(error instanceof Error ? error.message : String(error))
+  }
+}
+
+/** The selected shot in the edit, or the open shot inside one. */
+function ShotFields() {
+  const shots = useEditorState((s) => s.doc.shots)
+  const atScene = useUi((s) => s.atScene)
+  const selectedId = useUi((s) => s.selectedShotId)
+  const open = useActiveShot()
+  const shot = atScene ? shots.find(({ id }) => id === selectedId) : open
+  if (!shot) return null
+  return (
+    <SettingsGroup title="Shot">
+      <Setting label="Name">
+        <input
+          key={shot.id + shot.name}
+          aria-label="Shot name"
+          className="h-6 min-w-0 rounded-md bg-raised px-2 text-right text-ink outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+          defaultValue={shot.name}
+          spellCheck={false}
+          onBlur={(event) => {
+            const name = event.currentTarget.value.trim()
+            if (name && name !== shot.name) run(renameShot(shot.id, name))
+            else event.currentTarget.value = shot.name
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') event.currentTarget.value = shot.name
+            if (event.key === 'Enter' || event.key === 'Escape') event.currentTarget.blur()
+          }}
+        />
+      </Setting>
+      <Setting label="Start frame">
+        <NumberField
+          appearance="inspector"
+          label="Shot start frame"
+          value={shot.start}
+          max={shot.end}
+          onCommit={(value) => run(trimShot(shot.id, 'start', value))}
+        />
+      </Setting>
+      <Setting label="End frame">
+        <NumberField
+          appearance="inspector"
+          label="Shot end frame"
+          value={shot.end}
+          min={shot.start}
+          onCommit={(value) => run(trimShot(shot.id, 'end', value))}
+        />
+      </Setting>
+      <Setting label="Duration">
+        <span className="text-right tabular-nums">{shotLength(shot)} frames</span>
+      </Setting>
+    </SettingsGroup>
+  )
+}
+
 function CompositionFields({ timing }: { timing: SceneTiming }) {
   const savedArea = useEditorState((s) => s.doc.workArea)
   const workArea = useUi((s) => s.workArea)
   const autoKey = useUi((s) => s.autoKey)
   const speed = useUi((s) => s.playbackSpeed)
   const ui = useUi.getState()
-  const { start, end } = resolveWorkArea(timing, workArea ?? savedArea)
+  const view = useViewTiming()
+  const { start, end } = resolveWorkArea(view, workArea ?? savedArea)
   return (
     <>
       <SettingsGroup title="Scene timeline">
@@ -165,7 +236,7 @@ function CompositionFields({ timing }: { timing: SceneTiming }) {
             appearance="inspector"
             label="Preview start frame"
             value={start}
-            min={timing.start}
+            min={view.start}
             max={end}
             onCommit={(value) => commitWorkArea({ start: value, end })}
           />
@@ -176,7 +247,7 @@ function CompositionFields({ timing }: { timing: SceneTiming }) {
             label="Preview end frame"
             value={end}
             min={start}
-            max={timing.end}
+            max={view.end}
             onCommit={(value) => commitWorkArea({ start, end: value })}
           />
         </Setting>
@@ -185,7 +256,7 @@ function CompositionFields({ timing }: { timing: SceneTiming }) {
             className="shell-icon justify-self-end"
             aria-label="Reset preview range"
             title="Reset preview range"
-            disabled={start === timing.start && end === timing.end}
+            disabled={start === view.start && end === view.end}
             onClick={() => commitWorkArea(null)}
           >
             <Icon name="rotate" size={15} />

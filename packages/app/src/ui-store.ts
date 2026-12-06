@@ -113,6 +113,14 @@ export const COMPOSITION_GRIDS = [
 
 /** UI and render-resource state. Never document state: that lives in the editor. */
 interface UiState {
+  /** True while the timeline shows the whole edit; false inside a shot. */
+  atScene: boolean
+  /** The shot the timeline is open in. Null or stale falls back to the first shot. */
+  openShotId: string | null
+  /** The shot picked in the edit. */
+  selectedShotId: string | null
+  /** The playhead in edit frames, while the timeline shows the edit. */
+  sequenceFrame: number
   selectedLayer: { clipId: string; id: string } | null
   /** Layers picked with Shift or Cmd. The active timeline row stays the lead layer. */
   layerSelection: LayerSelection | null
@@ -202,6 +210,10 @@ interface UiState {
 }
 
 export const useUi = create<UiState>((set) => ({
+  atScene: false,
+  openShotId: null,
+  selectedShotId: null,
+  sequenceFrame: 0,
   selectedLayer: null,
   layerSelection: null,
   renamingLayer: null,

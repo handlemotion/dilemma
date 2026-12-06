@@ -7,7 +7,7 @@
 import type { Contact } from './contact.ts'
 import type { ControlId, Effector, Rig } from './rig.ts'
 
-export const DOCUMENT_VERSION = 12
+export const DOCUMENT_VERSION = 13
 
 export type Vec3 = [number, number, number]
 export type Quat = [number, number, number, number]
@@ -146,12 +146,32 @@ export function validSceneTiming({ fps, start, end }: SceneTiming): boolean {
   )
 }
 
+/**
+ * A shot is a window onto the scene timeline, the way an edit's clip points at a span of its
+ * source. `start` and `end` are inclusive scene frames. Shots play in array order, back to back.
+ */
+export interface Shot {
+  id: string
+  name: string
+  start: number
+  end: number
+}
+
 export interface DilemmaDocument {
   version: typeof DOCUMENT_VERSION
   sceneTiming: SceneTiming
   workArea?: { start: number; end: number }
   characters: Character[]
   clips: Clip[]
+  /** The edit, in playback order. */
+  shots: Shot[]
+}
+
+export const FIRST_SHOT_NAME = 'SH010'
+
+/** The one shot a new or migrated scene starts with: the whole scene timeline. */
+export function sceneShot({ start, end }: SceneTiming): Shot {
+  return { id: 'shot-1', name: FIRST_SHOT_NAME, start, end }
 }
 
 export function emptyDocument(): DilemmaDocument {
@@ -160,6 +180,7 @@ export function emptyDocument(): DilemmaDocument {
     sceneTiming: { ...DEFAULT_SCENE_TIMING },
     characters: [],
     clips: [],
+    shots: [sceneShot(DEFAULT_SCENE_TIMING)],
   }
 }
 

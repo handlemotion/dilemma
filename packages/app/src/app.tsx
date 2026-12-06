@@ -1,3 +1,4 @@
+import { sequenceLength, shotEditStart } from '@dilemma/core'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { MenuAction } from '../electron/ipc.ts'
 import { exportAnimation, importCharacter, openProject, saveProject } from './actions.ts'
@@ -22,7 +23,9 @@ import {
   ViewportDropTargets,
   ViewportGrip,
 } from './components/panel-header.tsx'
+import { SequenceTimeline } from './components/sequence-timeline.tsx'
 import { Timeline } from './components/timeline.tsx'
+import { TimelineBar } from './components/timeline-bar.tsx'
 import { transformTools } from './components/transform-tools.tsx'
 import { DEFAULT_TIMELINE_HEIGHT, MIN_KEY_TIMELINE_HEIGHT } from './components/timeline-tracks.ts'
 import { activeViewport, ViewportPanel } from './components/viewport-panel.tsx'
@@ -41,9 +44,18 @@ import {
 import { commitWorkArea, editor, stepEditHistory } from './editor.ts'
 import { seekKeyframe, usePlayback } from './playback.ts'
 import { updateRigSetup } from './rig-setup.ts'
+import {
+  currentTiming,
+  deleteSelectedShot,
+  openShot,
+  seekSequence,
+  splitAtPlayhead,
+} from './sequence.ts'
 import { resolveWorkArea, useUi } from './ui-store.ts'
 
 const SIDE_PANEL_LIMIT = 0.34
+const TIMELINE_BAR_HEIGHT = 36
+const MIN_TIMELINE_PANEL_HEIGHT = MIN_KEY_TIMELINE_HEIGHT + TIMELINE_BAR_HEIGHT
 
 function focusSelectedLayer() {
   const row = useUi.getState().activeTimelineRow
@@ -126,7 +138,8 @@ export function App() {
     center: `${leftColumn} ${viewportColumn} ${rightColumn}`,
     right: `${leftColumn} ${rightColumn} ${viewportColumn}`,
   }
-  const timelineSize = sizes.timeline ?? DEFAULT_TIMELINE_HEIGHT
+  const timelineSize = sizes.timeline ?? DEFAULT_TIMELINE_HEIGHT + TIMELINE_BAR_HEIGHT
+  const atScene = useUi((s) => s.atScene)
   const loading = useUi((s) => s.loading)
   const [dragging, setDragging] = useState(false)
 
@@ -135,7 +148,7 @@ export function App() {
       className="relative grid h-full"
       style={{
         gridTemplateColumns: workspaceColumns[viewportPosition],
-        gridTemplateRows: `32px 36px minmax(0, 1fr) min(${timelineSize}px, max(${MIN_KEY_TIMELINE_HEIGHT}px, 55vh))`,
+        gridTemplateRows: `32px 36px minmax(0, 1fr) min(${timelineSize}px, max(${MIN_TIMELINE_PANEL_HEIGHT}px, 55vh))`,
       }}
       onDragOver={(e) => {
         if (!e.dataTransfer.types.includes('Files')) return
@@ -223,9 +236,13 @@ export function App() {
       <SideDockFrame side="right" />
       {draggedPanel === 'viewport' && <ViewportDropTargets />}
 
-      <section aria-label="Timeline" className="relative col-span-full row-start-4 min-h-0 min-w-0">
-        <PanelDivider panel="timeline" label="Resize timeline" min={MIN_KEY_TIMELINE_HEIGHT} />
-        <Timeline />
+      <section
+        aria-label="Timeline"
+        className="relative col-span-full row-start-4 flex min-h-0 min-w-0 flex-col"
+      >
+        <PanelDivider panel="timeline" label="Resize timeline" min={MIN_TIMELINE_PANEL_HEIGHT} />
+        <TimelineBar run={runMenuAction} />
+        <div className="min-h-0 flex-1">{atScene ? <SequenceTimeline /> : <Timeline />}</div>
       </section>
     </div>
   )
@@ -326,14 +343,30 @@ function PanelDivider({
 function useShortcuts(run: (action: MenuAction) => void): void {
   useEffect(() => {
     const step = (delta: number) => {
-      const { playhead, doc } = editor.getState()
-      useUi.getState().setPlaying(false)
+      const ui = useUi.getState()
+      ui.setPlaying(false)
+      if (ui.atScene) {
+        seekSequence(ui.sequenceFrame + delta)
+        return
+      }
+      const { playhead } = editor.getState()
+      const timing = currentTiming()
       editor.setPlayhead({
-        frame: Math.min(
-          doc.sceneTiming.end,
-          Math.max(doc.sceneTiming.start, playhead.frame + delta),
-        ),
+        frame: Math.min(timing.end, Math.max(timing.start, playhead.frame + delta)),
       })
+    }
+    /** Jump the edit's playhead to the previous or next cut. */
+    const seekCut = (direction: -1 | 1) => {
+      const ui = useUi.getState()
+      const { shots } = editor.getState().doc
+      const cuts = shots.map((_, index) => shotEditStart(shots, index))
+      cuts.push(sequenceLength(shots) - 1)
+      const frame =
+        direction < 0
+          ? cuts.findLast((cut) => cut < ui.sequenceFrame)
+          : cuts.find((cut) => cut > ui.sequenceFrame)
+      ui.setPlaying(false)
+      if (frame !== undefined) seekSequence(frame)
     }
     const isEditing = (target: EventTarget | null, allowToggleShortcut = false) =>
       target instanceof HTMLElement &&
@@ -373,13 +406,41 @@ function useShortcuts(run: (action: MenuAction) => void): void {
         return
       }
       const key = e.key.toLowerCase()
+      if (useUi.getState().atScene && !e.isComposing) {
+        const inScene =
+          e.target instanceof Element &&
+          e.target.closest('.rig-viewport, #outliner-tree, [data-object-tools]')
+        if (mod && key === 'b' && !e.altKey && !e.shiftKey) {
+          e.preventDefault()
+          if (!e.repeat) splitAtPlayhead()
+          return
+        }
+        if ((key === 'delete' || key === 'backspace') && !mod && !inScene) {
+          if (!e.repeat && deleteSelectedShot()) e.preventDefault()
+          return
+        }
+        if (key === 'enter' && !mod) {
+          const id = useUi.getState().selectedShotId
+          if (id && !(e.target instanceof HTMLButtonElement)) {
+            e.preventDefault()
+            openShot(id)
+          }
+          return
+        }
+        if ((key === 'arrowup' || key === 'arrowdown') && !mod && !inScene) {
+          e.preventDefault()
+          seekCut(key === 'arrowup' ? -1 : 1)
+          return
+        }
+        if (key === 'b' || key === 'n') return
+      }
       if (!mod && !e.altKey && !e.shiftKey && !e.isComposing && (key === 'b' || key === 'n')) {
         e.preventDefault()
         if (e.repeat) return
         const { doc, playhead } = editor.getState()
         const ui = useUi.getState()
-        const area = resolveWorkArea(doc.sceneTiming, ui.workArea ?? doc.workArea)
-        const timing = doc.sceneTiming
+        const timing = currentTiming()
+        const area = resolveWorkArea(timing, ui.workArea ?? doc.workArea)
         const frame = Math.max(timing.start, Math.min(timing.end, playhead.frame))
         commitWorkArea({
           start: key === 'b' ? frame : Math.min(frame, area.start),

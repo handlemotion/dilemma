@@ -4,7 +4,10 @@ import { App } from './app.tsx'
 import { restoreBrowserWorkspace } from './browser-session.ts'
 import './styles.css'
 
-await restoreBrowserWorkspace()
+if (new URLSearchParams(location.search).get('example') === 'motion') {
+  const { openMotionExample } = await import('./motion-example.ts')
+  openMotionExample()
+} else await restoreBrowserWorkspace()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

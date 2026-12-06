@@ -1,4 +1,10 @@
-import { findCharacter, keyFrames, selectedControl, type EditorState } from '@dilemma/core'
+import {
+  evaluatedTracks,
+  findCharacter,
+  keyFrames,
+  selectedControl,
+  type EditorState,
+} from '@dilemma/core'
 import { compileClip, compileSkeleton, createPose, solvePose, WORLD_STRIDE } from '@dilemma/solve'
 import type { MotionTrailData } from '@dilemma/view'
 import { resolveWorkArea, useUi } from './ui-store.ts'
@@ -20,12 +26,10 @@ export function sampleMotionTrail(
   const { character, clip, joint } = target
   const { start, end } = resolveWorkArea(clip, state.doc.sceneTiming, workArea)
   const control = selectedControl(character.skeleton, character.rig, joint)
-  const fk = clip.tracks.find((track) => track.joint === joint.joint)
+  const tracks = evaluatedTracks(clip).filter((track) => track.joint === joint.joint)
   const keys = new Set<number>()
   for (const channel of [
-    fk?.translations,
-    fk?.rotations,
-    fk?.scales,
+    ...tracks.flatMap((track) => [track.translations, track.rotations, track.scales]),
     control ? clip.controls?.[control] : undefined,
     clip.limb?.tip === joint.joint ? clip.limb.targets : undefined,
   ]) {

@@ -2,6 +2,7 @@ import { validContacts, type Contact } from './contact.ts'
 import {
   TRANSFORM_CHANNELS,
   validSceneTiming,
+  type CurveKey,
   type AxisCurves,
   type Character,
   type Clip,
@@ -242,8 +243,8 @@ export function setClipTiming(
     if (
       excludesKeys(clip.limb?.targets) ||
       Object.values(clip.controls ?? {}).some(excludesKeys) ||
-      clip.tracks.some((track) =>
-        TRANSFORM_CHANNELS.some((channel) => excludesKeys(track[channel])),
+      [clip.tracks, ...(clip.layers ?? []).map((layer) => layer.tracks)].some((tracks) =>
+        tracks.some((track) => TRANSFORM_CHANNELS.some((channel) => excludesKeys(track[channel]))),
       )
     ) {
       throw new Error(
@@ -581,4 +582,90 @@ function editClip(
       return { doc: { ...doc, clips }, inverse: editClip(id, label, () => previous, index) }
     },
   }
+}
+
+/** Preserve the authored transform pass beneath subsequent edits. */
+export function storeTransformLayer(clipId: string, id: string): Command {
+  return editPoseClip(clipId, 'Store transform layer', (clip) => {
+    const layers = clip.layers ?? []
+    if (!clip.tracks.length || layers.some((layer) => layer.id === id))
+      throw new Error('Choose a new layer for the keyed transforms.')
+    return {
+      ...clip,
+      layers: [
+        ...layers,
+        { id, name: `Layer ${layers.length + 1}`, muted: false, tracks: clip.tracks },
+      ],
+      tracks: [],
+    }
+  })
+}
+
+export function toggleTransformLayer(clipId: string, id: string): Command {
+  return editPoseClip(clipId, 'Toggle transform layer', (clip) => {
+    if (!clip.layers?.some((layer) => layer.id === id)) throw new Error('Missing transform layer.')
+    return {
+      ...clip,
+      layers: clip.layers.map((layer) =>
+        layer.id === id ? { ...layer, muted: !layer.muted } : layer,
+      ),
+    }
+  })
+}
+
+/** Move the outer key column of a stored pass or one editable transform channel. */
+export function moveTransformEdge(
+  clipId: string,
+  target: { layerId: string } | { joint: number; property: TransformChannel },
+  side: 'start' | 'end',
+  to: number,
+): Command {
+  return editPoseClip(clipId, 'Move transform span edge', (clip) => {
+    const layer =
+      'layerId' in target ? clip.layers?.find((entry) => entry.id === target.layerId) : undefined
+    if ('layerId' in target && !layer) throw new Error('Missing transform layer.')
+    const tracks = layer?.tracks ?? clip.tracks
+    const properties = 'property' in target ? [target.property] : TRANSFORM_CHANNELS
+    const applies = (track: JointTrack) => !('joint' in target) || track.joint === target.joint
+    const frames = new Set<number>()
+    for (const track of tracks.filter(applies))
+      for (const property of properties)
+        for (const frame of keyFrames(track[property])) frames.add(frame)
+    const ordered = [...frames].toSorted((a, b) => a - b)
+    const first = side === 'start'
+    const from = first ? ordered[0] : ordered.at(-1)
+    if (
+      from === undefined ||
+      !Number.isInteger(to) ||
+      to < clip.start ||
+      to > clip.end ||
+      (first && ordered.length > 1 && to >= ordered[1]!) ||
+      (!first && ordered.length > 1 && to <= ordered.at(-2)!)
+    )
+      throw new Error('The edge must stay inside the clip and before its neighboring key.')
+    const moved = tracks.map((track) => {
+      if (!applies(track)) return track
+      const next = { ...track }
+      for (const property of properties) {
+        const channel = track[property]
+        if (!channel || !keyFrames(channel).includes(from)) continue
+        if (channel.curves) {
+          const move = (keys: CurveKey[]) =>
+            keys.map((key) => (key.frame === from ? { ...key, frame: to } : key))
+          const [x, y, z] = channel.curves
+          next[property] = { curves: [move(x), move(y), move(z)] }
+        } else
+          next[property] = { ...channel, frames: channel.frames.map((f) => (f === from ? to : f)) }
+      }
+      return next
+    })
+    return layer
+      ? {
+          ...clip,
+          layers: clip.layers!.map((entry) =>
+            entry === layer ? { ...entry, tracks: moved } : entry,
+          ),
+        }
+      : { ...clip, tracks: moved }
+  })
 }

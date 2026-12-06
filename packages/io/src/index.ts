@@ -8,3 +8,4 @@ export {
   type ImportOptions,
 } from './gltf.ts'
 export { exportGlb } from './glb.ts'
+export { createPrimitive, primitiveAssets } from './primitive.ts'

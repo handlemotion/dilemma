@@ -310,16 +310,32 @@ function CurveWorkspace({
   function addKeys() {
     const { frame } = editor.getState().playhead
     let sampled = curves.map((keys, axis) => curveValue(keys, frame) ?? defaults[axis]!) as Vec3
-    if (property === 'rotations' && channel && !channel.curves) {
+    const missingAxis = axes.some((axis) => curves[axis].length === 0)
+    const bakedRotation = property === 'rotations' && channel && !channel.curves
+    if (property !== 'ikTarget' && (missingAxis || bakedRotation)) {
       const skeleton = compileSkeleton(character.skeleton, character.rig)
       const local = skeleton.rest.slice()
-      sampleClip(compileClip(clip, skeleton.count), frame, local)
-      const offset = joint * LOCAL_STRIDE + 3
-      sampled = rotationAxes(
-        [local[offset]!, local[offset + 1]!, local[offset + 2]!, local[offset + 3]!],
-        sampled,
-      )
-    } else if (property === 'ikTarget' && axes.some((axis) => curves[axis].length === 0)) {
+      // Missing axes inherit the pose beneath the editable pass. In particular,
+      // resolve inherited Euler axes before applying any authored rotation curves.
+      const source = bakedRotation ? clip : { ...clip, tracks: [] }
+      sampleClip(compileClip(source, skeleton.count), frame, local)
+      const jointOffset = joint * LOCAL_STRIDE
+      if (property === 'rotations') {
+        const q = jointOffset + 3
+        const rotation = rotationAxes(
+          [local[q]!, local[q + 1]!, local[q + 2]!, local[q + 3]!],
+          bakedRotation ? sampled : undefined,
+        )
+        for (const axis of axes) {
+          if (bakedRotation || !curves[axis].length) sampled[axis] = rotation[axis]
+        }
+      } else {
+        const offset = jointOffset + (property === 'scales' ? 7 : 0)
+        for (const axis of axes) {
+          if (!curves[axis].length) sampled[axis] = local[offset + axis]!
+        }
+      }
+    } else if (property === 'ikTarget' && missingAxis) {
       const skeleton = compileSkeleton(character.skeleton, character.rig)
       const pose = createPose(skeleton)
       solvePose(skeleton, compileClip(clip, skeleton.count), frame, pose)

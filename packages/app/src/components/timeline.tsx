@@ -1,5 +1,8 @@
 import { Select } from '@base-ui/react/select'
 import {
+  moveTransformEdge,
+  storeTransformLayer,
+  toggleTransformLayer,
   CONTROL_LABELS,
   findCharacter,
   handEffector,
@@ -25,6 +28,7 @@ import {
   PREVIEW_ROW,
   TIMELINE_HEADER_HEIGHT as HEADER,
   TRACK_HEIGHT,
+  trackColor,
   timelineRowAt,
   timelineRows,
   type TimelineRow,
@@ -52,6 +56,14 @@ type Drag = { pointer: number; anchor: number } & (
       x: number
       y: number
       moved: boolean
+    }
+  | {
+      mode: 'span'
+      row: TimelineRow
+      side: 'start' | 'end'
+      from: number
+      edge: number
+      clip: Clip
     }
   | { mode: 'scrub' }
   | { mode: 'contact'; action: ContactDragMode; contact: Contact; edge: number }
@@ -96,10 +108,13 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
     [selection.joints, character?.id],
   )
   const lead = selection.joints.findLast((ref) => ref.characterId === character?.id)
+  const curveProperty = useUi((s) => s.curveProperty)
   const selectedRowIndex = rows.findIndex((row) =>
     row.contacts
       ? row.control === selected?.effector
-      : row.joint === lead?.joint && row.control === lead?.control,
+      : row.joint === lead?.joint &&
+        row.control === lead?.control &&
+        (!row.property || row.property === curveProperty),
   )
   const rangeRow =
     timelineRange?.clipId === clipId
@@ -135,6 +150,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
       if (
         drag?.mode !== 'select' &&
         drag?.mode !== 'contact' &&
+        drag?.mode !== 'span' &&
         ui.timelineRange?.clipId !== clipId &&
         ui.selectedContact?.clipId !== clipId
       )
@@ -142,10 +158,11 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
       event.preventDefault()
       ui.setTimelineRange(null)
       ui.setSelectedContact(null)
-      if (drag?.mode === 'select' || drag?.mode === 'contact') {
+      if (drag?.mode === 'select' || drag?.mode === 'contact' || drag?.mode === 'span') {
         gesture.current = null
         const el = canvas.current
         if (el?.hasPointerCapture(drag.pointer)) el.releasePointerCapture(drag.pointer)
+        paint.current?.()
       }
     }
     window.addEventListener('keydown', clearSelection, true)
@@ -176,7 +193,14 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
         start,
         end,
         frame,
-        rows,
+        drag?.mode === 'span'
+          ? rows.map((row) =>
+              row === drag.row
+                ? { ...row, frames: row.frames.map((f) => (f === drag.from ? drag.edge : f)) }
+                : row,
+            )
+          : rows,
+        curveProperty,
         selectedJoints,
         range,
         workStart,
@@ -202,6 +226,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
     workEnd,
     selected?.id,
     showCurves,
+    curveProperty,
   ])
 
   useEffect(() => {
@@ -238,6 +263,26 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
       }
     }
     return nearest
+  }
+
+  function spanHit(row: TimelineRow | undefined, clientX: number, rect: DOMRect) {
+    if ((!row?.property && !row?.layer) || row.frames.length < 2) return
+    const first = row.frames[0]!,
+      last = row.frames.at(-1)!
+    const scale = Math.max(1, rect.width - PAD * 2) / Math.max(1, end - start)
+    if ((last - first) * scale < 16) return
+    const offset = clientX - rect.left - PAD
+    if (Math.abs(offset - ((first - start) * scale + 3)) <= 5)
+      return { side: 'start' as const, from: first }
+    if (Math.abs(offset - ((last - start) * scale - 3)) <= 5)
+      return { side: 'end' as const, from: last }
+  }
+
+  function spanFrame(drag: Extract<Drag, { mode: 'span' }>, at: number) {
+    const delta = at - drag.anchor
+    return drag.side === 'start'
+      ? Math.max(start, Math.min(drag.row.frames[1]! - 1, drag.from + delta))
+      : Math.min(end, Math.max(drag.row.frames.at(-2)! + 1, drag.from + delta))
   }
 
   function contactHit(row: TimelineRow | undefined, clientX: number, rect: DOMRect) {
@@ -295,6 +340,8 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
   }
 
   function activateRow(rowId: TimelineRowId) {
+    const property = rows.find((row) => row.id === rowId)?.property
+    if (property) useUi.getState().setCurveProperty(property)
     useUi.getState().setActiveTimelineRow({ clipId, rowId })
   }
 
@@ -504,7 +551,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
           <div
             className="selection-tint sticky top-0 z-10 isolate flex items-center gap-2 bg-panel p-1"
             data-tinted={!expanded && selectedJoints.size > 0 ? '' : undefined}
-            style={{ height: TRACK_HEIGHT }}
+            style={{ height: TRACK_HEIGHT, boxShadow: `inset 3px 0 ${trackColor(summary)}` }}
           >
             {character && allRows.length > 1 ? (
               <button
@@ -527,11 +574,69 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
             ) : (
               <span className="min-w-0 flex-1 truncate font-medium text-ink">{summary.name}</span>
             )}
+            {clip && (
+              <button
+                type="button"
+                className="shell-icon size-6"
+                title="Store keyed transforms as a layer"
+                aria-label="Store keyed transforms as a layer"
+                disabled={!clip.tracks.length}
+                onClick={() => {
+                  editor.run(storeTransformLayer(clip.id, crypto.randomUUID()))
+                  useUi.getState().setExpandedTimelineCharacter(clip.characterId)
+                }}
+              >
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                >
+                  <path d="m2 8 8-4 8 4-8 4z M2 12l8 4 8-4" />
+                </svg>
+              </button>
+            )}
             {doc.clips.length > 1 && <ClipSelect clips={doc.clips} value={clipId} />}
           </div>
           <div id="timeline-joint-tracks" role="group" aria-label="Joint tracks" hidden={!expanded}>
             {expanded &&
               rows.slice(1).map((row) => {
+                if (row.layer && clip) {
+                  const layer = row.layer
+                  const action = `${layer.muted ? 'Unmute' : 'Mute'} ${row.name}`
+                  return (
+                    <div
+                      key={row.id}
+                      className="flex items-center gap-2 px-2 text-muted"
+                      style={{ height: TRACK_HEIGHT, boxShadow: `inset 3px 0 ${trackColor(row)}` }}
+                    >
+                      <button
+                        className="shell-icon size-5"
+                        type="button"
+                        aria-label={action}
+                        title={action}
+                        aria-pressed={!layer.muted}
+                        onClick={() => editor.run(toggleTransformLayer(clip.id, layer.id))}
+                      >
+                        <svg
+                          width="14"
+                          height="14"
+                          viewBox="0 0 18 18"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.5"
+                        >
+                          <path d="M1 9q8-11 16 0-8 11-16 0z" />
+                          <circle cx="9" cy="9" r="2" />
+                          {layer.muted && <path d="m2 2 14 14" />}
+                        </svg>
+                      </button>
+                      <span>{row.name}</span>
+                    </div>
+                  )
+                }
                 const joint = row.joint
                 const rowSelected = row.contacts
                   ? row.control === selected?.effector
@@ -539,16 +644,22 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                     ? selection.joints.some(
                         (ref) => ref.characterId === character?.id && ref.control === row.control,
                       )
-                    : joint !== null && selectedJoints.has(joint)
+                    : joint !== null &&
+                      selectedJoints.has(joint) &&
+                      (!row.property || row.property === curveProperty)
                 return (
                   <button
                     key={row.id}
                     type="button"
                     className="selection-tint relative isolate block w-full truncate border-t border-line pr-1 text-left text-muted hover:bg-control hover:text-ink"
-                    style={{ height: TRACK_HEIGHT, paddingLeft: 18 + Math.min(10, row.depth) * 10 }}
+                    style={{
+                      height: TRACK_HEIGHT,
+                      boxShadow: `inset 3px 0 ${trackColor(row)}`,
+                      paddingLeft: 18 + Math.min(10, row.depth) * 10,
+                    }}
                     data-timeline-track
                     aria-pressed={rowSelected}
-                    data-tinted={row.contacts && rowSelected ? '' : undefined}
+                    data-tinted={rowSelected ? '' : undefined}
                     title={row.name}
                     onClick={() => {
                       if (!character) return
@@ -585,7 +696,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
         ref={canvas}
         tabIndex={0}
         aria-label="Timeline frames"
-        aria-description={`Frame ${frame}.${rangeDescription}${contactDescription} Click a key and press Delete to remove it. Use arrows to seek, Shift and arrows to select, comma and period to jump between keys, or brackets to set work area bounds.`}
+        aria-description={`Frame ${frame}.${rangeDescription}${contactDescription} Drag a layer or property edge grip to move its outer key. Click a key and press Delete to remove it. Use arrows to seek, Shift and arrows to select, comma and period to jump between keys, or brackets to set work area bounds.`}
         className="block h-full min-h-0 w-full touch-none cursor-crosshair bg-timeline outline-none"
         onKeyDown={(e) => handleTimelineKey(e, keyboardRow.id)}
         onWheel={(e) => {
@@ -607,6 +718,14 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
             trackList.current?.scrollTop ?? 0,
           )
           const pointer = e.pointerId
+          const span = spanHit(row, e.clientX, rect)
+          if (span && row && clip) {
+            setPlaying(false)
+            gesture.current = { pointer, anchor, mode: 'span', row, clip, ...span, edge: span.from }
+            e.currentTarget.setPointerCapture(pointer)
+            e.currentTarget.style.cursor = 'ew-resize'
+            return
+          }
           const hit = contactHit(row, e.clientX, rect)
           if (hit && row && clip) {
             gesture.current = { pointer, anchor, mode: 'contact', edge: anchor, ...hit }
@@ -618,6 +737,10 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
             return
           }
           useUi.getState().setSelectedContact(null)
+          if (mode === 'select' && row?.layer) {
+            seek(anchor)
+            return
+          }
           if (mode === 'select' && row) {
             gesture.current = {
               pointer,
@@ -650,6 +773,10 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
               e.clientY - rect.top - HEADER,
               trackList.current?.scrollTop ?? 0,
             )
+            if (spanHit(row, e.clientX, rect)) {
+              e.currentTarget.style.cursor = 'ew-resize'
+              return
+            }
             const hit = contactHit(row, e.clientX, rect)
             e.currentTarget.style.cursor = cursorFor(
               hit?.action ?? modeAt(e.clientX, e.clientY, rect),
@@ -660,6 +787,10 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
           const edge = frameAt(e.clientX, rect)
           const setWorkArea = useUi.getState().setWorkArea
           switch (drag.mode) {
+            case 'span':
+              drag.edge = spanFrame(drag, edge)
+              paint.current?.()
+              break
             case 'contact':
               drag.edge = edge
               paint.current?.()
@@ -690,6 +821,30 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
         onPointerUp={(e) => {
           const drag = gesture.current
           if (!drag || drag.pointer !== e.pointerId) return
+          if (drag.mode === 'span') {
+            gesture.current = null
+            const to = spanFrame(drag, frameAt(e.clientX, e.currentTarget.getBoundingClientRect()))
+            const { row } = drag
+            const target = row.layer
+              ? { layerId: row.layer.id }
+              : row.property && row.joint !== null
+                ? { joint: row.joint, property: row.property }
+                : null
+            if (target && clip === drag.clip && to !== drag.from)
+              editor.run(moveTransformEdge(clip.id, target, drag.side, to))
+            if (clip === drag.clip) {
+              activateRow(row.id)
+              useUi.getState().setSelectedContact(null)
+              useUi
+                .getState()
+                .setTimelineRange(
+                  row.layer ? null : { clipId, rowId: row.id, anchor: to, edge: to },
+                )
+              seek(to)
+            }
+            paint.current?.()
+            return
+          }
           if (drag.mode === 'contact' && clip) {
             gesture.current = null
             const edge = frameAt(e.clientX, e.currentTarget.getBoundingClientRect())
@@ -801,6 +956,7 @@ function draw(
   end: number,
   frame: number,
   rows: readonly TimelineRow[],
+  curveProperty: string | null,
   selectedJoints: ReadonlySet<number>,
   range: TimelineRange | null,
   workStart: number,
@@ -885,11 +1041,36 @@ function draw(
     }
     ctx.fillStyle = blue
     const mid = top + TRACK_HEIGHT / 2
+    const color = trackColor(row)
+    const first = row.id === 'character' ? start : row.frames[0]
+    const last = row.id === 'character' ? end : row.frames.at(-1)
+    const spanWidth = first === undefined || last === undefined ? 0 : x(last) - x(first)
+    const hasGrips = Boolean(row.layer || row.property) && spanWidth >= 16
+    if (first !== undefined && spanWidth > 0) {
+      const left = x(first) - 2
+      const barWidth = spanWidth + 4
+      const barHeight = TRACK_HEIGHT - 8
+      ctx.fillStyle = color
+      ctx.beginPath()
+      ctx.roundRect(left, top + 4, barWidth, barHeight, 4)
+      ctx.fill()
+      ctx.strokeStyle = 'rgba(29, 17, 66, 0.16)'
+      ctx.lineWidth = 1
+      ctx.stroke()
+      if (hasGrips) {
+        ctx.fillStyle = 'rgba(255,255,255,0.85)'
+        ctx.beginPath()
+        for (const grip of [left + 4, left + barWidth - 7])
+          ctx.roundRect(grip, top + 8, 3, barHeight - 8, 1.5)
+        ctx.fill()
+      }
+    }
+    ctx.fillStyle = spanWidth ? 'rgba(32,18,67,0.7)' : color
     let previousX = -1
     ctx.beginPath()
     for (const f of row.frames) {
       const cx = x(f)
-      if (cx === previousX) continue
+      if (cx === previousX || (hasGrips && (f === first || f === last))) continue
       previousX = cx
       ctx.moveTo(cx, mid - size)
       ctx.lineTo(cx + size, mid)
@@ -905,15 +1086,15 @@ function draw(
       const right = Math.max(left + 6, x(span.end))
       const barTop = top + 7
       const barHeight = TRACK_HEIGHT - 14
-      ctx.fillStyle = '#b5ded3'
+      ctx.fillStyle = color
       ctx.beginPath()
       ctx.roundRect(left, barTop, right - left, barHeight, 3)
       ctx.fill()
-      ctx.fillStyle = '#428073'
+      ctx.fillStyle = '#ccfff1'
       ctx.fillRect(left + 1, barTop + 5, 2, barHeight - 10)
       ctx.fillRect(right - 3, barTop + 5, 2, barHeight - 10)
       if (right - left >= 44) {
-        ctx.fillStyle = '#183c34'
+        ctx.fillStyle = '#092f28'
         ctx.textAlign = 'left'
         ctx.fillText(handEffector(contact.effector) ? 'Grip' : 'Plant', left + 7, mid - 6)
       }
@@ -930,7 +1111,10 @@ function draw(
     const selected =
       row.id === 'character'
         ? rows.length === 1 && selectedJoints.size > 0
-        : !row.contacts && row.joint !== null && selectedJoints.has(row.joint)
+        : !row.contacts &&
+          row.joint !== null &&
+          selectedJoints.has(row.joint) &&
+          (!row.property || row.property === curveProperty)
     const selectedRange = range?.rowId === row.id ? range : null
     if (selected) {
       ctx.save()
@@ -984,7 +1168,7 @@ function draw(
   const frameLabel = String(frame)
   const badgeWidth = Math.ceil(ctx.measureText(frameLabel).width) + 8
   const badgeLeft = Math.max(0, Math.min(px - badgeWidth / 2, width - badgeWidth))
-  ctx.fillStyle = '#fa4c4d'
+  ctx.fillStyle = '#383344'
   ctx.fillRect(px, RULER, 1, height - RULER)
   ctx.beginPath()
   ctx.roundRect(badgeLeft, 2, badgeWidth, 16, 3)

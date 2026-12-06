@@ -1,4 +1,7 @@
 import {
+  primitiveShape,
+  evaluatedTracks,
+  type TransformChannel,
   CONTROL_IDS,
   CONTROL_LABELS,
   controlJoint,
@@ -14,7 +17,7 @@ import {
   type JointRef,
 } from '@dilemma/core'
 
-export const TRACK_HEIGHT = 36
+export const TRACK_HEIGHT = 28
 export const TIMELINE_HEADER_HEIGHT = 36
 export const MIN_KEY_TIMELINE_HEIGHT = TIMELINE_HEADER_HEIGHT + TRACK_HEIGHT + 1
 export const DEFAULT_TIMELINE_HEIGHT = MIN_KEY_TIMELINE_HEIGHT + 2.5 * TRACK_HEIGHT
@@ -22,6 +25,8 @@ export const MIN_CURVE_TIMELINE_HEIGHT = 176
 export const DEFAULT_CURVE_TIMELINE_HEIGHT = 264
 
 export type TimelineRowId =
+  | `layer:${string}`
+  | `property:${TransformChannel}`
   | 'preview'
   | 'character'
   | 'ik'
@@ -33,6 +38,8 @@ export interface TimelineRow {
   id: TimelineRowId
   name: string
   joint: number | null
+  layer?: { id: string; muted: boolean }
+  property?: TransformChannel
   control?: ControlId
   depth: number
   frames: readonly number[]
@@ -111,6 +118,36 @@ export function timelineRows(character: Character, clip: Clip): TimelineRow[] {
       depth: 1,
       frames: targetFrames,
     })
+  }
+  for (const layer of (clip.layers ?? []).toReversed()) {
+    const frames = new Set<number>()
+    for (const track of layer.tracks)
+      for (const channel of TRANSFORM_CHANNELS) {
+        for (const frame of keyFrames(track[channel])) frames.add(frame)
+      }
+    rows.push({
+      id: `layer:${layer.id}`,
+      name: layer.name,
+      depth: 1,
+      joint: null,
+      layer,
+      frames: sortedFrames(frames),
+    })
+  }
+  if (primitiveShape(character.source.uri)) {
+    const track = clip.tracks.find((entry) => entry.joint === 0)
+    const labels = { translations: 'Position', rotations: 'Rotation', scales: 'Scale' }
+    return [
+      ...rows,
+      ...TRANSFORM_CHANNELS.map((property): TimelineRow => ({
+        id: `property:${property}`,
+        property,
+        name: labels[property],
+        depth: 1,
+        joint: 0,
+        frames: keyFrames(track?.[property]).filter((f) => f >= clip.start && f <= clip.end),
+      })),
+    ]
   }
   const roots: number[] = []
   const children: number[][] = joints.map(() => [])
@@ -195,9 +232,18 @@ export function keyframeInDirection(
   }
   const limb = clip.limb
   if (limb && (joints.size === 0 || joints.has(limb.tip))) consider(keyFrames(limb.targets))
-  for (const track of clip.tracks) {
+  for (const track of evaluatedTracks(clip)) {
     if (joints.size > 0 && !joints.has(track.joint)) continue
     for (const channel of TRANSFORM_CHANNELS) consider(keyFrames(track[channel]))
   }
   return nearest
+}
+
+export function trackColor(row: TimelineRow): string {
+  if (row.layer) return row.layer.muted ? '#9093a2' : '#8745e8'
+  if (row.contacts) return '#159c81'
+  if (row.id === 'character') return '#518ff1'
+  if (row.property === 'rotations' || row.control) return '#ec6860'
+  if (row.property === 'scales' || row.id === 'ik') return '#edaa12'
+  return '#4289e9'
 }

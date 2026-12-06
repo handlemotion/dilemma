@@ -1,4 +1,4 @@
-import { migrate } from '@dilemma/core'
+import { migrate, primitiveShape } from '@dilemma/core'
 import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, shell } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { readFile, realpath, stat } from 'node:fs/promises'
@@ -59,6 +59,7 @@ async function openProject(file: string): Promise<OpenedProject> {
   const doc = migrate(JSON.parse(await readFile(file, 'utf8')))
   const sources = await Promise.all(
     doc.characters.map(async (character) => {
+      if (primitiveShape(character.source.uri)) return null
       const source = path.resolve(path.dirname(file), character.source.uri)
       try {
         return await allow(source)
@@ -285,7 +286,11 @@ void app.whenReady().then(() => {
       }
       const characters = doc.characters.map((character) => ({
         ...character,
-        source: { uri: path.relative(path.dirname(file), character.source.uri) },
+        source: {
+          uri: primitiveShape(character.source.uri)
+            ? character.source.uri
+            : path.relative(path.dirname(file), character.source.uri),
+        },
       }))
       await writeWholeSoon(file, `${JSON.stringify({ ...doc, characters }, null, 2)}\n`)
       projectFiles.add(file)

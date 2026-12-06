@@ -46,6 +46,52 @@ body {
   overflow: hidden;
 }
 
+/* The timeline zoom slider: a hairline track and a ring thumb. */
+.timeline-zoom {
+  appearance: none;
+  height: 14px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.timeline-zoom::-webkit-slider-runnable-track {
+  height: 2px;
+  border-radius: 1px;
+  background: var(--color-control-divider);
+}
+
+.timeline-zoom::-webkit-slider-thumb {
+  appearance: none;
+  width: 10px;
+  height: 10px;
+  margin-top: -4px;
+  border: 1.5px solid var(--color-muted);
+  border-radius: 50%;
+  background: var(--color-panel);
+}
+
+.timeline-zoom:hover::-webkit-slider-thumb {
+  border-color: var(--color-ink);
+}
+
+.timeline-zoom:focus-visible {
+  outline: none;
+}
+
+.timeline-zoom:focus-visible::-webkit-slider-thumb {
+  border-color: var(--color-primary);
+}
+
+/* The navigator thumb under the timeline frames. */
+.timeline-navigator {
+  background: var(--color-control-divider);
+  cursor: grab;
+}
+
+.timeline-navigator:hover {
+  background: var(--color-faint);
+}
+
 /* Keep panel contents scrollable without reserving space for a scrollbar. */
 * {
   scrollbar-width: none;

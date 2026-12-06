@@ -115,6 +115,15 @@ function createWindow(): BrowserWindow {
     },
   })
   window.once('ready-to-show', () => window.show())
+  // An app, not a page: the window never zooms, by pinch or by keys.
+  window.webContents.on('did-finish-load', () => {
+    window.webContents.setZoomFactor(1)
+    void window.webContents.setVisualZoomLevelLimits(1, 1)
+  })
+  window.webContents.on('before-input-event', (event, input) => {
+    if ((input.meta || input.control) && ['=', '+', '-', '_', '0'].includes(input.key))
+      event.preventDefault()
+  })
   window.webContents.once('did-finish-load', () => {
     loaded = window
     for (const file of waiting.splice(0)) openPath(file)

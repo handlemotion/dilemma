@@ -147,11 +147,15 @@ export function ViewportPanel() {
       trailUpdate = requestAnimationFrame(() => {
         trailUpdate = 0
         const ui = useUi.getState()
-        viewport.setMotionTrail(sampleMotionTrail(editor.getState(), ui.workArea))
+        viewport.setMotionTrail(sampleMotionTrail(displayed(), ui.workArea))
       })
     }
     if (useUi.getState().showMotionTrails) updateMotionTrail()
     if (guide.current) reserveGuideSpace(viewport, surface, guide.current)
+    function displayed(state = editor.getState()) {
+      const index = useUi.getState().historyPreview
+      return index === null ? state : { ...state, ...editor.revision(index) }
+    }
     const offEditor = editor.subscribe((state) => {
       if (
         useUi.getState().showMotionTrails &&
@@ -176,23 +180,24 @@ export function ViewportPanel() {
         if (useUi.getState().transformDraft) useUi.getState().setTransformDraft(null)
       }
       previous = state
-      viewport.setState(state)
+      viewport.setState(displayed(state))
     })
     const offUi = useUi.subscribe((ui, prev) => {
-      if (ui.curveDraft !== prev.curveDraft) {
+      if (ui.historyPreview !== prev.historyPreview || ui.curveDraft !== prev.curveDraft) {
         const state = editor.getState()
         const draft = ui.curveDraft
         const doc = draft
           ? setAxisCurves(draft.clipId, draft.joint, draft.property, draft.curves).apply(state.doc)
               .doc
           : state.doc
-        viewport.setState({ ...state, doc })
+        viewport.setState(ui.historyPreview === null ? { ...state, doc } : displayed(state), false)
       }
       if (ui.viewportSettings !== prev.viewportSettings) viewport.setDisplay(ui.viewportSettings)
       if (ui.assets !== prev.assets) viewport.setAssets(ui.assets)
       if (ui.transformMode !== prev.transformMode) viewport.setTransformMode(ui.transformMode)
       if (ui.rigSetup !== prev.rigSetup) viewport.setRigSetupPreview(setupPreview(ui.rigSetup))
       if (
+        ui.historyPreview !== prev.historyPreview ||
         ui.showMotionTrails !== prev.showMotionTrails ||
         (ui.showMotionTrails &&
           (ui.workArea !== prev.workArea ||
@@ -207,14 +212,17 @@ export function ViewportPanel() {
         if (ui.transformDraft) ui.setTransformDraft(null)
       }
       if (
+        ui.historyPreview !== prev.historyPreview ||
         ui.transformDraft !== prev.transformDraft ||
         ui.unkeyedTransforms !== prev.unkeyedTransforms
       ) {
         const { transformDraft: draft, unkeyedTransforms } = useUi.getState()
         viewport.setTransformPreviews(
-          draft?.key
-            ? [...unkeyedTransforms, { joint: draft.joint, key: draft.key }]
-            : unkeyedTransforms,
+          ui.historyPreview !== null
+            ? []
+            : draft?.key
+              ? [...unkeyedTransforms, { joint: draft.joint, key: draft.key }]
+              : unkeyedTransforms,
         )
       }
     })

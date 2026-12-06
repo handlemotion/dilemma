@@ -130,6 +130,7 @@ interface UiState {
   setPanelSize(panel: keyof UiState['panelSizes'], size: number | undefined): void
   workArea: WorkArea | null
   setWorkArea(workArea: UiState['workArea']): void
+  historyPreview: number | null
   previewFrame: number
   timelineMode: 'keys' | 'curves'
   setTimelineMode(mode: UiState['timelineMode']): void
@@ -225,6 +226,7 @@ export const useUi = create<UiState>((set) => ({
   setPanelSize: (panel, size) => set((s) => ({ panelSizes: { ...s.panelSizes, [panel]: size } })),
   workArea: null,
   setWorkArea: (workArea) => set({ workArea, playing: false }),
+  historyPreview: null,
   previewFrame: DEFAULT_SCENE_TIMING.start,
   timelineMode: 'keys',
   setTimelineMode: (timelineMode) =>

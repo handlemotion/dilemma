@@ -22,6 +22,7 @@ export function AppMenuBar({ run }: { run(action: MenuAction): void }) {
   const loading = useUi((s) => s.loading)
   const playing = useUi((s) => s.playing)
   const loop = useUi((s) => s.loopPlayback)
+  const everyFrame = useUi((s) => s.playEveryFrame)
   const animatedOnly = useUi((s) => s.animatedPropertiesOnly)
   const viewCamera = useUi((s) => s.viewportSettings.viewCamera)
   const cameras = doc.characters.filter(isCamera)
@@ -143,6 +144,11 @@ export function AppMenuBar({ run }: { run(action: MenuAction): void }) {
           onClick={() => run('togglePlayback')}
         />
         <Toggle label="Loop Playback" value={loop} onChange={() => run('toggleLoopPlayback')} />
+        <Toggle
+          label="Play Every Frame"
+          value={everyFrame}
+          onChange={() => run('togglePlayEveryFrame')}
+        />
         <Menu.Separator className={separatorClass} />
         {takes.length > 1 && (
           <Menu.SubmenuRoot>

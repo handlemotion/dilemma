@@ -121,6 +121,9 @@ export function App() {
     } else if (action === 'toggleLoopPlayback') {
       const ui = useUi.getState()
       ui.setLoopPlayback(!ui.loopPlayback)
+    } else if (action === 'togglePlayEveryFrame') {
+      const ui = useUi.getState()
+      ui.setPlayEveryFrame(!ui.playEveryFrame)
     }
   }, [])
   usePlayback()

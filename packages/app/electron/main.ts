@@ -205,6 +205,7 @@ function buildMenu(): void {
         submenu: [
           { label: 'Play / Pause', click: () => send('togglePlayback') },
           { label: 'Toggle Loop Playback', click: () => send('toggleLoopPlayback') },
+          { label: 'Toggle Play Every Frame', click: () => send('togglePlayEveryFrame') },
           { type: 'separator' },
           { label: 'Add Animation Layer', click: () => send('newLayer') },
           { label: 'Duplicate Selected Layer', click: () => send('duplicateLayer') },

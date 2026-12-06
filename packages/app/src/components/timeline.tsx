@@ -1246,7 +1246,8 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
                 // A property's key toggle sits under its parent's chevron and its name lines up
                 // with the parent's name. The axes of an open property indent one step further.
                 const toggleInset = rowIndent(row.depth - 1)
-                const nameInset = toggleInset + 23 + (row.group ? 14 : 0)
+                // The parent's name starts after its 20px chevron and the row's 4px gap.
+                const nameInset = toggleInset + 24 + (row.group ? 14 : 0)
                 const keyedHere = row.frames.includes(frame)
                 const keyAction = `${keyedHere ? 'Remove' : 'Add'} ${row.name} key at frame ${frame}`
                 const keyButton = (onClick: () => void) => (

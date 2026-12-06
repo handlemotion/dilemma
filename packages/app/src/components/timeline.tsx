@@ -1168,7 +1168,7 @@ function draw(
   const frameLabel = String(frame)
   const badgeWidth = Math.ceil(ctx.measureText(frameLabel).width) + 8
   const badgeLeft = Math.max(0, Math.min(px - badgeWidth / 2, width - badgeWidth))
-  ctx.fillStyle = '#383344'
+  ctx.fillStyle = '#fa4c4d'
   ctx.fillRect(px, RULER, 1, height - RULER)
   ctx.beginPath()
   ctx.roundRect(badgeLeft, 2, badgeWidth, 16, 3)

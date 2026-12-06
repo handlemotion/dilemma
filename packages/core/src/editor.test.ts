@@ -3,6 +3,7 @@ import {
   addCharacter,
   storeTransformLayer,
   moveTransformEdge,
+  retimeSpan,
   toggleTransformLayer,
   deleteClipKeys,
   deleteRotationKeys,
@@ -239,7 +240,7 @@ describe('Editor', () => {
 })
 
 describe('migrate', () => {
-  it('retimes a stored edge across channels without crossing its next key or changing the editable pass', () => {
+  it('scales a stored pass from its opposite edge across channels without changing the editable pass', () => {
     const editor = new Editor()
     editor.run(addCharacter(character('a'), [clip('c', 'a')]))
     for (const frame of [2, 5, 8])
@@ -255,12 +256,13 @@ describe('migrate', () => {
     )
     editor.run(storeTransformLayer('c', 'pass'))
     const before = editor.getState().doc
-    expect(() => editor.run(moveTransformEdge('c', { layerId: 'pass' }, 'start', 5))).toThrow()
-    editor.run(moveTransformEdge('c', { layerId: 'pass' }, 'start', 3))
+    // Three key columns need at least three frames.
+    expect(() => editor.run(moveTransformEdge('c', { layerId: 'pass' }, 'start', 7))).toThrow()
+    editor.run(moveTransformEdge('c', { layerId: 'pass' }, 'start', 5))
     const moved = editor.getState().doc.clips[0]!
     const track = moved.layers![0]!.tracks[0]!
-    expect(track.translations?.frames).toEqual([3, 5, 8])
-    expect(track.scales?.curves?.[0][0]?.frame).toBe(3)
+    expect(track.translations?.frames).toEqual([5, 7, 8])
+    expect(track.scales?.curves?.[0][0]?.frame).toBe(5)
     expect(moved.tracks).toEqual([])
     editor.undo()
     expect(editor.getState().doc).toEqual(before)
@@ -548,4 +550,18 @@ it('opens old object animations as named, independently mutable timeline layers'
   editor.run(toggleTransformLayer(first.id, second.id))
   expect(editor.getState().doc.clips[0]?.layers?.[1]?.muted).toBe(false)
   expect(migrate(JSON.parse(JSON.stringify(editor.getState().doc)))).toEqual(editor.getState().doc)
+})
+
+describe('retimeSpan', () => {
+  it('squashes the whole span into the new window, keeping its proportions', () => {
+    expect([...retimeSpan([0, 10, 20, 40], 'end', 20)!.values()]).toEqual([0, 5, 10, 20])
+    expect([...retimeSpan([0, 10, 20, 40], 'start', 20)!.values()]).toEqual([20, 25, 30, 40])
+    expect([...retimeSpan([0, 10, 20], 'end', 40)!.values()]).toEqual([0, 20, 40])
+  })
+
+  it('keeps keys apart when rounding would merge them, and refuses a span too short', () => {
+    expect([...retimeSpan([0, 1, 2, 10], 'end', 5)!.values()]).toEqual([0, 1, 2, 5])
+    expect([...retimeSpan([0, 8, 9, 10], 'end', 3)!.values()]).toEqual([0, 1, 2, 3])
+    expect(retimeSpan([0, 8, 9, 10], 'end', 2)).toBeUndefined()
+  })
 })

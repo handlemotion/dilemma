@@ -1,5 +1,6 @@
 import {
   moveTransformEdge,
+  retimeSpan,
   renameTransformLayer,
   CONTROL_LABELS,
   CURVE_AXES,
@@ -392,13 +393,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
         end,
         view,
         frame,
-        drag?.mode === 'span'
-          ? rows.map((row) =>
-              row === drag.row
-                ? { ...row, frames: row.frames.map((f) => (f === drag.from ? drag.edge : f)) }
-                : row,
-            )
-          : rows,
+        drag?.mode === 'span' ? retimedRows(rows, drag) : rows,
         selectedRows,
         drag?.mode === 'select' && drag.moved,
         range,
@@ -527,9 +522,12 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
 
   function spanFrame(drag: Extract<Drag, { mode: 'span' }>, at: number) {
     const delta = at - drag.anchor
+    // The span can squash until every key column sits one frame apart.
+    const { frames } = drag.row
+    const shortest = new Set(frames).size - 1
     return drag.side === 'start'
-      ? Math.max(start, drag.clip.start, Math.min(drag.row.frames[1]! - 1, drag.from + delta))
-      : Math.min(end, drag.clip.end, Math.max(drag.row.frames.at(-2)! + 1, drag.from + delta))
+      ? Math.max(start, drag.clip.start, Math.min(frames.at(-1)! - shortest, drag.from + delta))
+      : Math.min(end, drag.clip.end, Math.max(frames[0]! + shortest, drag.from + delta))
   }
 
   function contactHit(row: TimelineRow | undefined, clientX: number, rect: DOMRect) {
@@ -1440,6 +1438,21 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
         </TimelineZoom>
       )}
     </div>
+  )
+}
+
+/** Preview a span drag: the layer bar and every key under it scale from the fixed edge. */
+function retimedRows(
+  rows: TimelineRow[],
+  drag: { row: TimelineRow; side: 'start' | 'end'; edge: number },
+) {
+  const placed = retimeSpan(drag.row.frames, drag.side, drag.edge)
+  if (!placed) return rows
+  const layerId = drag.row.layer?.id
+  return rows.map((row) =>
+    row === drag.row || (layerId !== undefined && row.owner === layerId)
+      ? { ...row, frames: row.frames.map((f) => placed.get(f) ?? f) }
+      : row,
   )
 }
 

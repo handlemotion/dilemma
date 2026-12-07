@@ -1,5 +1,6 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import { protectWork } from './actions.ts'
 import { App } from './app.tsx'
 import { restoreBrowserWorkspace } from './browser-session.ts'
 import './styles.css'
@@ -27,3 +28,4 @@ createRoot(document.getElementById('root')!).render(
     <App />
   </StrictMode>,
 )
+void protectWork()

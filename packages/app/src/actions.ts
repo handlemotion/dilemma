@@ -14,24 +14,79 @@ import {
 } from '@dilemma/io'
 import { compileClip, compileSkeleton, createPose, solvePose } from '@dilemma/solve'
 import { activeClip, selectJoints } from './animation.ts'
+import { autosaver, type Autosaver } from './autosave.ts'
 import { bridge } from './bridge.ts'
 import { rememberBrowserSource } from './browser-session.ts'
 import { editor } from './editor.ts'
 import { activeViewport } from './components/viewport-panel.tsx'
 import { closeRigSetup, openRigSetup } from './rig-setup.ts'
 import { useUi } from './ui-store.ts'
-import { FBX_BAKE_FPS, type OpenedFile } from '../electron/ipc.ts'
+import { FBX_BAKE_FPS, type OpenedFile, type OpenedProject } from '../electron/ipc.ts'
 
 let observedDoc = editor.getState().doc
 let savedProject = JSON.stringify(observedDoc)
 let fileQueue = Promise.resolve()
+/** Keeps unsaved work in the app's recovery file. Starts once a launch's recovery is settled. */
+let autosave: Autosaver | null = null
 
 const unsubscribeProject = editor.subscribe(({ doc }) => {
   if (doc === observedDoc) return
   observedDoc = doc
-  useUi.setState({ projectDirty: JSON.stringify(doc) !== savedProject })
+  const dirty = JSON.stringify(doc) !== savedProject
+  useUi.setState({ projectDirty: dirty })
+  if (dirty) autosave?.edited()
+  else autosave?.saved()
 })
-import.meta.hot?.dispose(unsubscribeProject)
+const unsubscribeDirty = useUi.subscribe((ui, before) => {
+  if (ui.projectDirty === before.projectDirty) return
+  bridge?.setDirty(ui.projectDirty)
+  // Back to what was saved, by undo or by opening another project: nothing is left to recover.
+  if (!ui.projectDirty && autosave) bridge?.discardRecovery()
+})
+import.meta.hot?.dispose(() => {
+  unsubscribeProject()
+  unsubscribeDirty()
+  autosave?.stop()
+})
+
+/**
+ * Offer back work kept from a session that did not end cleanly, then keep unsaved work aside
+ * from here on, and save first when the window asks to close.
+ */
+export async function protectWork(): Promise<void> {
+  const desktop = bridge
+  if (!desktop) return
+  desktop.setDirty(useUi.getState().projectDirty)
+  desktop.onSaveBeforeClose(async () => {
+    await saveProject()
+    return !useUi.getState().projectDirty
+  })
+  try {
+    const recovered = await desktop.recover()
+    if (recovered) {
+      await openProject(recovered)
+      const loaded = useUi.getState().projectDirty
+      const aside = await desktop.recovered(loaded)
+      if (aside) {
+        const ui = useUi.getState()
+        ui.setError(
+          `${ui.error ?? 'Could not restore unsaved work.'} The unsaved work was kept in ${aside}.`,
+        )
+      }
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    // (without the "Error invoking remote method" Electron puts before errors from main)
+    useUi
+      .getState()
+      .setError(message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))
+  } finally {
+    autosave ??= autosaver(() => {
+      const ui = useUi.getState()
+      if (ui.projectDirty) desktop.autosave(editor.getState().doc, ui.projectPath)
+    })
+  }
+}
 
 function fileOperation(activity: string, run: () => Promise<void>): Promise<void> {
   fileQueue = fileQueue.then(async () => {
@@ -121,16 +176,17 @@ export function saveProject(saveAs = false): Promise<void> {
     const file = await bridge?.saveProject(doc, ui.projectPath, saveAs)
     if (!file) return
     savedProject = JSON.stringify(doc)
-    useUi.setState({
-      projectPath: file,
-      projectDirty: observedDoc !== doc && JSON.stringify(observedDoc) !== savedProject,
-    })
+    const dirty = observedDoc !== doc && JSON.stringify(observedDoc) !== savedProject
+    useUi.setState({ projectPath: file, projectDirty: dirty })
+    if (dirty) autosave?.edited()
+    else autosave?.saved()
   })
 }
 
-export function openProject(): Promise<void> {
+/** Open a project file, or `recovered` work, which stays unsaved until the user saves it. */
+export function openProject(recovered?: OpenedProject): Promise<void> {
   return fileOperation('Opening project…', async () => {
-    const opened = await bridge?.openProject()
+    const opened = recovered ?? (await bridge?.openProject())
     if (!opened) return
     const { doc, sources } = opened
     const assets = new Map<string, CharacterAssets>()
@@ -155,6 +211,7 @@ export function openProject(): Promise<void> {
     )
     const current = editor.getState().doc
     if (
+      !recovered &&
       JSON.stringify(current) !== savedProject &&
       !window.confirm('Open this project and discard unsaved changes?')
     )
@@ -168,7 +225,7 @@ export function openProject(): Promise<void> {
     closeRigSetup()
     ui.setWorkArea(null)
     ui.setAssets(assets)
-    savedProject = JSON.stringify(restored)
+    savedProject = recovered ? '' : JSON.stringify(restored)
     editor.load(restored)
     ui.setProjectPath(opened.path)
   })

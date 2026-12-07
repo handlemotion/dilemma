@@ -17,6 +17,20 @@ const bridge: DilemmaBridge = {
     ipcRenderer.on(Channels.menu, handler)
     return () => ipcRenderer.removeListener(Channels.menu, handler)
   },
+  autosave: (document, path) => ipcRenderer.send(Channels.autosave, document, path),
+  setDirty: (dirty) => ipcRenderer.send(Channels.dirty, dirty),
+  recover: () => ipcRenderer.invoke(Channels.recover),
+  recovered: (loaded) => ipcRenderer.invoke(Channels.recovered, loaded),
+  discardRecovery: () => ipcRenderer.send(Channels.discardRecovery),
+  onSaveBeforeClose(listener) {
+    const handler = () =>
+      void listener().then(
+        (saved) => ipcRenderer.send(Channels.savedBeforeClose, saved),
+        () => ipcRenderer.send(Channels.savedBeforeClose, false),
+      )
+    ipcRenderer.on(Channels.saveBeforeClose, handler)
+    return () => ipcRenderer.removeListener(Channels.saveBeforeClose, handler)
+  },
   onOpenFile(listener) {
     const handler = (_event: IpcRendererEvent, file: OpenedFile) => listener(file)
     ipcRenderer.on(Channels.openFile, handler)

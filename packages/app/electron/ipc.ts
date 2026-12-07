@@ -34,6 +34,7 @@ export type MenuAction =
   | 'deleteKeys'
   | 'togglePlayback'
   | 'toggleLoopPlayback'
+  | 'togglePlayEveryFrame'
 
 export interface OpenedFile {
   path: string

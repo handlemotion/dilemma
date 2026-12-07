@@ -17,6 +17,7 @@ import {
   ResetTools,
   TweenTools,
 } from './animation-toolbar.tsx'
+import { PlaybackRate } from './playback-rate.tsx'
 import { ToolButton, ToolTip, ToolTipGroup } from './tool-button.tsx'
 import { EffectorTools } from './transform-tools.tsx'
 
@@ -28,7 +29,8 @@ function sceneName(path: string | null): string {
 
 /**
  * Sits above the timeline. Crumbs on the left say where the timeline is, the scene's edit or
- * one shot inside it; the tools on the right are for what the timeline shows.
+ * one shot inside it, and beside them how fast playback runs while it plays; the tools on the
+ * right are for what the timeline shows.
  */
 export function TimelineBar({ run }: { run(action: MenuAction): void }) {
   const atScene = useUi((s) => s.atScene)
@@ -65,6 +67,7 @@ export function TimelineBar({ run }: { run(action: MenuAction): void }) {
           )}
         </ol>
       </nav>
+      <PlaybackRate />
       <div
         data-animation-tools
         role="toolbar"

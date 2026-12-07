@@ -66,6 +66,11 @@ export const PLAYBACK_SPEEDS = [0.25, 0.5, 1, 1.5, 2] as const
 
 type PlaybackSpeed = (typeof PLAYBACK_SPEEDS)[number]
 
+export interface PlaybackRate {
+  fps: number
+  dropping: boolean
+}
+
 interface WorkArea {
   start: number
   end: number
@@ -234,6 +239,12 @@ interface UiState {
   playing: boolean
   loopPlayback: boolean
   setLoopPlayback(loopPlayback: boolean): void
+  /** Show every frame and fall behind wall-clock time, rather than skip frames to keep it. */
+  playEveryFrame: boolean
+  setPlayEveryFrame(playEveryFrame: boolean): void
+  /** Frames shown per second over the last moment of playback, and whether it skipped any. */
+  playbackRate: PlaybackRate | null
+  setPlaybackRate(rate: PlaybackRate | null): void
   playbackSpeed: PlaybackSpeed
   setPlaybackSpeed(speed: PlaybackSpeed): void
   autoKey: boolean
@@ -376,6 +387,10 @@ export const useUi = create<UiState>((set) => ({
   playing: false,
   loopPlayback: true,
   setLoopPlayback: (loopPlayback) => set({ loopPlayback }),
+  playEveryFrame: false,
+  setPlayEveryFrame: (playEveryFrame) => set({ playEveryFrame }),
+  playbackRate: null,
+  setPlaybackRate: (playbackRate) => set({ playbackRate }),
   playbackSpeed: 1,
   setPlaybackSpeed: (playbackSpeed) => set({ playbackSpeed }),
   autoKey: false,
@@ -420,8 +435,15 @@ export const useUi = create<UiState>((set) => ({
   setPlaying: (playing) =>
     set(
       playing
-        ? { playing, historyPreview: null, unkeyedTransforms: [], poseUndo: [], poseRedo: [] }
-        : { playing },
+        ? {
+            playing,
+            playbackRate: null,
+            historyPreview: null,
+            unkeyedTransforms: [],
+            poseUndo: [],
+            poseRedo: [],
+          }
+        : { playing, playbackRate: null },
     ),
   setLoading: (loading) => set({ loading }),
   setError: (error) => set({ error }),

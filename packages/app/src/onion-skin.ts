@@ -1,0 +1,97 @@
+import { isCamera, type Character, type Clip, type EditorState } from '@dilemma/core'
+import {
+  compileClip,
+  compileSkeleton,
+  createPose,
+  solvePose,
+  type CompiledClip,
+  type CompiledSkeleton,
+  type Pose,
+} from '@dilemma/solve'
+import type { OnionSkin } from '@dilemma/view'
+import { keyframeInDirection } from './components/timeline-tracks.ts'
+import { useUi, type OnionSkinSettings } from './ui-store.ts'
+
+/** Past this many solved frames for one clip, its cache starts over. */
+const CACHED_FRAMES = 120
+
+interface Solver {
+  skeleton: CompiledSkeleton
+  clip: CompiledClip
+  pose: Pose
+  frames: Map<number, Float64Array>
+}
+
+/** Solved world poses by clip, character and frame. An edit makes a new clip, which misses. */
+const solvers = new WeakMap<Clip, WeakMap<Character, Solver>>()
+
+export function toggleOnionSkin(): void {
+  const { onionSkin, setOnionSkin } = useUi.getState()
+  setOnionSkin({ shown: !onionSkin.shown })
+}
+
+/** The frames to ghost on either side of `frame`, nearest first, inside the clip. */
+export function onionFrames(
+  clip: Clip,
+  character: Character,
+  frame: number,
+  { count, at }: Pick<OnionSkinSettings, 'count' | 'at'>,
+): { past: number[]; future: number[] } {
+  const side = (direction: -1 | 1) => {
+    const frames: number[] = []
+    let from = frame
+    for (let step = 1; step <= count; step++) {
+      const next =
+        at === 'keys'
+          ? keyframeInDirection(clip, from, direction, [], character)
+          : frame + step * direction
+      if (next === undefined || next < clip.start || next > clip.end) break
+      frames.push(next)
+      from = next
+    }
+    return frames
+  }
+  return { past: side(-1), future: side(1) }
+}
+
+/** The ghosts of the object being animated, around the playhead. */
+export function onionSkins(
+  { doc, playhead }: Pick<EditorState, 'doc' | 'playhead'>,
+  settings: OnionSkinSettings,
+): OnionSkin[] {
+  const clip = doc.clips.find(({ id }) => id === playhead.clipId)
+  const character = clip && doc.characters.find(({ id }) => id === clip.characterId)
+  if (!clip || !character || character.hidden || isCamera(character)) return []
+  const { past, future } = onionFrames(clip, character, playhead.frame, settings)
+  const ghost = (side: OnionSkin['side']) => (frame: number, index: number) => ({
+    characterId: character.id,
+    world: solved(clip, character, frame),
+    side,
+    distance: index + 1,
+  })
+  return [...past.map(ghost('past')), ...future.map(ghost('future'))]
+}
+
+function solved(clip: Clip, character: Character, frame: number): Float64Array {
+  let byCharacter = solvers.get(clip)
+  if (!byCharacter) solvers.set(clip, (byCharacter = new WeakMap()))
+  let solver = byCharacter.get(character)
+  if (!solver) {
+    const skeleton = compileSkeleton(character.skeleton, character.rig)
+    solver = {
+      skeleton,
+      clip: compileClip(clip, skeleton.count),
+      pose: createPose(skeleton),
+      frames: new Map(),
+    }
+    byCharacter.set(character, solver)
+  }
+  let world = solver.frames.get(frame)
+  if (!world) {
+    solvePose(solver.skeleton, solver.clip, frame, solver.pose)
+    world = solver.pose.world.slice()
+    if (solver.frames.size >= CACHED_FRAMES) solver.frames.clear()
+    solver.frames.set(frame, world)
+  }
+  return world
+}

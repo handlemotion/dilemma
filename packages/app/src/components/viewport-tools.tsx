@@ -1,6 +1,8 @@
 import { Menu } from '@base-ui/react/menu'
 import { Fragment, type ReactNode } from 'react'
+import { toggleOnionSkin } from '../onion-skin.ts'
 import { COMPOSITION_GRIDS, SHADING_MODES, useUi, type ViewportSettings } from '../ui-store.ts'
+import { ToolTip } from './tool-button.tsx'
 
 // Artwork © David & Storm GbR – Iconists. Licensed under https://iconists.co/license.
 // Glyphs from @central-icons-react/round-outlined-radius-3-stroke-1.5@1.2.39.
@@ -57,6 +59,25 @@ const glyphs = {
       <path d="M3.75 15.5H20.25" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
     </>
   ),
+  // Drawn to match the Central line set: 24px grid, 1.5 stroke, rounded ends.
+  onionSkin: (
+    <>
+      <circle cx="16.5" cy="12" r="5" stroke="currentColor" strokeWidth="1.5" />
+      <path
+        d="M14.25 7.54A5 5 0 1 0 14.25 16.46"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+      <path
+        d="M9.75 7.54A5 5 0 1 0 9.75 16.46"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        opacity="0.5"
+      />
+    </>
+  ),
   shading: (
     <path
       fillRule="evenodd"
@@ -74,6 +95,7 @@ const menuItemClass = 'shell-menu-item selection-tint gap-1.5'
 export function ViewportActions() {
   const settings = useUi((s) => s.viewportSettings)
   const setSettings = useUi((s) => s.setViewportSettings)
+  const onionSkin = useUi((s) => s.onionSkin.shown)
   return (
     <div
       role="group"
@@ -111,6 +133,18 @@ export function ViewportActions() {
       <ViewportMenu label="Shading mode" icon="shading" active={settings.shading !== 'materials'}>
         <ShadingItems />
       </ViewportMenu>
+      <ToolTip label="Onion skin" shortcut="O">
+        <button
+          type="button"
+          className={cameraActionClass}
+          aria-label="Onion skin"
+          aria-pressed={onionSkin}
+          aria-keyshortcuts="O"
+          onClick={toggleOnionSkin}
+        >
+          <Glyph name="onionSkin" />
+        </button>
+      </ToolTip>
     </div>
   )
 }

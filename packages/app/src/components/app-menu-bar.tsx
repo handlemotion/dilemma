@@ -1,13 +1,13 @@
 import { Menu } from '@base-ui/react/menu'
 import { Menubar } from '@base-ui/react/menubar'
-import type { ReactNode } from 'react'
+import { Fragment, type ReactNode } from 'react'
 import { isCamera } from '@dilemma/core'
 import type { MenuAction } from '../../electron/ipc.ts'
 import { addPrimitive } from '../actions.ts'
 import { bridge } from '../bridge.ts'
 import { editor, useEditorState } from '../editor.ts'
 import { Icon } from '../icons/central.tsx'
-import { useUi } from '../ui-store.ts'
+import { ONION_SKIN_COUNTS, useUi, type OnionSkinSettings } from '../ui-store.ts'
 
 /** The radio value of the free view in the View menu. Cameras use their object ids. */
 const PERSPECTIVE = 'perspective'
@@ -135,6 +135,8 @@ export function AppMenuBar({ run }: { run(action: MenuAction): void }) {
           onClick={() => addPrimitive('camera')}
         />
         <Command label="Frame Selection" shortcut="F" onClick={() => run('frame')} />
+        <Menu.Separator className={separatorClass} />
+        <OnionSkinOptions />
       </AppMenu>
       <AppMenu title="Timeline">
         <Command
@@ -216,6 +218,68 @@ export function AppMenuBar({ run }: { run(action: MenuAction): void }) {
         />
       </AppMenu>
     </Menubar>
+  )
+}
+
+const ONION_SKIN_SPACING = [
+  { value: 'frames', label: 'Every Frame' },
+  { value: 'keys', label: 'Neighboring Keys' },
+] as const
+
+/** Picking how the onion skin ghosts the pose shows the ghosts. */
+const changeOnionSkin = (settings: Partial<OnionSkinSettings>) =>
+  useUi.getState().setOnionSkin({ ...settings, shown: true })
+
+function OnionSkinOptions() {
+  const { count, at } = useUi((s) => s.onionSkin)
+  const choices = [
+    {
+      label: 'Onion skin spacing',
+      value: at,
+      items: ONION_SKIN_SPACING,
+      pick: (value: string) => changeOnionSkin({ at: value as OnionSkinSettings['at'] }),
+    },
+    {
+      label: 'Onion skin ghosts',
+      value: String(count),
+      items: ONION_SKIN_COUNTS.map((n) => ({ value: String(n), label: `${n} Before and After` })),
+      pick: (value: string) => changeOnionSkin({ count: Number(value) }),
+    },
+  ]
+  return (
+    <Menu.SubmenuRoot>
+      <Menu.SubmenuTrigger className={itemClass}>
+        Onion Skin
+        <Icon name="chevronRight" size={12} className="-me-1 shrink-0 text-faint" />
+      </Menu.SubmenuTrigger>
+      <Menu.Portal>
+        <Menu.Positioner side="right" align="start" sideOffset={3} className="z-50">
+          <Menu.Popup className="shell-menu min-w-36">
+            {choices.map(({ label, value, items, pick }, index) => (
+              <Fragment key={label}>
+                {index > 0 && <Menu.Separator className={separatorClass} />}
+                <Menu.RadioGroup aria-label={label} value={value} onValueChange={pick}>
+                  {items.map((item) => (
+                    <Menu.RadioItem
+                      key={item.value}
+                      value={item.value}
+                      className={itemClass}
+                      data-tinted={value === item.value || undefined}
+                      closeOnClick
+                    >
+                      {item.label}
+                      <Menu.RadioItemIndicator aria-hidden="true" className="text-accent">
+                        ✓
+                      </Menu.RadioItemIndicator>
+                    </Menu.RadioItem>
+                  ))}
+                </Menu.RadioGroup>
+              </Fragment>
+            ))}
+          </Menu.Popup>
+        </Menu.Positioner>
+      </Menu.Portal>
+    </Menu.SubmenuRoot>
   )
 }
 

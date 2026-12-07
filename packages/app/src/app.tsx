@@ -46,6 +46,7 @@ import {
   type DockSide,
 } from './dock-layout.ts'
 import { commitWorkArea, editor, stepEditHistory } from './editor.ts'
+import { toggleOnionSkin } from './onion-skin.ts'
 import { seekKeyframe, usePlayback } from './playback.ts'
 import { updateRigSetup } from './rig-setup.ts'
 import {
@@ -495,6 +496,7 @@ function useShortcuts(run: (action: MenuAction) => void): void {
         else keySelection()
       } else if (e.key.toLowerCase() === 'u' && !mod && !e.altKey && !e.repeat)
         toggleAnimatedProperties()
+      else if (key === 'o' && !mod && !e.altKey && !e.repeat) toggleOnionSkin()
       else if (
         (e.key === 'Delete' || e.key === 'Backspace') &&
         !mod &&

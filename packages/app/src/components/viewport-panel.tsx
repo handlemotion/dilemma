@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef } from 'react'
 import { beginTransform, moveCamera, selectJoints } from '../animation.ts'
 import { editor, useEditorState } from '../editor.ts'
 import { beginPathEdit, pathEdit, sampleMotionPaths, type PathEditStart } from '../motion-path.ts'
+import { onionSkins } from '../onion-skin.ts'
 import { navigationOf, usePreferences } from '../preferences.ts'
 import { chainsStep, pickRigJoint, rigSetupSteps } from '../rig-setup.ts'
 import { useUi, type RigSetupDraft } from '../ui-store.ts'
@@ -206,6 +207,14 @@ export function ViewportPanel() {
       return { ...state, doc: curveEditCommand(draft.clipId, draft.edits).apply(state.doc).doc }
     }
     if (showPaths()) updateMotionPaths()
+    const showOnion = () => {
+      const { onionSkin, playing, rigSetup } = useUi.getState()
+      return onionSkin.shown && !playing && !rigSetup
+    }
+    function updateOnionSkins() {
+      viewport.setOnionSkins(showOnion() ? onionSkins(drafted(), useUi.getState().onionSkin) : [])
+    }
+    if (showOnion()) updateOnionSkins()
     if (guide.current) reserveGuideSpace(viewport, surface, guide.current)
     function displayed(state = editor.getState()) {
       const index = useUi.getState().historyPreview
@@ -237,6 +246,8 @@ export function ViewportPanel() {
         viewport.cancelTransform()
         if (useUi.getState().transformDraft) useUi.getState().setTransformDraft(null)
       }
+      if (showOnion() && (state.doc !== previous.doc || state.playhead !== previous.playhead))
+        updateOnionSkins()
       previous = state
       viewport.setState(displayed(state))
     })
@@ -264,6 +275,14 @@ export function ViewportPanel() {
             Boolean(ui.rigSetup) !== Boolean(prev.rigSetup)))
       )
         updateMotionPaths()
+      if (
+        ui.onionSkin !== prev.onionSkin ||
+        ui.playing !== prev.playing ||
+        Boolean(ui.rigSetup) !== Boolean(prev.rigSetup) ||
+        (ui.onionSkin.shown &&
+          (ui.historyPreview !== prev.historyPreview || ui.curveDraft !== prev.curveDraft))
+      )
+        updateOnionSkins()
       if (ui.playing && !prev.playing) {
         if (ui.transformDraft) debugLog('transform cancelled', { playing: ui.playing })
         viewport.cancelTransform()

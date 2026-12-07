@@ -1,5 +1,7 @@
 import {
   type Clip,
+  type ControlKey,
+  type Transform,
   type KeyProperty,
   type JointRef,
   type PoseKey,
@@ -77,6 +79,13 @@ export function resolveWorkArea(
   const start = Math.max(first, Math.min(last, area?.start ?? first))
   const end = Math.max(start, Math.min(last, area?.end ?? last))
   return { start, end }
+}
+
+/** Local transforms copied from a character, matched to joints by name when pasted. */
+export interface PoseClipboard {
+  characterId: string
+  joints: { name: string; mode: 'all' | 'rotation'; transform: Transform }[]
+  controls: ControlKey[]
 }
 
 export interface TimelineRowRef {
@@ -239,6 +248,9 @@ interface UiState {
   tweenDrag: number | null
   setTweenDrag(value: number | null): void
   unkeyedTransforms: readonly TransformPreview[]
+  /** The pose Copy Pose took, for Paste Pose. */
+  poseClipboard: PoseClipboard | null
+  setPoseClipboard(clipboard: PoseClipboard | null): void
   poseUndo: readonly (readonly TransformPreview[])[]
   poseRedo: readonly (readonly TransformPreview[])[]
   setUnkeyedTransforms(transforms: readonly TransformPreview[]): void
@@ -375,6 +387,8 @@ export const useUi = create<UiState>((set) => ({
   tweenDrag: null,
   setTweenDrag: (tweenDrag) => set({ tweenDrag }),
   unkeyedTransforms: [],
+  poseClipboard: null,
+  setPoseClipboard: (poseClipboard) => set({ poseClipboard }),
   poseUndo: [],
   poseRedo: [],
   setUnkeyedTransforms: (unkeyedTransforms) =>

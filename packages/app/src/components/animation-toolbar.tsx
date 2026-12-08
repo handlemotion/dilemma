@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import type { MenuAction } from '../../electron/ipc.ts'
 import { keySelection, resetSelection, resetTarget } from '../animation.ts'
 import { editor, useEditorState } from '../editor.ts'
@@ -15,6 +15,7 @@ import {
   pasteBlocked,
   pastePose,
 } from '../pose-tools.ts'
+import { accentTarget, endAccent, previewAccent } from '../accent.ts'
 import { endTween, previewTween, tweenTarget } from '../tween.ts'
 import { busyReason, useUi } from '../ui-store.ts'
 import { ToolButton, ToolTip } from './tool-button.tsx'
@@ -231,6 +232,161 @@ export function TweenTools() {
               }}
             >
               {percent}%
+            </span>
+          )}
+        </div>
+      </ToolTip>
+    </div>
+  )
+}
+
+/** Accent dial units are percent of the move. A drag reaches half the move, Shift all of it. */
+const ACCENT_REACH = 50
+const ACCENT_SHIFT_REACH = 100
+const ACCENT_TICKS = [-50, -25, -10, 10, 25, 50]
+const ACCENT_SNAPS = [-50, -25, -10, 0, 10, 25, 50]
+
+/**
+ * Overshoot and Anticipate as one dial beside Tween. Drag right to key the playhead past the
+ * move that arrives at the key before it, and left to pull back against the move that leaves
+ * the key after. With nothing on the far side it adds the settle key too, so one drag makes a
+ * whole overshoot or wind-up. It picks its target the way Tween does, and springs back to the
+ * middle on release. Arrow keys key a 10% accent, 25% with Shift.
+ */
+export function AccentTools() {
+  const state = useEditorState()
+  const busy = useBusy()
+  const mode = useUi((s) => s.timelineMode)
+  const curveTarget = useUi((s) => s.curveTarget)
+  const curveSelection = useUi((s) => s.curveSelection)
+  const range = useUi((s) => s.timelineRange)
+  const row = useUi((s) => s.activeTimelineRow)
+  const layer = useUi((s) => s.selectedLayer)
+  const animatedOnly = useUi((s) => s.animatedPropertiesOnly)
+  const target = useMemo(
+    () => (busy ? undefined : accentTarget(state, useUi.getState())),
+    // The ui fields are listed so the target follows them; accentTarget reads them from the store.
+    [state, busy, mode, curveTarget, curveSelection, range, row, layer, animatedOnly],
+  )
+  const [drag, setDrag] = useState<number | null>(null)
+  const gesture = useRef<{ pointer: number; x: number; rect: DOMRect } | null>(null)
+  const blocked =
+    target || drag !== null
+      ? undefined
+      : (busy ?? 'Select a control or property with a move into or out of the playhead')
+  const value = drag ?? 0
+  const side = (amount: number) =>
+    amount > 0 ? target?.overshoot : amount < 0 ? target?.anticipate : true
+  const word = value < 0 ? 'Anticipate' : 'Overshoot'
+  const handle = 0.5 + Math.max(-ACCENT_REACH, Math.min(ACCENT_REACH, value)) / (2 * ACCENT_REACH)
+
+  function apply(next: number) {
+    setDrag(next)
+    if (next === 0) return
+    previewAccent(next / 100)
+  }
+
+  function release() {
+    gesture.current = null
+    endAccent()
+    setDrag(null)
+  }
+
+  return (
+    <div role="group" aria-label="Accent" className="tween-group">
+      <ToolTip
+        label="Overshoot and Anticipate"
+        disabled={drag !== null}
+        hint={
+          target
+            ? `Drag right to overshoot ${target.name} at frame ${target.frame}, left to anticipate. Shift goes further.`
+            : 'Select a control, or a property in the timeline, with a move into or out of the playhead'
+        }
+      >
+        <div
+          role="slider"
+          tabIndex={0}
+          aria-label="Overshoot and Anticipate"
+          aria-orientation="horizontal"
+          aria-valuemin={-ACCENT_SHIFT_REACH}
+          aria-valuemax={ACCENT_SHIFT_REACH}
+          aria-valuenow={value}
+          aria-valuetext={value ? `${word} ${Math.abs(value)} percent of the move` : 'No accent'}
+          className="tween-dial"
+          data-dragging={drag !== null || undefined}
+          data-blocked={blocked ? '' : undefined}
+          onPointerDown={(event) => {
+            if (event.button !== 0) return
+            if (blocked) return notify(blocked)
+            event.preventDefault()
+            event.currentTarget.setPointerCapture(event.pointerId)
+            const rect = event.currentTarget.getBoundingClientRect()
+            gesture.current = { pointer: event.pointerId, x: event.clientX, rect }
+            setDrag(0)
+          }}
+          onPointerMove={(event) => {
+            const start = gesture.current
+            if (!start || start.pointer !== event.pointerId) return
+            let next = ((event.clientX - start.x) / start.rect.width) * 2 * ACCENT_REACH
+            const reach = event.shiftKey ? ACCENT_SHIFT_REACH : ACCENT_REACH
+            next = Math.max(-reach, Math.min(reach, next))
+            // A side with no move to accent holds at the middle.
+            if (!side(next)) next = 0
+            const snap = ACCENT_SNAPS.find((stop) => Math.abs(stop - next) <= 2)
+            next = Math.round(snap ?? next)
+            if (next !== value) apply(next)
+          }}
+          onPointerUp={release}
+          onPointerCancel={release}
+          onLostPointerCapture={() => gesture.current && release()}
+          onKeyDown={(event) => {
+            const step = event.shiftKey ? 25 : 10
+            const next = { ArrowLeft: -step, ArrowRight: step }[event.key]
+            if (next === undefined) return
+            event.preventDefault()
+            if (blocked) return notify(blocked)
+            if (!side(next))
+              return notify(
+                next > 0
+                  ? 'No move into the playhead to overshoot'
+                  : 'No move out of the playhead to anticipate',
+              )
+            previewAccent(next / 100)
+            endAccent()
+          }}
+        >
+          <span aria-hidden="true" className="tween-dial-ruler">
+            {ACCENT_TICKS.map((tick) => {
+              const lit =
+                drag !== null &&
+                Math.sign(tick) === Math.sign(value) &&
+                Math.abs(tick) <= Math.abs(value)
+              return (
+                <span
+                  key={tick}
+                  className="tween-dial-tick"
+                  data-major={Math.abs(tick) === ACCENT_REACH || undefined}
+                  data-lit={lit || undefined}
+                  style={{ left: `${50 + tick}%` }}
+                />
+              )
+            })}
+          </span>
+          <span
+            aria-hidden="true"
+            className="tween-dial-handle"
+            style={{ left: `calc(8px + (100% - 16px) * ${handle})` }}
+          />
+          {drag !== null && gesture.current && (
+            <span
+              aria-hidden="true"
+              className="tween-dial-readout"
+              style={{
+                left: gesture.current.rect.left + 8 + (gesture.current.rect.width - 16) * handle,
+                top: gesture.current.rect.bottom + 4,
+              }}
+            >
+              {value ? `${word} ${Math.abs(value)}%` : '0%'}
             </span>
           )}
         </div>

@@ -2,7 +2,7 @@ import {
   canMapJoint,
   chainJoints,
   chainProblem,
-  CONTROL_LABELS,
+  controlLabel,
   RIG_ROLES,
   buildRig,
   rigChains,
@@ -132,14 +132,14 @@ export function assignRigJoint(role: RigRole, joint: number | undefined): void {
   if (!character || !rigSetup) return
   if (joint !== undefined && !canMapJoint(character.skeleton, role, joint)) {
     updateRigSetup({
-      error: `Choose a joint that can drive the ${CONTROL_LABELS[role].toLowerCase()}.`,
+      error: `Choose a joint that can drive the ${controlLabel(undefined, role).toLowerCase()}.`,
     })
     return
   }
   const owner = RIG_ROLES.find((other) => other !== role && rigSetup.joints[other] === joint)
   if (joint !== undefined && owner) {
     updateRigSetup({
-      error: `That joint is already assigned to ${CONTROL_LABELS[owner].toLowerCase()}.`,
+      error: `That joint is already assigned to ${controlLabel(undefined, owner).toLowerCase()}.`,
     })
     return
   }

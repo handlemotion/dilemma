@@ -72,7 +72,7 @@ function angle(a: readonly number[], b: readonly number[]): number {
 
 function solve(skeleton: CompiledSkeleton, source: Clip, frame = 0): Pose {
   const pose = createPose(skeleton)
-  solvePose(skeleton, compileClip(source, skeleton.count), frame, pose)
+  solvePose(skeleton, compileClip(source, skeleton), frame, pose)
   return pose
 }
 
@@ -145,7 +145,7 @@ describe('head look-at', () => {
         'neck/look': { frames: [0, 15, 30], values: [-1, 1.4, 1, 0.5, 2.2, 0.4, 1, 1.6, -0.2] },
       },
     } satisfies Clip
-    const compiled = compileClip(source, skeleton.count)
+    const compiled = compileClip(source, skeleton)
     const a = createPose(skeleton)
     const b = createPose(skeleton)
     solvePose(skeleton, compiled, 11.5, a)

@@ -7,7 +7,7 @@ import {
   groupCommands,
   holdCurveKeys,
   holdSampledValue,
-  isBuiltinControl,
+  isFkControl,
   isEffector,
   LOOK_CONTROL,
   localFromWorld,
@@ -19,7 +19,7 @@ import {
   sceneClip,
   selectedControl,
   setTransformKeys,
-  type BuiltinControlId,
+  type ControlId,
   type Character,
   type Clip,
   type Command,
@@ -72,7 +72,7 @@ const NEEDS_JOINT = 'Select a joint or control first'
 /** What a selection keys: joints with all their channels or only rotation, and control channels. */
 interface Parts {
   joints: Map<number, 'all' | 'rotation'>
-  controls: BuiltinControlId[]
+  controls: ControlId[]
 }
 
 /** The character a pose tool works on and its picked joints and controls. */
@@ -119,7 +119,7 @@ function selectionParts({ character, clip, refs }: PoseTarget): Parts {
     if (kind === 'fk') add(ref.joint, 'rotation')
     else if ((kind === 'target' || kind === 'bend') && bakesToFk(clip, control))
       for (const joint of limbJoints(character, control)) add(joint, 'rotation')
-    else if (isBuiltinControl(control)) {
+    else if (!isFkControl(control)) {
       if (!parts.controls.includes(control)) parts.controls.push(control)
       if (kind === 'translation' || isEffector(control)) add(ref.joint, 'rotation')
     }
@@ -146,8 +146,8 @@ export function solveShown(
       .map(({ joint, key }) => ({ joint: joint.joint, key })),
     ...extra,
   ]
-  const compiled = clip ? compileClip(clip, skeleton.count) : null
-  const preview = edits.length ? compilePosePreview(skeleton.count, edits) : undefined
+  const compiled = clip ? compileClip(clip, skeleton) : null
+  const preview = edits.length ? compilePosePreview(skeleton, edits) : undefined
   solvePose(skeleton, compiled, frame, pose, preview)
   placeOnParent(skeleton, compiled, frame, pose, parentPoses(editor.getState()), preview)
   return { skeleton, pose }
@@ -168,7 +168,7 @@ function localTransform(pose: Pose, joint: number, mode: 'all' | 'rotation'): Tr
 export function controlValue(
   skeleton: CompiledSkeleton,
   pose: Pose,
-  control: BuiltinControlId,
+  control: ControlId,
   joint: number,
 ): Vec3 | Quat {
   const kind = controlKind(control)
@@ -498,7 +498,7 @@ export function matchWorldTransform(state = editor.getState()): void {
   let keys: JointKey[] = []
   let controls: ControlKey[] = []
   // First the position, then the rotation under the parent that position leaves.
-  if (control && (kind === 'target' || kind === 'bend') && isBuiltinControl(control)) {
+  if (control && (kind === 'target' || kind === 'bend') && !isFkControl(control)) {
     const drag: ControlKey = { channel: 'control', control, value: world.translation }
     if (bakesToFk(clip, control)) {
       const staged = useUi
@@ -510,7 +510,7 @@ export function matchWorldTransform(state = editor.getState()): void {
         key: drag,
       }))
     } else controls = [drag]
-  } else if (control && kind === 'translation' && isBuiltinControl(control)) {
+  } else if (control && kind === 'translation' && !isFkControl(control)) {
     const { skeleton, pose } = solveShown(character, clip, frame)
     controls = [
       {
@@ -539,7 +539,7 @@ export function matchWorldTransform(state = editor.getState()): void {
     const preview = [...keys, ...controls.map((key) => ({ joint, key }))]
     const { skeleton, pose } = solveShown(character, clip, frame, preview)
     const rotation = matchLocal(skeleton, pose, joint, world).rotation
-    if (kind === 'rotation' && control && isBuiltinControl(control))
+    if (kind === 'rotation' && control && !isFkControl(control))
       controls = [
         ...controls.filter((key) => key.control !== control),
         { channel: 'control', control, value: rotation },

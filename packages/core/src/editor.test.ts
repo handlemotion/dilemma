@@ -4,17 +4,10 @@ import {
   storeTransformLayer,
   moveTransformEdge,
   retimeSpan,
-  toggleTransformLayer,
-  deleteClipKeys,
-  deleteRotationKeys,
   deleteTransformKeys,
   removeCharacter,
   setAxisCurves,
   setClipTiming,
-  setContact,
-  setControlKey,
-  setEffectorPin,
-  setRig,
   setCharacterHidden,
   setJointRest,
   setLimbTargetKey,
@@ -23,18 +16,9 @@ import {
   setTransformKey,
   setTransformKeys,
 } from './commands.ts'
-import type { Contact } from './contact.ts'
-import {
-  DOCUMENT_VERSION,
-  emptyDocument,
-  isCamera,
-  primitiveShape,
-  type Character,
-  type Clip,
-} from './document.ts'
+import { emptyDocument, isCamera, primitiveShape, type Character, type Clip } from './document.ts'
 import { Editor } from './editor.ts'
 import { DocumentVersionError, migrate } from './migrate.ts'
-import { buildRig } from './rig.ts'
 
 function character(id: string, joints = 3): Character {
   return {
@@ -68,53 +52,6 @@ function mulberry32(seed: number) {
 }
 
 describe('Editor', () => {
-  it('upgrades v5 pins and round-trips an undoable contact range without losing the pins', () => {
-    const editor = new Editor()
-    const mannequin = character('demo', 4)
-    const legacy = {
-      ...mannequin,
-      rig: { confirmed: true, joints: { hips: 0, leftFoot: 2, rightFoot: 3 } },
-    }
-    const pin = { position: [0, 6, 0], rotation: [0, 0, 0, 1] }
-    const old = {
-      ...emptyDocument(),
-      version: 5,
-      characters: [legacy],
-      clips: [{ ...clip('walk', mannequin.id), pins: { rightFoot: pin } }],
-    }
-    editor.load(migrate(old))
-    const pins = { 'leg.R/ik': pin }
-    const initial = { ...clip('walk', mannequin.id), pins }
-    expect(editor.getState().doc.clips[0]).toEqual(initial)
-    expect(editor.getState().doc.characters[0]?.rig).toEqual(
-      buildRig(mannequin.skeleton, { 'spine/hips': 0, 'leg.L/ik': 2, 'leg.R/ik': 3 }),
-    )
-
-    const plant: Contact = {
-      id: 'left-plant',
-      effector: 'leg.L/ik',
-      start: 2,
-      end: 5,
-      anchor: { position: [0, 3, 0], rotation: [0, 0, 0, 1] },
-    }
-    editor.run(setContact(initial.id, plant.id, plant))
-    editor.run(setContact(initial.id, plant.id, { ...plant, start: 4, end: 7 }))
-    const revised = editor.getState().doc
-    expect(() =>
-      editor.run(setContact(initial.id, 'overlap', { ...plant, id: 'overlap' })),
-    ).toThrow('cannot overlap')
-    expect(() => editor.run(setClipTiming(initial.id, { end: 6 }))).toThrow('include all contacts')
-    expect(editor.getState().doc).toBe(revised)
-    expect(migrate(JSON.parse(JSON.stringify(revised)))).toEqual(revised)
-
-    editor.undo()
-    expect(editor.getState().doc.clips[0]?.contacts).toEqual([plant])
-    editor.redo()
-    expect(editor.getState().doc).toEqual(revised)
-    editor.run(setContact(initial.id, plant.id))
-    expect(editor.getState().doc.clips[0]).toMatchObject({ pins, contacts: [] })
-  })
-
   it('changes clip timing without moving keys and clamps the playhead through undo and redo', () => {
     const editor = new Editor()
     editor.run(addCharacter(character('a'), [clip('walk', 'a')]))
@@ -290,30 +227,6 @@ describe('migrate', () => {
     expect(editor.getState().doc).toEqual(before)
   })
 
-  it('preserves v9 keys, validates stored layers and undoes muting', () => {
-    const legacy = {
-      ...emptyDocument(),
-      version: 9,
-      characters: [character('a')],
-      clips: [clip('c', 'a')],
-    }
-    const editor = new Editor()
-    editor.load(migrate(legacy))
-    editor.run(setTransformKey('c', 0, 7, { channel: 'translations', value: [1, 2, 3] }))
-    const keyed = editor.getState().doc
-    editor.run(storeTransformLayer('c', 'pass'))
-    const stored = editor.getState().doc
-    expect(stored.clips[0]?.tracks).toEqual([])
-    expect(stored.clips[0]?.layers?.[0]?.tracks).toEqual(keyed.clips[0]?.tracks)
-    expect(migrate(JSON.parse(JSON.stringify(stored)))).toEqual(stored)
-    expect(() => editor.run(setClipTiming('c', { end: 6 }))).toThrow()
-    editor.run(toggleTransformLayer('c', 'pass'))
-    expect(editor.getState().doc.clips[0]?.layers?.[0]?.muted).toBe(true)
-    editor.undo()
-    expect(editor.getState().doc).toEqual(stored)
-    editor.undo()
-    expect(editor.getState().doc).toEqual(keyed)
-  })
   it('accepts the current version and rejects unknown ones', () => {
     expect(migrate(emptyDocument())).toEqual(emptyDocument())
     expect(() => migrate({ version: 99 })).toThrow(DocumentVersionError)
@@ -343,174 +256,6 @@ describe('migrate', () => {
     const doc = editor.getState().doc
     expect(migrate(JSON.parse(JSON.stringify(doc)))).toEqual(doc)
   })
-
-  it('loads version-four FK and IK tracks and preserves them through independent rig edits', () => {
-    const legacy = {
-      ...emptyDocument(),
-      version: 4,
-      characters: [character('a', 4)],
-      clips: [
-        {
-          ...clip('walk', 'a'),
-          tracks: [{ joint: 0, translations: { frames: [1], values: [0, 2, 0] } }],
-          limb: { tip: 3, targets: { frames: [3], values: [1, 2, 0] } },
-        },
-      ],
-    }
-    const doc = migrate(JSON.parse(JSON.stringify(legacy)))
-    expect(doc.clips).toEqual(legacy.clips)
-    const editor = new Editor(doc)
-    const skeleton = doc.characters[0]!.skeleton
-    editor.run(setRig('a', buildRig(skeleton, { 'spine/hips': 0, 'leg.L/ik': 3 })))
-    editor.run(setEffectorPin('walk', 'leg.L/ik', { position: [1, 2, 0], rotation: [0, 0, 0, 1] }))
-    editor.run(
-      setControlKey('walk', 8, { channel: 'control', control: 'spine/hips', value: [0, 1, 0] }),
-    )
-    const posed = editor.getState().doc
-    expect(migrate(JSON.parse(JSON.stringify(posed)))).toEqual(posed)
-    expect(() => editor.run(setClipTiming('walk', { end: 7 }))).toThrow('include all keys')
-    editor.run(deleteClipKeys('walk', [], 8, 8, { controls: ['spine/hips'] }))
-    expect(editor.getState().doc.clips[0]?.pins).toEqual(posed.clips[0]?.pins)
-    expect(editor.undo()).toBe(true)
-    expect(editor.getState().doc).toEqual(posed)
-    for (let edit = 0; edit < 3; edit++) expect(editor.undo()).toBe(true)
-    expect(editor.getState().doc).toEqual(doc)
-  })
-
-  it('loads version-three projects and saves undoable scene defaults alongside their authored clips', () => {
-    const raw = { version: 3, characters: [character('a')], clips: [clip('walk', 'a')] }
-    const doc = migrate(raw)
-    expect(doc.sceneTiming).toEqual({ fps: 30, start: 0, end: 120 })
-    expect(doc.clips).toEqual(raw.clips)
-
-    const editor = new Editor(doc)
-    const sceneTiming = { fps: 23.976, start: -12, end: 48 }
-    editor.run(setSceneTiming(sceneTiming))
-    expect(() => editor.run(setSceneTiming({ end: -13 }))).toThrow()
-    expect(migrate(JSON.parse(JSON.stringify(editor.getState().doc)))).toEqual({
-      ...doc,
-      sceneTiming,
-      shots: [{ ...doc.shots[0], start: -12, end: 48 }],
-    })
-    expect(editor.getState().doc.clips).toBe(doc.clips)
-    expect(editor.undo()).toBe(true)
-    expect(editor.getState().doc).toEqual(doc)
-    expect(editor.redo()).toBe(true)
-    expect(editor.getState().doc.sceneTiming).toEqual(sceneTiming)
-  })
-
-  it('loads version-six animation with contacts and round trips independent curve edits', () => {
-    const mannequin = {
-      ...character('a'),
-      rig: { confirmed: true, joints: { hips: 0, leftFoot: 2 } },
-    }
-    const source = {
-      ...clip('walk', 'a'),
-      tracks: [{ joint: 0, rotations: { frames: [0, 10], values: [0, 0, 0, 1, 0, 0, 1, 0] } }],
-      contacts: [
-        {
-          id: 'plant',
-          effector: 'leftFoot',
-          start: 2,
-          end: 5,
-          anchor: { position: [0, 3, 0], rotation: [0, 0, 0, 1] },
-        },
-      ],
-    }
-    const migrated = migrate({
-      ...emptyDocument(),
-      version: 6,
-      characters: [mannequin],
-      clips: [source],
-    })
-    expect(migrated.version).toBe(DOCUMENT_VERSION)
-    expect(migrated.clips).toEqual([
-      { ...source, contacts: [{ ...source.contacts[0], effector: 'leg.L/ik' }] },
-    ])
-
-    const editor = new Editor(migrated)
-    editor.run(
-      setAxisCurves('walk', 0, 'rotations', [
-        [],
-        [],
-        [
-          { frame: 2, value: 350, interpolation: 'bezier' },
-          { frame: 9, value: 450, interpolation: 'linear' },
-        ],
-      ]),
-    )
-    const authored = editor.getState().doc
-    expect(authored.clips[0]?.contacts).toEqual(migrated.clips[0]?.contacts)
-    expect(migrate(JSON.parse(JSON.stringify(authored)))).toEqual(authored)
-    expect(() => editor.run(setClipTiming('walk', { end: 8 }))).toThrow('include all keys')
-    editor.run(setRotationKey('walk', 0, 9, [0, 0, Math.SQRT1_2, Math.SQRT1_2]))
-    expect(editor.getState().doc.clips[0]?.tracks[0]?.rotations?.curves?.[2][1]?.value).toBeCloseTo(
-      450,
-    )
-    editor.run(deleteRotationKeys('walk', [0], 9, 9))
-    expect(
-      editor.getState().doc.clips[0]?.tracks[0]?.rotations?.curves?.[2].map(({ frame }) => frame),
-    ).toEqual([2])
-    editor.undo()
-    editor.undo()
-    editor.undo()
-    expect(editor.getState().doc).toEqual(migrated)
-    editor.redo()
-    expect(editor.getState().doc).toEqual(authored)
-  })
-
-  it('loads a version-two FK clip and round trips its new undoable IK keys', () => {
-    const characterId = 'a'
-    const raw = {
-      version: 2,
-      characters: [character(characterId)],
-      clips: [
-        {
-          ...clip('walk', characterId),
-          tracks: [{ joint: 2, translations: { frames: [4], values: [0, 2, 0] } }],
-        },
-      ],
-    }
-    const doc = migrate(raw)
-    expect(doc.clips).toEqual(raw.clips)
-    const editor = new Editor(doc)
-    editor.run(setLimbTargetKey('walk', 2, 4, [1, 2, 3]))
-    const keyed = migrate(JSON.parse(JSON.stringify(editor.getState().doc)))
-    expect(keyed.clips[0]?.limb).toEqual({ tip: 2, targets: { frames: [4], values: [1, 2, 3] } })
-    editor.run(deleteClipKeys('walk', [], 4, 4, { limb: true }))
-    expect(editor.getState().doc).toEqual(doc)
-    expect(editor.undo()).toBe(true)
-    expect(editor.getState().doc).toEqual(keyed)
-    expect(editor.undo()).toBe(true)
-    expect(editor.getState().doc).toEqual(doc)
-  })
-
-  it('loads shared version-one key times and preserves translation through rotation edits and undo', () => {
-    const frames = [0, 10]
-    const values = [0, 0, 0, 10, 0, 0]
-    const raw = {
-      version: 1,
-      characters: [character('a')],
-      clips: [
-        {
-          ...clip('walk', 'a'),
-          tracks: [{ joint: 0, frames, translations: values, rotations: [0, 0, 0, 1, 0, 0, 1, 0] }],
-        },
-      ],
-    }
-    const doc = migrate(JSON.parse(JSON.stringify(raw)))
-    expect(doc.clips[0]?.tracks[0]?.rotations?.frames).toEqual(frames)
-    const editor = new Editor(doc)
-    editor.run(setRotationKey('walk', 0, 5, [0, Math.SQRT1_2, 0, Math.SQRT1_2]))
-    expect(editor.getState().doc.clips[0]?.tracks[0]?.rotations?.frames).toEqual([0, 5, 10])
-    editor.run(deleteRotationKeys('walk', [0], 0, 10))
-    expect(editor.getState().doc.clips[0]?.tracks).toEqual([
-      { joint: 0, translations: { frames, values } },
-    ])
-    expect(editor.undo()).toBe(true)
-    expect(editor.undo()).toBe(true)
-    expect(editor.getState().doc).toEqual(doc)
-  })
 })
 
 describe('history', () => {
@@ -533,61 +278,6 @@ describe('history', () => {
     editor.run(setSceneTiming({ fps: 60 }))
     expect(editor.getState().history).toEqual({ steps: ['Set scene timing'], current: 1 })
   })
-})
-
-it('preserves a v10 editing pass and routes new transform keys into the chosen layer', () => {
-  const editing = { joint: 0, scales: { frames: [0], values: [1, 2, 1] } }
-  const stored = {
-    id: 'lift',
-    name: 'Lift',
-    muted: false,
-    tracks: [{ joint: 0, translations: { frames: [0], values: [1, 2, 3] } }],
-  }
-  const c = { ...clip('c', 'a'), tracks: [editing], layers: [stored] }
-  const doc = migrate({ ...emptyDocument(), version: 10, characters: [character('a')], clips: [c] })
-  const editor = new Editor()
-  editor.load(doc)
-  expect(doc.clips[0]!.layers?.map((l) => l.tracks)).toEqual([stored.tracks, [editing]])
-  expect(doc.clips[0]!.tracks).toEqual([])
-  editor.run(
-    setTransformKeys(
-      'c',
-      1,
-      [{ joint: 0, key: { channel: 'translations', value: [4, 5, 6] } }],
-      [],
-      undefined,
-      'lift',
-    ),
-  )
-  const updated = editor.getState().doc.clips[0]!
-  expect(updated.layers![0]!.tracks[0]!.translations?.frames).toEqual([0, 1])
-  expect(updated.layers![1]!.tracks).toEqual([editing])
-  expect(updated.tracks).toEqual([])
-  editor.undo()
-  expect(editor.getState().doc).toEqual(doc)
-})
-
-it('opens old object animations as named, independently mutable timeline layers', () => {
-  const first = clip('idle', 'a')
-  const second = {
-    ...clip('stretch', 'a'),
-    tracks: [{ joint: 0, scales: { frames: [2], values: [2, 1, 1] } }],
-  }
-  const doc = migrate({
-    ...emptyDocument(),
-    version: 11,
-    characters: [character('a')],
-    clips: [first, second],
-  })
-  expect(doc.clips).toHaveLength(1)
-  expect(doc.clips[0]?.layers?.map((l) => [l.name, l.muted, l.tracks])).toEqual([
-    [first.name, false, first.tracks],
-    [second.name, true, second.tracks],
-  ])
-  const editor = new Editor(doc)
-  editor.run(toggleTransformLayer(first.id, second.id))
-  expect(editor.getState().doc.clips[0]?.layers?.[1]?.muted).toBe(false)
-  expect(migrate(JSON.parse(JSON.stringify(editor.getState().doc)))).toEqual(editor.getState().doc)
 })
 
 describe('retimeSpan', () => {

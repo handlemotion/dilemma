@@ -8,7 +8,7 @@ import { LOCAL_STRIDE, WORLD_STRIDE, type CompiledSkeleton, type Pose } from './
  * and pelvis. In-range targets leave the authored body pose alone.
  */
 export function solveBody(skeleton: CompiledSkeleton, pose: Pose, updateWorld: UpdateWorld): void {
-  const hips = skeleton.controls[0]!
+  const hips = skeleton.hips < 0 ? -1 : skeleton.controls[skeleton.hips]!
   if (hips < 0 || !pose.targetWeights.some((weight) => weight > 0)) return
   const cost = reachCost(skeleton, pose, pose.body.errors)
   if (cost < 1e-14) return
@@ -40,7 +40,7 @@ function descend(
   let reach = 0
   for (let limb = 0; limb < errors.length; limb++) {
     if (!pose.targetWeights[limb]) continue
-    const tip = skeleton.controls[limb + 3]!
+    const tip = skeleton.limbTips[limb]!
     const root = limbRoot(skeleton.parents, tip) * WORLD_STRIDE
     const middle = skeleton.parents[tip]! * WORLD_STRIDE
     const end = tip * WORLD_STRIDE
@@ -140,7 +140,7 @@ function applyBodyParameter(pose: Pose, joint: number, hips: number, index: numb
 }
 
 function reachCost(skeleton: CompiledSkeleton, pose: Pose, errors: Float64Array): number {
-  const { parents, controls } = skeleton
+  const { parents, limbTips } = skeleton
   const {
     local,
     world,
@@ -151,7 +151,7 @@ function reachCost(skeleton: CompiledSkeleton, pose: Pose, errors: Float64Array)
     errors[limb] = 0
     const weight = pose.targetWeights[limb]!
     if (!weight) continue
-    const tip = controls[limb + 3]!
+    const tip = limbTips[limb]!
     const middle = parents[tip]!
     const root = parents[middle]!
     const parent = parents[root]!

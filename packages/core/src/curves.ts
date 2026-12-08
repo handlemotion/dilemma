@@ -3,7 +3,6 @@
 import {
   CURVE_INTERPOLATIONS,
   TRANSFORM_CHANNELS,
-  type ChannelControlId,
   type AxisCurves,
   type Clip,
   type CurveKey,
@@ -13,24 +12,18 @@ import {
   type TransformChannel,
   type Vec3,
 } from './document.ts'
-import {
-  controlKind,
-  isBuiltinControl,
-  LOOK_CONTROL,
-  type BuiltinControlId,
-  type ControlId,
-} from './rig.ts'
+import { controlKind, LOOK_CONTROL, type ControlId } from './rig.ts'
 
 /** The control as a curve property, when it keys a channel of its own rather than joint rotations. */
-export function channelControl(id: ControlId): ChannelControlId | undefined {
-  return isBuiltinControl(id) && controlKind(id) !== 'fk' ? (id as ChannelControlId) : undefined
+export function channelControl(id: ControlId): ControlId | undefined {
+  return controlKind(id) !== 'fk' ? id : undefined
 }
 
-/** The built-in control a curve property keys, or undefined for a joint's own property. */
-export function propertyControl(property: KeyProperty): ChannelControlId | undefined {
+/** The control a curve property keys, or undefined for a joint's own property. */
+export function propertyControl(property: KeyProperty): ControlId | undefined {
   return property === 'ikTarget' || TRANSFORM_CHANNELS.includes(property as TransformChannel)
     ? undefined
-    : (property as ChannelControlId)
+    : (property as ControlId)
 }
 
 /** Rotation properties store quaternions when sampled and XYZ degrees as curves. */
@@ -103,7 +96,7 @@ export function lookWeightAt(clip: Pick<Clip, 'lookWeight'> | undefined, frame: 
 }
 
 /** A control's key frames. The look target's row carries its weight keys too. */
-export function controlKeyFrames(clip: Clip, id: BuiltinControlId): readonly number[] {
+export function controlKeyFrames(clip: Clip, id: ControlId): readonly number[] {
   const frames = keyFrames(clip.controls?.[id])
   if (id !== LOOK_CONTROL || !clip.lookWeight?.length) return frames
   return Array.from(new Set([...frames, ...clip.lookWeight.map(({ frame }) => frame)])).toSorted(

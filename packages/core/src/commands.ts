@@ -25,12 +25,12 @@ import {
   type Vec3,
 } from './document.ts'
 import {
-  CONTROL_LABELS,
   controlJoint,
+  controlLabel,
   controlKind,
   LOOK_CONTROL,
-  validRig,
-  type BuiltinControlId,
+  rigProblem,
+  type ControlId,
   type Effector,
   type Rig,
 } from './rig.ts'
@@ -133,9 +133,9 @@ export function setRig(id: string, rig: Rig | undefined): Command {
     apply(doc) {
       const index = doc.characters.findIndex((character) => character.id === id)
       const character = doc.characters[index]
-      if (!character || (rig && !validRig(character.skeleton, rig))) {
-        throw new Error('Choose a distinct, valid joint for each rig role.')
-      }
+      if (!character) throw new Error(`No character ${id}.`)
+      const problem = rig && rigProblem(character.skeleton, rig)
+      if (problem) throw new Error(problem)
       const updated = { ...character }
       if (rig) updated.rig = rig
       else delete updated.rig
@@ -307,7 +307,7 @@ export function setContact(target: Clip | string, id: string, contact?: Contact)
     if (contact) contacts.push(contact)
     contacts.sort((a, b) => a.start - b.start)
     const next = { ...clip, contacts }
-    if (!validContacts(next)) {
+    if (!validContacts(next, character.rig)) {
       throw new Error(
         'Contacts need whole frames within the clip and cannot overlap on the same control.',
       )
@@ -462,8 +462,9 @@ export function setClipTiming(
   id: string,
   timing: Partial<Pick<Clip, 'start' | 'end' | 'fps'>>,
 ): Command {
-  return editClip(id, 'Set clip timing', (clip) => {
+  return editClip(id, 'Set clip timing', (clip, doc) => {
     if (!clip) throw new Error(`No clip ${id}.`)
+    const rig = doc.characters.find((character) => character.id === clip.characterId)?.rig
     const next = { ...clip, ...timing }
     const { start, end, fps } = next
     if ((start | 0) !== start || (end | 0) !== end || start > end)
@@ -471,7 +472,7 @@ export function setClipTiming(
     if (!Number.isFinite(fps) || fps <= 0) throw new Error('Clip FPS must be greater than zero.')
 
     if (
-      !validContacts(next) ||
+      !validContacts(next, rig) ||
       next.parents?.some((span) => span.start < start || span.end > end)
     ) {
       throw new Error('The clip range must include all contacts and parent spans.')
@@ -507,7 +508,7 @@ const channelLabel = {
 function propertyLabel(property: KeyProperty): string {
   const control = propertyControl(property)
   return control
-    ? CONTROL_LABELS[control].toLowerCase()
+    ? controlLabel(undefined, control).toLowerCase()
     : channelLabel[property as TransformChannel]
 }
 
@@ -756,7 +757,7 @@ export function deleteClipKeys(
     layerId?: string | undefined
     channels?: readonly TransformChannel[]
     limb?: boolean
-    controls?: readonly BuiltinControlId[]
+    controls?: readonly ControlId[]
   } = {},
 ): Command {
   const label =
@@ -855,7 +856,7 @@ interface KeyEditOptions {
   layerId?: string | undefined
   channels?: readonly TransformChannel[]
   limb?: boolean
-  controls?: readonly BuiltinControlId[]
+  controls?: readonly ControlId[]
 }
 
 /**

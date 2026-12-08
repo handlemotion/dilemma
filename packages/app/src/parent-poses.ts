@@ -28,7 +28,7 @@ export function parentPoses(state: Pick<EditorState, 'doc' | 'sceneClips'>): Par
       const clip = sceneClip(state, id)
       solver = {
         skeleton,
-        clip: clip ? compileClip(clip, skeleton.count) : null,
+        clip: clip ? compileClip(clip, skeleton) : null,
         pose: createPose(skeleton),
         frame: NaN,
       }

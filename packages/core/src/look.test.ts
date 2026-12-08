@@ -10,14 +10,7 @@ import { controlKeyFrames, lookWeightAt } from './curves.ts'
 import { DOCUMENT_VERSION, emptyDocument, type Character, type Skeleton } from './document.ts'
 import { Editor } from './editor.ts'
 import { migrate } from './migrate.ts'
-import {
-  buildRig,
-  CONTROL_IDS,
-  controlJoint,
-  controlKind,
-  FK_CONTROLS,
-  selectedControl,
-} from './rig.ts'
+import { buildRig, controlJoint, controlKind, rigControls, selectedControl } from './rig.ts'
 
 const skeleton: Skeleton = {
   joints: ['hips', 'chest', 'neck', 'head'].map((name, i) => ({
@@ -42,9 +35,8 @@ const clip = (e: Editor) => e.getState().doc.clips[0]!
 const look = (frame: number, value: [number, number, number]) =>
   setControlKey('c', frame, { channel: 'control', control: 'neck/look', value })
 
-it('adds the look target after every slot the solver already indexes', () => {
-  expect(CONTROL_IDS.indexOf('neck/look')).toBe(CONTROL_IDS.length - 1)
-  expect(CONTROL_IDS.indexOf(FK_CONTROLS.at(-1)!)).toBe(CONTROL_IDS.length - 2)
+it('gives the neck a look target that aims the head', () => {
+  expect(rigControls(rig)).toEqual(['spine/hips', 'spine/chest', 'neck/head', 'neck/look'])
   expect(controlKind('neck/look')).toBe('target')
   // It aims the head, so the head pick is all it needs.
   expect(controlJoint(skeleton, rig, 'neck/look')).toBe(3)

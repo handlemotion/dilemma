@@ -32,13 +32,20 @@ const range = { start: 0, end: 20 }
 
 it('accepts whole-frame blends from 0 to 24 and nothing else', () => {
   for (const blendIn of [0, 6, 24]) {
-    expect(validContacts({ ...range, contacts: [{ ...plant, blendIn, blendOut: blendIn }] })).toBe(
-      true,
-    )
+    expect(
+      validContacts(
+        { ...range, contacts: [{ ...plant, blendIn, blendOut: blendIn }] },
+        character.rig,
+      ),
+    ).toBe(true)
   }
   for (const blend of [-1, 25, 2.5, Number.NaN]) {
-    expect(validContacts({ ...range, contacts: [{ ...plant, blendIn: blend }] })).toBe(false)
-    expect(validContacts({ ...range, contacts: [{ ...plant, blendOut: blend }] })).toBe(false)
+    expect(
+      validContacts({ ...range, contacts: [{ ...plant, blendIn: blend }] }, character.rig),
+    ).toBe(false)
+    expect(
+      validContacts({ ...range, contacts: [{ ...plant, blendOut: blend }] }, character.rig),
+    ).toBe(false)
   }
 })
 
@@ -59,7 +66,7 @@ it('edits a contact’s blends as one undoable step and saves them', () => {
   expect(e.getState().doc.clips[0]?.contacts).toEqual([plant])
 })
 
-it.each([15, 16])(
+it.each([DOCUMENT_VERSION])(
   'loads a version-%i scene whose contacts blend over the default length',
   (version) => {
     const raw = {

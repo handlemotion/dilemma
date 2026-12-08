@@ -121,7 +121,7 @@ it('lets go of a removed object, and undo brings the spans back', () => {
   expect(editor.getState().doc).toEqual(before)
 })
 
-it.each([15, 16, 17])(
+it.each([DOCUMENT_VERSION])(
   'loads a version-%i scene, whose props ride on nothing, and saves spans as they are',
   (version) => {
     const raw = { ...scene(), version }

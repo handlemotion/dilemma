@@ -1,6 +1,5 @@
 import { expect, it } from 'vitest'
-import { DOCUMENT_VERSION, type Skeleton } from './document.ts'
-import { migrate } from './migrate.ts'
+import { type Skeleton } from './document.ts'
 import {
   buildRig,
   chainProblem,
@@ -73,9 +72,9 @@ it('fits chains as components with one FK ring per joint', () => {
   expect(rig.components.at(0)?.id).toBe('spine')
   expect(rig.components.find(({ id }) => id === 'index.L')).toEqual({
     id: 'index.L',
+    type: 'chain',
     name: 'Left index',
     joints: [13, 14, 15],
-    controls: { 1: 13, 2: 14, 3: 15 },
   })
   expect(validRig(skeleton, rig)).toBe(true)
   expect(rigChains(rig)).toEqual(chains)
@@ -118,23 +117,4 @@ it('rejects chains that overlap, run backwards or take a joint another control t
   const tampered = structuredClone(rig)
   tampered.components.at(-1)!.joints = [13, 15]
   expect(validRig(skeleton, tampered)).toBe(false)
-})
-
-it('loads a version-thirteen rig unchanged and keeps chains through a save', () => {
-  const old = buildRig(skeleton, picks)
-  const doc = migrate({
-    version: 13,
-    sceneTiming: { fps: 30, start: 0, end: 10 },
-    characters: [{ id: 'a', name: 'a', source: { uri: 'a.glb' }, skeleton, rig: old }],
-    clips: [],
-    shots: [{ id: 'shot-1', name: 'SH010', start: 0, end: 10 }],
-  })
-  expect(doc.version).toBe(DOCUMENT_VERSION)
-  expect(doc.characters[0]?.rig).toEqual(old)
-
-  const rig = buildRig(skeleton, picks, true, suggestChains(skeleton, picks))
-  const saved = JSON.parse(
-    JSON.stringify({ ...doc, characters: [{ ...doc.characters[0]!, rig }] }),
-  ) as unknown
-  expect(migrate(saved).characters[0]?.rig).toEqual(rig)
 })

@@ -74,7 +74,7 @@ function JointInspectorPanel() {
     [animatedSkeleton],
   )
   const compiled = useMemo(
-    () => (active && skeleton ? compileClip(active, skeleton.count) : null),
+    () => (active && skeleton ? compileClip(active, skeleton) : null),
     [active, skeleton],
   )
   const local = useMemo(() => {

@@ -6,7 +6,7 @@ import {
   evaluatedTracks,
   findCharacter,
   isAdditiveLayer,
-  isBuiltinControl,
+  isFkControl,
   keyFrames,
   sceneClip,
   selectedControl,
@@ -185,7 +185,7 @@ export function sampleMotionPaths(
   for (const group of groups.values()) {
     const { character, clip } = group[0]!
     const skeleton = compileSkeleton(character.skeleton, character.rig)
-    const compiled = compileClip(clip, skeleton.count)
+    const compiled = compileClip(clip, skeleton)
     const pose = createPose(skeleton)
     const solve = (frame: number) => {
       solvePose(skeleton, compiled, frame, pose)
@@ -217,7 +217,7 @@ export function sampleMotionPaths(
         const tracks = evaluatedTracks(clip).filter((track) => track.joint === joint.joint)
         for (const channel of [
           ...tracks.flatMap((track) => [track.translations, track.rotations, track.scales]),
-          control && isBuiltinControl(control) ? clip.controls?.[control] : undefined,
+          control && !isFkControl(control) ? clip.controls?.[control] : undefined,
           clip.limb?.tip === joint.joint ? clip.limb.targets : undefined,
         ])
           for (const frame of keyFrames(channel)) frames.add(frame)
@@ -312,7 +312,7 @@ export function beginPathEdit(state: EditorState, target: MotionPathTarget): Pat
   const prev = frames[index - 1]
   const next = frames[index + 1]
   const skeleton = compileSkeleton(character.skeleton, character.rig)
-  const compiled = compileClip(clip, skeleton.count)
+  const compiled = compileClip(clip, skeleton)
   const pose = createPose(skeleton)
   const inherited = new Map<number, Vec3>()
   const local = joint.joint * LOCAL_STRIDE

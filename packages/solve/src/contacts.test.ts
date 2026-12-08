@@ -1,4 +1,4 @@
-import { EFFECTORS, type Clip, type Contact } from '@dilemma/core'
+import { type Clip, type Contact } from '@dilemma/core'
 import { describe, expect, it } from 'vitest'
 import { sampleContact } from './contacts.ts'
 import { compileClip } from './skeleton.ts'
@@ -26,7 +26,8 @@ function track(...contacts: Contact[]): Float64Array {
     end: 60,
     tracks: [],
   }
-  return compileClip({ ...clip, contacts }, 1).contacts[EFFECTORS.indexOf('leg.L/ik')]!
+  return compileClip({ ...clip, contacts }, { count: 1, controlIds: [], effectors: ['leg.L/ik'] })
+    .contacts[0]!
 }
 
 /** The hold's weight and the x it holds at each frame. */

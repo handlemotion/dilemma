@@ -694,7 +694,7 @@ function dragInLayer(
   expect(clip.layers![0]!.tracks).toEqual([blocking])
   const skeleton = compileSkeleton(layered.skeleton)
   const local = skeleton.rest.slice()
-  sampleClip(compileClip(clip, skeleton.count), 0, local)
+  sampleClip(compileClip(clip, skeleton), 0, local)
   return {
     keyed: clip.layers![1]!.tracks[0]!,
     translation: [...local.subarray(0, 3)],

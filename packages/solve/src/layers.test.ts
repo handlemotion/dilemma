@@ -48,7 +48,7 @@ function sample(layers: TransformLayer[], tracks: JointTrack[] = []) {
   const local = new Float64Array(LOCAL_STRIDE)
   local[6] = 1
   local.fill(1, 7)
-  sampleClip(compileClip(clip, 1), 0, local)
+  sampleClip(compileClip(clip, { count: 1, controlIds: [], effectors: [] }), 0, local)
   return {
     translation: [...local.subarray(0, 3)],
     rotation: [...local.subarray(3, 7)],

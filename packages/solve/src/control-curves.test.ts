@@ -28,7 +28,7 @@ function hipsHeight(height: CurveKey[], frame: number): number {
     controls: { 'spine/hips': { curves: [[], height, []] } },
   }
   const pose = createPose(compiled)
-  solvePose(compiled, compileClip(clip, compiled.count), frame, pose)
+  solvePose(compiled, compileClip(clip, compiled), frame, pose)
   return pose.local[1 * LOCAL_STRIDE + 1]!
 }
 
@@ -75,14 +75,14 @@ it('solves a foot target with a missing axis the same on a fresh or a reused pos
     footClip({
       'leg.L/ik': { curves: [[{ frame: 0, value: 0.2, interpolation: 'linear' }], [], []] },
     }),
-    rigged.count,
+    rigged,
   )
   const fresh = createPose(rigged)
   solvePose(rigged, partial, 5, fresh)
   const reused = createPose(rigged)
   const elsewhere = compileClip(
     footClip({ 'leg.L/ik': { frames: [0], values: [0.4, 0.6, 0.3] } }),
-    rigged.count,
+    rigged,
   )
   solvePose(rigged, elsewhere, 5, reused)
   solvePose(rigged, partial, 5, reused)

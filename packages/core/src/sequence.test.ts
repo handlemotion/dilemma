@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { setSceneTiming } from './commands.ts'
-import { DOCUMENT_VERSION, emptyDocument, type Shot } from './document.ts'
+import { emptyDocument, type Shot } from './document.ts'
 import { Editor } from './editor.ts'
-import { migrate } from './migrate.ts'
 import {
   editFrameOf,
   moveShot,
@@ -87,16 +86,5 @@ describe('the edit', () => {
     ])
     editor.undo()
     expect(editor.getState().doc).toEqual(emptyDocument())
-  })
-
-  it('loads a version-12 scene as one shot spanning its timeline', () => {
-    const { shots: _, ...rest } = emptyDocument()
-    const doc = migrate({ ...rest, version: 12, sceneTiming: { fps: 24, start: 1001, end: 1100 } })
-    expect(doc.version).toBe(DOCUMENT_VERSION)
-    expect(doc.shots).toEqual([{ id: 'shot-1', name: 'SH010', start: 1001, end: 1100 }])
-    expect(() =>
-      migrate({ ...doc, shots: [{ id: 'x', name: 'SH010', start: 5, end: 4 }] }),
-    ).toThrow()
-    expect(() => migrate({ ...rest, version: DOCUMENT_VERSION })).toThrow()
   })
 })

@@ -1,12 +1,4 @@
-import {
-  controlKind,
-  controlLimb,
-  isChainControl,
-  isEffector,
-  LOOK_CONTROL,
-  type ControlId,
-  type JointRef,
-} from '@dilemma/core'
+import { controlKind, isEffector, LOOK_CONTROL, type ControlId, type JointRef } from '@dilemma/core'
 import { controlIndex, WORLD_STRIDE, type CompiledSkeleton, type Pose } from '@dilemma/solve'
 import {
   BufferAttribute,
@@ -103,11 +95,11 @@ function sight(): number[] {
 const shapes = { circle: circle(), cube: cube(), sole: sole(), locator: locator(), sight: sight() }
 type Shape = keyof typeof shapes
 
-function shapeFor(id: ControlId): Shape {
+function shapeFor(id: ControlId, hand: boolean): Shape {
   const kind = controlKind(id)
   if (kind === 'bend') return 'locator'
   if (id === LOOK_CONTROL) return 'sight'
-  if (kind === 'target') return id.startsWith('arm') ? 'cube' : 'sole'
+  if (kind === 'target') return hand ? 'cube' : 'sole'
   return 'circle'
 }
 
@@ -116,25 +108,12 @@ function side(id: ControlId): 'center' | 'left' | 'right' {
   return id.includes('.L/') ? 'left' : id.includes('.R/') ? 'right' : 'center'
 }
 
-/** Each FK ring faces down the bone it turns, toward the next joint in the chain. */
-const NEXT_FK: Partial<Record<string, string>> = {
-  clavicle: 'shoulder',
-  shoulder: 'elbow',
-  elbow: 'wrist',
-  hip: 'knee',
-  knee: 'ankle',
-}
-
-/** Ring radii as a fraction of the forearm, so controls fit any character size. */
-const FK_RADIUS: Partial<Record<string, number>> = {
-  clavicle: 0.3,
-  shoulder: 0.46,
-  elbow: 0.38,
-  wrist: 0.36,
-  hip: 0.62,
-  knee: 0.48,
-  ankle: 0.4,
-}
+/**
+ * Limb ring radii as a fraction of the forearm, from the tip up: wrist, elbow, shoulder and
+ * clavicle on a hand, ankle, knee and hip on a foot. They fit any character size.
+ */
+const HAND_RINGS = [0.36, 0.38, 0.46, 0.3]
+const FOOT_RINGS = [0.4, 0.48, 0.62, 0.62]
 
 /** Thin lines tested against depth, so the body hides them like any object in the scene. */
 const strokeMaterial = (color: string, linewidth = 1.75) =>
@@ -182,6 +161,8 @@ export class PoseControls {
     }),
   )
   private markers: Marker[]
+  /** How many FK rings each limb has, indexed like the skeleton's effectors. */
+  private ringCounts: number[]
   private children: number[][]
   private center = new Vector3()
   private a = new Vector3()
@@ -209,8 +190,14 @@ export class PoseControls {
       const parent = skeleton.parents[joint]!
       if (parent >= 0) this.children[parent]!.push(joint)
     }
+    this.ringCounts = skeleton.effectors.map((effector) => {
+      const component = effector.slice(0, -'ik'.length)
+      return skeleton.controlIds.filter(
+        (id) => id.startsWith(component) && controlKind(id) === 'fk',
+      ).length
+    })
     this.markers = skeleton.controlIds.map((id, index) => {
-      const shape = shapeFor(id)
+      const shape = shapeFor(id, this.isHand(id))
       let geometry = this.geometries.get(shape)
       if (!geometry) {
         geometry = new LineSegmentsGeometry().setPositions(shapes[shape])
@@ -299,15 +286,28 @@ export class PoseControls {
     return index >= 0 ? this.skeleton.controls[index]! : -1
   }
 
+  /** The limb a control belongs to, as an index into the skeleton's limbs, or -1. */
+  private limbOf(id: ControlId): number {
+    const component = id.slice(0, id.indexOf('/'))
+    return this.skeleton.effectors.indexOf(`${component}/ik`)
+  }
+
+  private isHand(id: ControlId): boolean {
+    return Boolean(this.skeleton.hands[this.limbOf(id)])
+  }
+
+  /** The first hand's forearm, or a foot's shin scaled down to one. */
   private forearm(pose: Pose): number {
-    for (const limb of ['arm.L', 'arm.R', 'leg.L', 'leg.R'] as const) {
-      const tip = this.controlJoint(`${limb}/ik`)
-      const middle = tip >= 0 ? this.skeleton.parents[tip]! : -1
-      if (middle < 0) continue
-      const length = this.position(this.a, pose, tip).distanceTo(
-        this.position(this.b, pose, middle),
-      )
-      if (length > 0) return limb.startsWith('leg') ? length * 0.8 : length
+    const { limbTips, hands, parents } = this.skeleton
+    for (const hand of [1, 0]) {
+      for (let limb = 0; limb < limbTips.length; limb++) {
+        if (hands[limb] !== hand) continue
+        const tip = limbTips[limb]!
+        const length = this.position(this.a, pose, tip).distanceTo(
+          this.position(this.b, pose, parents[tip]!),
+        )
+        if (length > 0) return hand ? length : length * 0.8
+      }
     }
     return 0
   }
@@ -317,7 +317,7 @@ export class PoseControls {
     const { id, index, stroke } = marker
     const kind = controlKind(id)
     const name = id.slice(id.indexOf('/') + 1)
-    const limb = controlLimb(id)
+    const limb = this.limbOf(id)
     const center = this.center
     let size: number
     this.scale.set(1, 1, 1)
@@ -332,7 +332,7 @@ export class PoseControls {
       if (this.axisY.lengthSq() < 1e-12) this.axisY.set(0, 0, -1)
       this.rotation.setFromUnitVectors(this.up, this.axisY.normalize())
       size = this.unit * 0.25
-    } else if (kind === 'target' && id.startsWith('arm')) {
+    } else if (kind === 'target' && this.isHand(id)) {
       center.fromArray(pose.controlPositions, index * 3)
       this.jointFrame(pose, joint)
       size = this.unit * 0.24
@@ -340,27 +340,25 @@ export class PoseControls {
     } else if (kind === 'target') {
       center.fromArray(pose.controlPositions, index * 3)
       size = this.soleFrame(pose, joint, center)
-    } else if (kind === 'fk' && isChainControl(id)) {
-      // A chain ring faces down its bone and is sized to it, so fingers get small rings.
+    } else if (kind === 'fk') {
+      // A ring faces down its bone. A chain ring is sized to its bone, so fingers get small
+      // rings, and a limb ring to the limb part it turns.
       this.position(center, pose, joint)
       const following = this.controlJoint(`${id.slice(0, id.lastIndexOf('/'))}/${Number(name) + 1}`)
-      const next = following >= 0 ? following : (this.children[joint]![0] ?? -1)
+      // A limb's last ring faces along the bone above it, like a wrist along the forearm.
+      const next = following >= 0 || limb >= 0 ? following : (this.children[joint]![0] ?? -1)
       const parent = this.skeleton.parents[joint]!
       if (next >= 0) this.axisY.subVectors(this.position(this.a, pose, next), center)
       else if (parent >= 0) this.axisY.subVectors(center, this.position(this.a, pose, parent))
       if (this.axisY.lengthSq() < 1e-12) return false
       const bone = this.axisY.length()
       this.rotation.setFromUnitVectors(this.up, this.axisY.normalize())
-      size = Math.min(this.unit * 0.3, Math.max(this.unit * 0.05, bone * 0.45))
-    } else if (kind === 'fk') {
-      this.position(center, pose, joint)
-      const next =
-        NEXT_FK[name] && limb ? this.controlJoint(`${limb}/${NEXT_FK[name]}` as ControlId) : -1
-      if (next >= 0) this.axisY.subVectors(this.position(this.a, pose, next), center)
-      else this.axisY.subVectors(center, this.position(this.a, pose, this.skeleton.parents[joint]!))
-      if (this.axisY.lengthSq() < 1e-12) return false
-      this.rotation.setFromUnitVectors(this.up, this.axisY.normalize())
-      size = this.unit * (FK_RADIUS[name] ?? 0.3)
+      const rings = this.skeleton.hands[limb] ? HAND_RINGS : FOOT_RINGS
+      const fromTip = (this.ringCounts[limb] ?? 0) - Number(name)
+      size =
+        limb >= 0
+          ? this.unit * (rings[fromTip] ?? 0.3)
+          : Math.min(this.unit * 0.3, Math.max(this.unit * 0.05, bone * 0.45))
     } else {
       // Body rings lie across the spine so they tilt with the torso.
       this.position(center, pose, joint)
@@ -446,15 +444,14 @@ export class PoseControls {
   /** The hips ring spans the legs, the chest ring the shoulders, the head ring the skull. */
   private bodyRadius(pose: Pose, id: ControlId, center: Vector3): number {
     if (id === 'neck/head') return this.unit * 0.62
-    const roots =
-      id === 'spine/hips'
-        ? (['leg.L/hip', 'leg.R/hip'] as const)
-        : (['arm.L/shoulder', 'arm.R/shoulder'] as const)
+    // The hips ring reaches the hips of the legs, the chest ring the shoulders of the arms.
+    const { limbTips, hands, parents } = this.skeleton
+    const hand = Number(id !== 'spine/hips')
     let radius = 0
-    for (const root of roots) {
-      const joint = this.controlJoint(root)
-      if (joint >= 0)
-        radius = Math.max(radius, this.position(this.a, pose, joint).distanceTo(center))
+    for (let limb = 0; limb < limbTips.length; limb++) {
+      if (hands[limb] !== hand) continue
+      const root = parents[parents[limbTips[limb]!]!]!
+      if (root >= 0) radius = Math.max(radius, this.position(this.a, pose, root).distanceTo(center))
     }
     return radius > 0 ? radius * (id === 'spine/hips' ? 2.4 : 1.05) : this.unit * 0.8
   }

@@ -1,5 +1,5 @@
 import type { Clip, EffectorPin } from './document.ts'
-import { isEffector, type Effector } from './rig.ts'
+import { handEffector, rigEffectors, type Effector, type Rig } from './rig.ts'
 
 export interface Contact {
   id: string
@@ -25,10 +25,6 @@ function validBlend(frames: number | undefined): boolean {
   )
 }
 
-export function handEffector(effector: Effector): boolean {
-  return effector === 'arm.L/ik' || effector === 'arm.R/ik'
-}
-
 export function validPin(pin: EffectorPin): boolean {
   return (
     Array.isArray(pin.position) &&
@@ -41,7 +37,12 @@ export function validPin(pin: EffectorPin): boolean {
   )
 }
 
-export function validContacts(clip: Pick<Clip, 'start' | 'end' | 'contacts'>): boolean {
+/** Contacts are valid for a rig when each holds one of its limbs, a hand gripping a prop or a foot planting. */
+export function validContacts(
+  clip: Pick<Clip, 'start' | 'end' | 'contacts'>,
+  rig: Rig | undefined,
+): boolean {
+  const effectors = rigEffectors(rig)
   const ids = new Set<string>()
   const ends = new Map<Effector, number>()
   for (const contact of (clip.contacts ?? []).toSorted((a, b) => a.start - b.start)) {
@@ -49,7 +50,7 @@ export function validContacts(clip: Pick<Clip, 'start' | 'end' | 'contacts'>): b
     if (
       !id ||
       ids.has(id) ||
-      !isEffector(effector) ||
+      !effectors.includes(effector) ||
       !Number.isInteger(start) ||
       !Number.isInteger(end) ||
       start < clip.start ||
@@ -59,7 +60,7 @@ export function validContacts(clip: Pick<Clip, 'start' | 'end' | 'contacts'>): b
       !validPin(anchor) ||
       !validBlend(blendIn) ||
       !validBlend(blendOut) ||
-      (handEffector(effector) ? !prop || !validPin(prop) : prop !== undefined)
+      (handEffector(rig, effector) ? !prop || !validPin(prop) : prop !== undefined)
     )
       return false
     ids.add(id)

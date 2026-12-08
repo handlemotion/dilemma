@@ -1,7 +1,7 @@
 import {
   controlKind,
-  isChainControl,
   isEffector,
+  isFkControl,
   type ControlId,
   type JointRef,
   type PoseKey,
@@ -321,7 +321,7 @@ export class TransformGizmo {
         key = { channel: 'scales', value: scale.toArray() }
       }
     }
-    if (key && this.control && !this.fk && !isChainControl(this.control)) {
+    if (key && this.control && !this.fk && !isFkControl(this.control)) {
       key = { channel: 'control', control: this.control, value: key.value }
     }
     this.events.transformChange(key?.value.every(Number.isFinite) ? key : null)

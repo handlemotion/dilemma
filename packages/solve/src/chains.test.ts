@@ -31,7 +31,7 @@ it('places each chain ring on its joint after the built-in controls', () => {
     end: 0,
     tracks: [{ joint: 1, rotations: { frames: [0], values: [0, 0, s, s] } }],
   }
-  solvePose(compiled, compileClip(clip, compiled.count), 0, pose)
+  solvePose(compiled, compileClip(clip, compiled), 0, pose)
   const ring = controlIndex(compiled, 'tail/2') * 3
   const at = Array.from(pose.controlPositions.slice(ring, ring + 3))
   expect(at[0]).toBeCloseTo(-0.1)

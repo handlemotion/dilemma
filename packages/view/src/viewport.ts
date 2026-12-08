@@ -651,8 +651,7 @@ export class Viewport {
       const edits = previews
         .filter(({ joint }) => joint.characterId === id)
         .map(({ joint, key }) => ({ joint: joint.joint, key }))
-      if (edits.length)
-        this.transformPreviews.set(id, compilePosePreview(entry.skeleton.count, edits))
+      if (edits.length) this.transformPreviews.set(id, compilePosePreview(entry.skeleton, edits))
     }
   }
 
@@ -1212,7 +1211,7 @@ export class Viewport {
   private compiled(clip: Clip, entry: Entry): CompiledClip {
     let compiled = this.clips.get(clip)
     if (!compiled) {
-      compiled = compileClip(clip, entry.skeleton.count)
+      compiled = compileClip(clip, entry.skeleton)
       this.clips.set(clip, compiled)
     }
     return compiled

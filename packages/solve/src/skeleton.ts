@@ -64,6 +64,8 @@ export interface Pose {
   look: {
     /** How far the head turned toward the look target this frame, from 0 to 1. */
     weight: number
+    /** The head's local rotation before the look turned it, as its keys and the body solve left it. */
+    authored: Float64Array
     target: Float64Array
     forward: Float64Array
     axis: Float64Array
@@ -203,6 +205,7 @@ export function createPose(skeleton: CompiledSkeleton): Pose {
     pinned: new Uint8Array(skeleton.controlIds.length),
     look: {
       weight: 0,
+      authored: new Float64Array(4),
       target: new Float64Array(3),
       forward: new Float64Array(3),
       axis: new Float64Array(3),

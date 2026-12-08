@@ -1,6 +1,7 @@
 import {
   CONTROL_IDS,
   LIMBS,
+  LOOK_CONTROL,
   controlKind,
   controlLimb,
   type BuiltinControlId,
@@ -18,6 +19,7 @@ import {
   createPose,
   LOCAL_STRIDE,
   solvePose,
+  type Pose,
 } from '@dilemma/solve'
 
 export interface BakedDrag {
@@ -82,22 +84,26 @@ export function bakeLimbDrag(
     if (joint >= 0 && clip?.controls?.[control]) owners.set(joint, control)
   }
 
+  // The look turns the head on top of its keys at every solve, so bake the head as it was
+  // before that turn. Baking the turn would apply it twice on playback.
+  const head = skeleton.controls[CONTROL_IDS.indexOf(LOOK_CONTROL)]!
+  const rotation = (pose: Pose, joint: number) =>
+    joint === head
+      ? pose.look.authored
+      : pose.local.subarray(joint * LOCAL_STRIDE + 3, joint * LOCAL_STRIDE + 7)
+
   const keys: JointKey[] = []
   const controlKeys: ControlKey[] = []
   for (let joint = 0; joint < skeleton.count; joint++) {
     if (held.has(joint)) continue
-    const o = joint * LOCAL_STRIDE + 3
-    const a = before.local
-    const b = after.local
-    const dot =
-      a[o]! * b[o]! + a[o + 1]! * b[o + 1]! + a[o + 2]! * b[o + 2]! + a[o + 3]! * b[o + 3]!
+    const a = rotation(before, joint)
+    const b = rotation(after, joint)
+    const dot = a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]! + a[3]! * b[3]!
     // Imported rest rotations are not always unit length, so compare directions only.
-    const lengths =
-      Math.hypot(a[o]!, a[o + 1]!, a[o + 2]!, a[o + 3]!) *
-      Math.hypot(b[o]!, b[o + 1]!, b[o + 2]!, b[o + 3]!)
+    const lengths = Math.hypot(a[0]!, a[1]!, a[2]!, a[3]!) * Math.hypot(b[0]!, b[1]!, b[2]!, b[3]!)
     // About a hundredth of a degree: below that a change is solver noise, not the drag.
     if (!lengths || 1 - Math.abs(dot) / lengths <= 1e-8) continue
-    const value: [number, number, number, number] = [b[o]!, b[o + 1]!, b[o + 2]!, b[o + 3]!]
+    const value: [number, number, number, number] = [b[0]!, b[1]!, b[2]!, b[3]!]
     const owner = owners.get(joint)
     if (owner) controlKeys.push({ channel: 'control', control: owner, value })
     else keys.push({ joint, key: { channel: 'rotations', value } })

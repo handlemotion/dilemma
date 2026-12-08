@@ -256,6 +256,7 @@ function solveLook(
   look.weight = 0
   if (head < 0) return
   const { target, forward, axis, rotation, parent, swing } = look
+  for (let i = 0; i < 4; i++) look.authored[i] = pose.local[head * LOCAL_STRIDE + 3 + i]!
   const neck = skeleton.parents[head]!
   const offset = head * WORLD_STRIDE + 12
   jointRotation(skeleton, pose, head, rotation)

@@ -8,6 +8,7 @@ import { bridge } from '../bridge.ts'
 import { editor, useEditorState } from '../editor.ts'
 import { Icon } from '../icons/central.tsx'
 import { ONION_SKIN_COUNTS, useUi, type OnionSkinSettings } from '../ui-store.ts'
+import { canEulerFilter } from './curve-channels.ts'
 
 /** The radio value of the free view in the View menu. Cameras use their object ids. */
 const PERSPECTIVE = 'perspective'
@@ -34,6 +35,9 @@ export function AppMenuBar({ run }: { run(action: MenuAction): void }) {
         Boolean(state.timelineRange && state.timelineRange.rowId !== 'preview'),
   )
   const active = doc.clips.find((clip) => clip.id === playhead.clipId)
+  const curveTarget = useUi((state) => (state.timelineMode === 'curves' ? state.curveTarget : null))
+  const canFilter =
+    !!active && curveTarget?.clipId === active.id && canEulerFilter(active, curveTarget.channels)
   const layerRow = useUi((state) => state.activeTimelineRow)
   const hasLayer =
     active?.layers?.some(
@@ -215,6 +219,7 @@ export function AppMenuBar({ run }: { run(action: MenuAction): void }) {
           disabled={!canDeleteKeys}
           onClick={() => run('deleteKeys')}
         />
+        <Command label="Euler Filter" disabled={!canFilter} onClick={() => run('eulerFilter')} />
         <Menu.Separator className={separatorClass} />
         <Command
           label={animatedOnly ? 'Show All Properties' : 'Show Animated Properties Only'}

@@ -44,6 +44,40 @@ export function tweenCurveKeys(
   )
 }
 
+/**
+ * An accent keys `frame` past the motion around it, as a fraction `amount` of a neighbouring
+ * move. A positive amount overshoots: it carries on past the key before, the way the move that
+ * arrives there was going. A negative amount anticipates: it pulls back from the key after,
+ * against the move that leaves it. With no key on the far side, a settle key one gap further
+ * returns to that pose, so an overshoot lands and an anticipation winds up from rest. Settle
+ * keys stay within `start` and `end`. Undefined when the axis does not move there.
+ */
+export function accentCurveKeys(
+  keys: readonly CurveKey[],
+  frame: number,
+  amount: number,
+  start: number,
+  end: number,
+): CurveKey[] | undefined {
+  const before = keys.filter((key) => key.frame < frame)
+  const after = keys.filter((key) => key.frame > frame)
+  const overshoot = amount >= 0
+  const pose = overshoot ? before.at(-1) : after[0]
+  const other = overshoot ? before.at(-2) : after[1]
+  if (!pose || !other) return undefined
+  const move = overshoot ? pose.value - other.value : other.value - pose.value
+  if (Math.abs(move) < 1e-9) return undefined
+  const value = pose.value + amount * move
+  const existing = keys.find((key) => key.frame === frame)
+  const next = keys.filter((key) => key.frame !== frame)
+  next.push(existing ? { ...existing, value } : { frame, value, interpolation: pose.interpolation })
+  const settle = 2 * frame - pose.frame
+  const open = overshoot ? !after.length : !before.length
+  if (open && settle >= start && settle <= end)
+    next.push({ frame: settle, value: pose.value, interpolation: pose.interpolation })
+  return next.toSorted((a, b) => a.frame - b.frame)
+}
+
 /** Where the key at `frame` sits between its neighbours, or undefined when they hold one value. */
 export function curveTweenBias(keys: readonly CurveKey[], frame: number): number | undefined {
   const key = keys.find((entry) => entry.frame === frame)

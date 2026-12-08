@@ -136,6 +136,85 @@ export function rotationAxes(quaternion: Quat, reference?: Vec3): Vec3 {
   return distance(first) <= distance(second) ? first : second
 }
 
+/**
+ * Rewrites XYZ Euler rotation keys so each one takes the equivalent angles nearest the key
+ * before it: whole turns on any axis, or the flipped solution [x + 180, 180 - y, z + 180].
+ * The orientation at every keyed frame stays the same. Tangent handles are kept, except that
+ * a flipped Y key mirrors its handles along with its value.
+ *
+ * A span that another axis keys inside of is interpolated there, so its two keys have to take
+ * the same correction, and so do the neighbors an automatic tangent reads. The flip changes
+ * all three axes at once, so it can only change between frames that key all three.
+ */
+export function eulerFilter(curves: AxisCurves): AxisCurves {
+  const frames = Array.from(new Set(curves.flat().map(({ frame }) => frame))).toSorted(
+    (a, b) => a - b,
+  )
+  const order = new Map(frames.map((frame, index) => [frame, index]))
+  const bound = curves.map((keys) => {
+    const tied = keys.map(() => false)
+    for (let i = 0; i + 1 < keys.length; i++) {
+      const a = keys[i]!
+      const b = keys[i + 1]!
+      if (order.get(b.frame)! - order.get(a.frame)! < 2) continue
+      tied[i + 1] = true
+      if (a.interpolation !== 'bezier') continue
+      if (!a.tangent && i > 0) tied[i] = true
+      if (!b.tangent && i + 2 < keys.length) tied[i + 2] = true
+    }
+    return tied
+  })
+  const next = curves.map((keys) => keys.slice()) as AxisCurves
+  const cursor = [0, 0, 0]
+  const turns = [0, 0, 0]
+  let flipped = false
+
+  for (const frame of frames) {
+    const keyed = CURVE_AXES.filter((axis) => curves[axis][cursor[axis]!]?.frame === frame)
+    const free = (axis: CurveAxis) => !bound[axis]![cursor[axis]!]
+    const previous = (axis: CurveAxis) => next[axis][cursor[axis]! - 1]?.value
+    const candidate = (flip: boolean) =>
+      keyed.map((axis) => {
+        const authored = curves[axis][cursor[axis]!]!.value
+        const base = flip ? flipAngle(authored, axis) : authored
+        const reference = previous(axis)
+        const turn = !free(axis)
+          ? turns[axis]!
+          : reference === undefined
+            ? 0
+            : Math.round((reference - base) / 360)
+        return { axis, turn, value: base + 360 * turn }
+      })
+    const distance = (values: ReturnType<typeof candidate>) =>
+      values.reduce((sum, { axis, value }) => sum + (value - previous(axis)!) ** 2, 0)
+    let chosen = candidate(flipped)
+    const canFlip = keyed.length === 3 && keyed.every((axis) => cursor[axis]! > 0 && free(axis))
+    if (canFlip) {
+      const other = candidate(!flipped)
+      if (distance(other) < distance(chosen) - 1e-9) {
+        chosen = other
+        flipped = !flipped
+      }
+    }
+    for (const { axis, turn, value } of chosen) {
+      const key = curves[axis][cursor[axis]!]!
+      turns[axis] = turn
+      if (axis === 1 && flipped && key.tangent) {
+        const { inDy, outDy } = key.tangent
+        next[axis][cursor[axis]!] = {
+          ...key,
+          value,
+          tangent: { ...key.tangent, inDy: -inDy, outDy: -outDy },
+        }
+      } else if (value !== key.value) next[axis][cursor[axis]!] = { ...key, value }
+      cursor[axis]!++
+    }
+  }
+  return next
+}
+
+const flipAngle = (angle: number, axis: CurveAxis) => (axis === 1 ? 180 - angle : angle + 180)
+
 export function rotationAxis(x: number, y: number, z: number, w: number, axis: CurveAxis): number {
   const length = Math.hypot(x, y, z, w) || 1
   x /= length

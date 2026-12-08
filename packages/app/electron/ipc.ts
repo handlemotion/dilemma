@@ -39,6 +39,7 @@ export type MenuAction =
   | 'keySelection'
   | 'toggleAnimatedProperties'
   | 'deleteKeys'
+  | 'eulerFilter'
   | 'togglePlayback'
   | 'toggleLoopPlayback'
   | 'togglePlayEveryFrame'

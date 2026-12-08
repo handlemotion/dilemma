@@ -51,7 +51,7 @@ export function fromGltf(gltf: GLTF, uri: string, options: ImportOptions = {}): 
   root.updateMatrixWorld(true)
 
   const jointNodes = collectJoints(root)
-  if (jointNodes.length === 0) throw new Error('This file has no skinned mesh.')
+  if (jointNodes.length === 0) throw new Error('This file has no skeleton or skinned mesh.')
 
   const index = new Map(jointNodes.map((node, i) => [node, i]))
   const parents = jointNodes.map((node) => nearestJointAncestor(node, index))
@@ -89,7 +89,10 @@ export function fromGltf(gltf: GLTF, uri: string, options: ImportOptions = {}): 
   return { character, clips, assets }
 }
 
-/** Every skin joint, in scene traversal order, so parents come before children. */
+/**
+ * Every skin joint, in scene traversal order, so parents come before children.
+ * Nodes the FBX converter marks as joints count too, so a skeleton without a mesh imports.
+ */
 export function collectJoints(root: Object3D): Object3D[] {
   const set = new Set<Object3D>()
   root.traverse((object) => {
@@ -100,6 +103,7 @@ export function collectJoints(root: Object3D): Object3D[] {
     if (skinned.isSkinnedMesh && skinned.skeleton) {
       for (const bone of skinned.skeleton.bones) set.add(bone)
     }
+    if (object.userData['dilemmaJoint'] === true) set.add(object)
   })
   const ordered: Object3D[] = []
   root.traverse((object) => {
@@ -223,5 +227,5 @@ export function guessFps(times: number[]): number {
 
 function fileName(uri: string): string {
   const last = decodeURIComponent(uri.split(/[\\/]/).pop() ?? uri)
-  return last.replace(/\.(glb|gltf)$/i, '') || 'Character'
+  return last.replace(/\.(glb|gltf|fbx)$/i, '') || 'Character'
 }

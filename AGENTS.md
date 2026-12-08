@@ -1,6 +1,6 @@
 # Dilemma, rules for agents
 
-Dilemma is an AGPL-3.0-only desktop app for professional character animation, from rig setup and blocking through polish and handoff to the studio's existing pipeline.
+Dilemma is an AGPL-3.0-only desktop app for professional character rigging and animation. Both steps of the pipeline happen in it: building and fitting rigs, and animating shots from blocking through polish and handoff to the studio's existing pipeline.
 
 ## Layout
 
@@ -10,13 +10,13 @@ There are five packages under `packages/`, and a package only imports the ones b
 | ------- | ------------------------------------------------------------------------------- | ------------------------- |
 | `core`  | document model, commands, undo, selection, playhead                             | nothing                   |
 | `solve` | the pose solve, deterministic, on typed arrays                                  | `core`                    |
-| `io`    | glTF import, and later export and project files                                 | `core`, three.js          |
+| `io`    | glTF and FBX import, export                                                     | `core`, three.js          |
 | `view`  | the three.js viewport, which draws the solved pose and reports clicks and drags | `core`, `solve`, three.js |
 | `app`   | the Electron shell and the React UI                                             | all of the above          |
 
-`pnpm run check` runs the typecheck, oxlint with the layer rule, oxfmt and vitest, the same as CI. `pnpm dev` starts the app, and `pnpm fetch-assets` downloads the Khronos test characters.
+`pnpm run check` runs the typecheck, oxlint with the layer rule, oxfmt and vitest, the same as CI. `pnpm dev` starts the app, and `pnpm fetch-assets` downloads the glTF and FBX test characters. FBX import runs ufbx compiled to WebAssembly from `packages/io/fbx`, and the README says how to rebuild it.
 
-## Hard rules
+## Rules
 
 1. `core` and `solve` import nothing from React, three.js, Electron, Node or the DOM. oxlint fails the build if they do, and their tsconfigs leave out the DOM types.
 2. Every change to the document is a `Command` with an inverse, run through `Editor.run`. No code changes the document directly.
@@ -31,6 +31,12 @@ There are five packages under `packages/`, and a package only imports the ones b
 11. Tint selected rows, timeline keys, and menu items by multiplying a translucent brand-blue layer over the item and its contents. Keep text, icons, and controls visible under the tint.
 12. Large toolbar icon buttons use white fills without borders. Compact icon buttons sit flat at rest. Selected icon buttons use a light blue fill. Color workflow glyphs by action group and keep transport glyphs neutral. Use the filled field style for property inputs.
 13. Buttons must be icon-only. Visible button text is prohibited. Give each button an accessible name and a tooltip. Group buttons only when their actions are related. The one exception is a navigation crumb, such as the scene crumb above the timeline, which shows the name of the place it goes to.
+
+## Writing docs and comments
+
+- Describe Dilemma as a rigging and animation app. Don't narrow it to one role or one step of the pipeline.
+- Docs and comments describe the product and the code as they are now. Leave out how they got that way: no conversations, no who asked for what, no "we decided this on" a date, no chat, PR or ticket history. Git history already records that.
+- Don't freeze scope. Dilemma is early and still changing, so don't write that a feature will never exist, is out of scope or is locked. State the current behavior and let it change.
 
 ## License and reuse
 

@@ -3,6 +3,7 @@ import {
   compileClip,
   compileSkeleton,
   createPose,
+  placeOnParent,
   solvePose,
   type CompiledClip,
   type CompiledSkeleton,
@@ -10,6 +11,7 @@ import {
 } from '@dilemma/solve'
 import type { OnionSkin } from '@dilemma/view'
 import { keyframeInDirection } from './components/timeline-tracks.ts'
+import { parentPoses } from './parent-poses.ts'
 import { useUi, type OnionSkinSettings } from './ui-store.ts'
 
 /** Past this many solved frames for one clip, its cache starts over. */
@@ -20,7 +22,11 @@ interface Solver {
   clip: CompiledClip
   pose: Pose
   frames: Map<number, Float64Array>
+  /** The scene a prop's ghosts were solved in, since they move with what it rides on. */
+  scene: Pick<EditorState, 'doc' | 'sceneClips'> | null
 }
+
+const NO_TAKES: EditorState['sceneClips'] = new Map()
 
 /** Solved world poses by clip, character and frame. An edit makes a new clip, which misses. */
 const solvers = new WeakMap<Clip, WeakMap<Character, Solver>>()
@@ -56,7 +62,11 @@ export function onionFrames(
 
 /** The ghosts of the object being animated, around the playhead. */
 export function onionSkins(
-  { doc, playhead }: Pick<EditorState, 'doc' | 'playhead'>,
+  {
+    doc,
+    playhead,
+    sceneClips = NO_TAKES,
+  }: Pick<EditorState, 'doc' | 'playhead'> & Partial<Pick<EditorState, 'sceneClips'>>,
   settings: OnionSkinSettings,
 ): OnionSkin[] {
   const clip = doc.clips.find(({ id }) => id === playhead.clipId)
@@ -65,14 +75,19 @@ export function onionSkins(
   const { past, future } = onionFrames(clip, character, playhead.frame, settings)
   const ghost = (side: OnionSkin['side']) => (frame: number, index: number) => ({
     characterId: character.id,
-    world: solved(clip, character, frame),
+    world: solved(clip, character, frame, { doc, sceneClips }),
     side,
     distance: index + 1,
   })
   return [...past.map(ghost('past')), ...future.map(ghost('future'))]
 }
 
-function solved(clip: Clip, character: Character, frame: number): Float64Array {
+function solved(
+  clip: Clip,
+  character: Character,
+  frame: number,
+  scene: Pick<EditorState, 'doc' | 'sceneClips'>,
+): Float64Array {
   let byCharacter = solvers.get(clip)
   if (!byCharacter) solvers.set(clip, (byCharacter = new WeakMap()))
   let solver = byCharacter.get(character)
@@ -83,12 +98,23 @@ function solved(clip: Clip, character: Character, frame: number): Float64Array {
       clip: compileClip(clip, skeleton.count),
       pose: createPose(skeleton),
       frames: new Map(),
+      scene: null,
     }
     byCharacter.set(character, solver)
+  }
+  // Picking another take changes what the prop rides on without changing the document.
+  if (
+    solver.clip.parents &&
+    (solver.scene?.doc !== scene.doc || solver.scene.sceneClips !== scene.sceneClips)
+  ) {
+    solver.frames.clear()
+    solver.scene = scene
   }
   let world = solver.frames.get(frame)
   if (!world) {
     solvePose(solver.skeleton, solver.clip, frame, solver.pose)
+    if (solver.scene)
+      placeOnParent(solver.skeleton, solver.clip, frame, solver.pose, parentPoses(solver.scene))
     world = solver.pose.world.slice()
     if (solver.frames.size >= CACHED_FRAMES) solver.frames.clear()
     solver.frames.set(frame, world)

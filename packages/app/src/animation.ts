@@ -45,6 +45,7 @@ import {
   findCharacter,
   keyFrames,
   keyChannel,
+  parentSpanAt,
   setAxisCurves,
   setLimbTargetKey,
   setLookWeightKey,
@@ -77,6 +78,7 @@ import {
   jointPosition,
   jointRotation,
   LOCAL_STRIDE,
+  placeOnParent,
   sampleClip,
   solvePose,
 } from '@dilemma/solve'
@@ -95,6 +97,7 @@ import { restAxes, timelineRows } from './components/timeline-tracks.ts'
 import { notify } from './components/viewport-notice.tsx'
 import { debugLog } from './debug-log.ts'
 import { editor } from './editor.ts'
+import { parentPoses } from './parent-poses.ts'
 import { editingLayer, selectedLayerIds, useUi, type TransformDraft } from './ui-store.ts'
 
 /**
@@ -297,7 +300,7 @@ export function activeClip(): Clip | undefined {
   return doc.clips.find((clip) => clip.id === playhead.clipId)
 }
 
-function blankClip(characterId: string): Clip {
+export function blankClip(characterId: string): Clip {
   const { doc } = editor.getState()
   const names = new Set(doc.clips.map((clip) => clip.name))
   let number = 1
@@ -992,6 +995,13 @@ export function keySelection(): void {
   // Sample the authored FK channels rather than keying the IK-adjusted pose.
   const local = skeleton.rest.slice()
   if (compiled) sampleClip(compiled, frame, local)
+  // A prop keys where it is drawn, on a joint or where it was dropped.
+  if (compiled?.parents) {
+    const pose = createPose(skeleton)
+    solvePose(skeleton, compiled, frame, pose)
+    if (placeOnParent(skeleton, compiled, frame, pose, parentPoses(editor.getState())))
+      local.set(pose.local.subarray(0, LOCAL_STRIDE))
+  }
   const keys = selection.joints
     .filter(({ characterId }) => characterId === character.id)
     .flatMap(({ joint }): JointKey[] => {
@@ -1258,6 +1268,10 @@ export function deleteObjects(): boolean {
 export function beginTransform(joint: JointRef) {
   const ui = useUi.getState()
   ui.setPlaying(false)
+  if (parentSpanAt(sceneClip(editor.getState(), joint.characterId), keyFrame())) {
+    ui.setError('The prop rides on a joint here. Unparent it to move it on its own.')
+    return { preview() {}, finish() {} }
+  }
   let draft: TransformDraft = { joint, frame: keyFrame(), key: null }
   ui.setTransformDraft(draft)
   debugLog('transform start', { joint: joint.joint, control: joint.control, frame: draft.frame })

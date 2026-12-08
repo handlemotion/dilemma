@@ -1,4 +1,5 @@
 import { validContacts, type Contact } from './contact.ts'
+import { validParenting } from './parent.ts'
 import {
   DEFAULT_SCENE_TIMING,
   DOCUMENT_VERSION,
@@ -33,6 +34,8 @@ import { validShots } from './sequence.ts'
 const channels = ['translations', 'rotations', 'scales'] as const
 
 const migrations: Record<number, (doc: Record<string, unknown>) => Record<string, unknown>> = {
+  // Version 18 lets a prop's clip ride on another object's joints. Older props ride on none.
+  17: (doc) => doc,
   // Version 17 adds contact blend lengths, a head look-at control and its weight. Older clips have none.
   16: (doc) => doc,
   // Version 16 adds additive layers and layer weight. Older layers override at full weight.
@@ -422,10 +425,22 @@ function validateDocument(doc: Record<string, unknown>): void {
     }
     if (clip['lookWeight'] !== undefined && !validLookWeight(clip['lookWeight'], start, end))
       invalid()
+    if (clip['parents'] !== undefined) {
+      for (const rawSpan of array(clip['parents'])) {
+        const span = object(rawSpan)
+        string(span['id'])
+        string(span['characterId'])
+        integer(span['start'])
+        integer(span['end'])
+        integer(span['joint'])
+        validateContactTransform(span['offset'])
+      }
+    }
     if (clip['limb'] !== undefined) {
       const limb = object(clip['limb'])
       if (limbRoot(parents, integer(limb['tip'])) < 0) invalid()
       if (!validateChannel(limb['targets'], 3, start, end)) invalid()
     }
   }
+  if (!validParenting(doc as unknown as DilemmaDocument)) invalid()
 }

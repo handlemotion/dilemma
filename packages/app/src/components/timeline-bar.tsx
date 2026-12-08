@@ -14,6 +14,7 @@ import {
   AccentTools,
   KeyTools,
   MotionDisplayTools,
+  ParentTools,
   PoseTools,
   ResetTools,
   TweenTools,
@@ -89,6 +90,7 @@ function AnimationTools({ run }: { run(action: MenuAction): void }) {
       <AccentTools />
       <EffectorTools />
       <PoseTools />
+      <ParentTools />
       <ResetTools />
       <MotionDisplayTools />
     </>

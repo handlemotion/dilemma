@@ -5,9 +5,10 @@
  */
 
 import type { Contact } from './contact.ts'
+import type { ParentSpan } from './parent.ts'
 import type { BuiltinControlId, Effector, FkControl, Rig } from './rig.ts'
 
-export const DOCUMENT_VERSION = 17
+export const DOCUMENT_VERSION = 18
 
 export type Vec3 = [number, number, number]
 export type Quat = [number, number, number, number]
@@ -159,6 +160,8 @@ export interface Clip {
    * is one curve. Absent means 1 wherever the look target has keys.
    */
   lookWeight?: CurveKey[]
+  /** On a prop's clip: when it rides on another object's joint, in start order. */
+  parents?: ParentSpan[]
 }
 
 export type SceneTiming = Pick<Clip, 'fps' | 'start' | 'end'>
@@ -242,7 +245,8 @@ export function layerTransformClips(clips: Clip[]): Clip[] {
         source.controls ||
         source.pins ||
         source.contacts?.length ||
-        source.lookWeight?.length,
+        source.lookWeight?.length ||
+        source.parents?.length,
       )
     const anchor = result.find(
       (item) => item.characterId === clip.characterId && item.fps === clip.fps && !standalone(item),

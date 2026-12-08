@@ -11,6 +11,7 @@ import {
   pickRigJoint,
   removeRigChain,
   reviewStep,
+  setRigChainEnd,
   toggleChainPick,
   updateRigSetup,
 } from './rig-setup.ts'
@@ -137,4 +138,33 @@ it('adds a chain from two picks in either order and fits it on confirmation', ()
   pickRigJoint({ characterId: 'asset', joint: 2 })
   removeRigChain('j1')
   expect(useUi.getState().rigSetup?.chains).toEqual([])
+})
+
+it('fits a picked chain as an IK leg, and only when it has two bones', () => {
+  editor.run(addCharacter(character))
+  openRigSetup(character)
+  updateRigSetup({ step: chainsStep })
+  toggleChainPick()
+  pickRigJoint({ characterId: 'asset', joint: 1 })
+  pickRigJoint({ characterId: 'asset', joint: 2 })
+  setRigChainEnd('j1', 'foot')
+  expect(useUi.getState().rigSetup?.error).toMatch(/two bones/)
+  expect(useUi.getState().rigSetup?.chains[0]?.end).toBeUndefined()
+
+  removeRigChain('j1')
+  assignRigJoint('leg.L/ik', undefined)
+  toggleChainPick()
+  pickRigJoint({ characterId: 'asset', joint: 1 })
+  pickRigJoint({ characterId: 'asset', joint: 3 })
+  setRigChainEnd('j1', 'foot')
+  expect(useUi.getState().rigSetup?.error).toBeNull()
+  finishRigSetup()
+  const rig = editor.getState().doc.characters[0]?.rig
+  expect(rig?.components.at(-1)).toEqual({
+    id: 'j1',
+    type: 'limb',
+    name: 'j1',
+    joints: [1, 2, 3],
+    end: 'foot',
+  })
 })

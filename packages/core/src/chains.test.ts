@@ -118,3 +118,31 @@ it('rejects chains that overlap, run backwards or take a joint another control t
   tampered.components.at(-1)!.joints = [13, 15]
   expect(validRig(skeleton, tampered)).toBe(false)
 })
+
+it('fits a chain of two bones as an IK limb that ends in a foot', () => {
+  // Without the left foot pick, its thigh, shin and foot are free to fit as a chain.
+  const { 'leg.L/ik': _, ...rest } = picks
+  const leg = { id: 'hind.L', name: 'Hind leg', root: 10, tip: 12, end: 'foot' as const }
+  expect(chainProblem(skeleton, rest, [leg], leg)).toBeUndefined()
+  const rig = buildRig(skeleton, rest, true, [leg])
+  expect(rig.components.at(-1)).toEqual({
+    id: 'hind.L',
+    type: 'limb',
+    name: 'Hind leg',
+    joints: [10, 11, 12],
+    end: 'foot',
+  })
+  expect(validRig(skeleton, rig)).toBe(true)
+  expect(rigChains(rig)).toEqual([leg])
+  expect(rigControls(rig).slice(-5)).toEqual([
+    'hind.L/ik',
+    'hind.L/pole',
+    'hind.L/1',
+    'hind.L/2',
+    'hind.L/3',
+  ])
+  const one = { ...leg, root: 12 }
+  expect(chainProblem(skeleton, rest, [one], one)).toMatch(/two bones/)
+  const humanoid = { ...leg, id: 'leg.L' }
+  expect(chainProblem(skeleton, rest, [humanoid], humanoid)).toBe('The chain needs its own id.')
+})

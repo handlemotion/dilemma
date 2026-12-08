@@ -8,11 +8,13 @@ import {
 import { createPrimitive } from '@dilemma/io'
 import { describe, expect, it } from 'vitest'
 import {
+  canEulerFilter,
   channelColors,
   channelEdits,
   channelGroups,
   channelId,
   curveEditCommand,
+  eulerFilterEdits,
   rowChannels,
   uniqueChannels,
 } from './curve-channels.ts'
@@ -115,5 +117,39 @@ describe('curve channels', () => {
     const layer = (id: string) => result.layers!.find((entry) => entry.id === id)!.tracks[0]!
     expect(layer('bounce').translations).toEqual({ curves: y(key(0, 0), key(15, 2)) })
     expect(layer('turn').rotations).toEqual({ curves: y(key(0, 0), key(90, 90)) })
+  })
+
+  it('Euler-filters authored rotation curves and leaves sampled ones alone', () => {
+    const still = (value: number) => [key(0, value), key(10, value)]
+    const spun: Clip = {
+      ...clip,
+      // A half turn about Z, slerped as quaternions.
+      tracks: [{ joint: 0, rotations: { frames: [0, 10], values: [0, 0, 0, 1, 0, 0, 1, 0] } }],
+      layers: [
+        {
+          id: 'turn',
+          name: 'Turn',
+          muted: false,
+          tracks: [
+            { joint: 0, rotations: { curves: [[key(0, 170), key(10, -170)], still(0), still(0)] } },
+          ],
+        },
+      ],
+    }
+    const sampled = { layerId: undefined, joint: 0, property: 'rotations', axis: 2 } as const
+    const authored = { ...sampled, layerId: 'turn', axis: 0 } as const
+    expect(canEulerFilter(spun, [sampled])).toBe(false)
+    const edits = eulerFilterEdits(spun, [sampled, authored])
+    expect(edits).toEqual([
+      {
+        layerId: 'turn',
+        joint: 0,
+        property: 'rotations',
+        curves: [[key(0, 170), key(10, 190)], still(0), still(0)],
+      },
+    ])
+    const doc = addCharacter(cube, [spun]).apply(emptyDocument()).doc
+    const filtered = curveEditCommand(spun.id, edits, 'Euler filter').apply(doc).doc.clips[0]!
+    expect(eulerFilterEdits(filtered, [authored])).toEqual([])
   })
 })

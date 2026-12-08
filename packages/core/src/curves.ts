@@ -2,14 +2,36 @@
 // Copyright (c) 2026 Illia Komsa. See NOTICE.md and licenses/real-timeline-editor.txt.
 import {
   CURVE_INTERPOLATIONS,
+  TRANSFORM_CHANNELS,
+  type ChannelControlId,
   type AxisCurves,
   type Clip,
   type CurveKey,
   type KeyChannel,
   type KeyProperty,
   type Quat,
+  type TransformChannel,
   type Vec3,
 } from './document.ts'
+import { controlKind, isBuiltinControl, type ControlId } from './rig.ts'
+
+/** The control as a curve property, when it keys a channel of its own rather than joint rotations. */
+export function channelControl(id: ControlId): ChannelControlId | undefined {
+  return isBuiltinControl(id) && controlKind(id) !== 'fk' ? (id as ChannelControlId) : undefined
+}
+
+/** The built-in control a curve property keys, or undefined for a joint's own property. */
+export function propertyControl(property: KeyProperty): ChannelControlId | undefined {
+  return property === 'ikTarget' || TRANSFORM_CHANNELS.includes(property as TransformChannel)
+    ? undefined
+    : (property as ChannelControlId)
+}
+
+/** Rotation properties store quaternions when sampled and XYZ degrees as curves. */
+export function rotationProperty(property: KeyProperty): boolean {
+  const control = propertyControl(property)
+  return control ? controlKind(control) === 'rotation' : property === 'rotations'
+}
 
 export function keyChannel(
   clip: Clip,
@@ -17,7 +39,9 @@ export function keyChannel(
   property: KeyProperty,
 ): KeyChannel | undefined {
   if (property === 'ikTarget') return clip.limb?.tip === joint ? clip.limb.targets : undefined
-  return clip.tracks.find((track) => track.joint === joint)?.[property]
+  const control = propertyControl(property)
+  if (control) return clip.controls?.[control]
+  return clip.tracks.find((track) => track.joint === joint)?.[property as TransformChannel]
 }
 
 export function validAxisCurves(raw: unknown, start: number, end: number): raw is AxisCurves {
@@ -72,11 +96,12 @@ export function axisCurves(channel: KeyChannel | undefined, property: KeyPropert
   const curves: AxisCurves = [[], [], []]
   if (!channel) return curves
   let previous: Vec3 | undefined
+  const rotation = rotationProperty(property)
   for (const [index, frame] of channel.frames.entries()) {
-    const width = property === 'rotations' ? 4 : 3
+    const width = rotation ? 4 : 3
     const offset = index * width
     const value = channel.values.slice(offset, offset + width)
-    const axes = property === 'rotations' ? rotationAxes(value as Quat, previous) : (value as Vec3)
+    const axes = rotation ? rotationAxes(value as Quat, previous) : (value as Vec3)
     for (const axis of CURVE_AXES) {
       curves[axis].push({ frame, value: axes[axis], interpolation: 'linear' })
     }

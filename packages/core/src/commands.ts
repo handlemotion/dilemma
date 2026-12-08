@@ -22,6 +22,7 @@ import {
   type Vec3,
 } from './document.ts'
 import {
+  CONTROL_LABELS,
   controlJoint,
   controlKind,
   validRig,
@@ -29,7 +30,7 @@ import {
   type Effector,
   type Rig,
 } from './rig.ts'
-import { curveValue, keyFrames, rotationAxes, validAxisCurves } from './curves.ts'
+import { curveValue, keyFrames, propertyControl, rotationAxes, validAxisCurves } from './curves.ts'
 import { setShots } from './sequence.ts'
 
 /**
@@ -224,7 +225,13 @@ export function setControlKey(target: Clip | string, frame: number, key: Control
       ...clip,
       controls: {
         ...clip.controls,
-        [key.control]: insertKey(clip.controls?.[key.control], frame, key.value),
+        [key.control]: insertKey(
+          clip.controls?.[key.control],
+          frame,
+          key.value,
+          character.skeleton.joints[controlJoint(character.skeleton, character.rig, key.control)!]
+            ?.rest.rotation,
+        ),
       },
     }
   })
@@ -381,7 +388,14 @@ const channelLabel = {
   rotations: 'rotation',
   scales: 'scale',
   ikTarget: 'IK target',
-} satisfies Record<KeyProperty, string>
+} satisfies Record<TransformChannel | 'ikTarget', string>
+
+function propertyLabel(property: KeyProperty): string {
+  const control = propertyControl(property)
+  return control
+    ? CONTROL_LABELS[control].toLowerCase()
+    : channelLabel[property as TransformChannel]
+}
 
 /** Replace the independent curves for one property as a single undoable edit. */
 export function setAxisCurves(
@@ -389,7 +403,7 @@ export function setAxisCurves(
   joint: number,
   property: KeyProperty,
   curves: AxisCurves,
-  label = `Edit ${channelLabel[property]} curves`,
+  label = `Edit ${propertyLabel(property)} curves`,
   layerId?: string,
 ): Command {
   return editClip(
@@ -411,10 +425,22 @@ export function setAxisCurves(
         else next.limb = { tip: joint, targets: { curves } }
         return next
       }
+      const control = propertyControl(property)
+      if (control) {
+        const character = doc.characters.find((entry) => entry.id === clip.characterId)
+        if (!character || controlJoint(character.skeleton, character.rig, control) === undefined)
+          throw new Error('Confirm the rig before keying this control.')
+        const controls = { ...clip.controls }
+        if (empty) delete controls[control]
+        else controls[control] = { curves }
+        next.controls = controls
+        return next
+      }
+      const transform = property as TransformChannel
       const track = clip.tracks.find((item) => item.joint === joint)
       const edited = { ...track, joint }
-      if (empty) delete edited[property]
-      else edited[property] = { curves }
+      if (empty) delete edited[transform]
+      else edited[transform] = { curves }
       next.tracks = clip.tracks.flatMap((item) =>
         item === track ? (hasChannels(edited) ? [edited] : []) : [item],
       )
@@ -496,7 +522,13 @@ export function setTransformKeys(
           !key.value.every(Number.isFinite)
         )
           throw new Error('The pose key has invalid values.')
-        controls[key.control] = insertKey(controls[key.control], frame, key.value)
+        const joint = controlJoint(character.skeleton, character.rig, key.control)!
+        controls[key.control] = insertKey(
+          controls[key.control],
+          frame,
+          key.value,
+          character.skeleton.joints[joint]?.rest.rotation,
+        )
       }
       return { ...clip, tracks, controls }
     },

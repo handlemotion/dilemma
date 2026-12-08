@@ -1,7 +1,9 @@
 import {
   CONTROL_LABELS,
   CURVE_AXES,
+  controlJoint,
   controlKind,
+  propertyControl,
   isBuiltinControl,
   curveTweenBias,
   findCharacter,
@@ -16,6 +18,8 @@ import {
   type ControlKey,
   type EditorState,
   type Quat,
+  type SampledKeyChannel,
+  type TransformChannel,
   type Vec3,
 } from '@dilemma/core'
 import { activeClip, limbJoints } from './animation.ts'
@@ -23,6 +27,7 @@ import { bakesToFk } from './bake.ts'
 import {
   channelGroups,
   channelId,
+  controlChannels,
   curveEditCommand,
   groupKey,
   jointChannels,
@@ -146,13 +151,22 @@ export function tweenTarget(
     }
   }
 
+  // Controls keyed as curves tween on their axes, like any other curve.
+  const curved = (control: BuiltinControlId) => Boolean(clip.controls?.[control]?.curves)
+  for (const control of controls.filter(curved)) {
+    const joint = controlJoint(character.skeleton, character.rig, control)
+    if (joint !== undefined) channels.push(...controlChannels(control, joint))
+  }
+  controls = controls.filter((control) => !curved(control))
   const groups = channelGroups(clip, channels)
   channels = uniqueChannels(channels).filter((channel) =>
     tweenCurveKeys(groups.get(groupKey(channel))!.curves[channel.axis], frame, 0.5),
   )
   controls = [...new Set(controls)].filter((control) => {
     const channel = clip.controls?.[control]
-    return channel && tweenSampledValue(channel, controlStride(control), frame, 0.5)
+    return (
+      channel && !channel.curves && tweenSampledValue(channel, controlStride(control), frame, 0.5)
+    )
   })
   if (!channels.length && !controls.length) return undefined
   const bias = channels
@@ -184,7 +198,12 @@ function tweenName(
   if (!channels.length && controls.length === 1) return CONTROL_LABELS[controls[0]!]
   if (!controls.length && properties.size === 1) {
     const { joint, property, axis } = channels[0]!
-    const word = property === 'ikTarget' ? 'IK target' : PROPERTY_LABELS[property].toLowerCase()
+    const control = propertyControl(property)
+    if (control) return CONTROL_LABELS[control] + (channels.length === 1 ? ` ${'XYZ'[axis]}` : '')
+    const word =
+      property === 'ikTarget'
+        ? 'IK target'
+        : PROPERTY_LABELS[property as TransformChannel].toLowerCase()
     const axes = channels.length === 1 ? ` ${'XYZ'[axis]}` : ''
     return `${jointName(joint)} ${word}${axes}`
   }
@@ -214,9 +233,12 @@ export function tweenCommand(target: TweenTarget, bias: number): Command {
   const controlKeys = target.controls.map((control): ControlKey => ({
     channel: 'control',
     control,
-    value: tweenSampledValue(clip.controls![control]!, controlStride(control), frame, bias) as
-      | Vec3
-      | Quat,
+    value: tweenSampledValue(
+      clip.controls![control] as SampledKeyChannel,
+      controlStride(control),
+      frame,
+      bias,
+    ) as Vec3 | Quat,
   }))
   const commands: Command[] = []
   if (edits.size) commands.push(curveEditCommand(clip.id, [...edits.values()], label))

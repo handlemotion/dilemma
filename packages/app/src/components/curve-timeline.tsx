@@ -1,7 +1,10 @@
 import {
   clipForLayer,
+  controlJoint,
   curveValue,
+  propertyControl,
   rotationAxes,
+  rotationProperty,
   validAxisCurves,
   type Character,
   type Clip,
@@ -9,6 +12,7 @@ import {
   type CurveInterpolation,
   type CurveKey,
   type CurveTangent,
+  type Quat,
   type Vec3,
 } from '@dilemma/core'
 import {
@@ -21,6 +25,7 @@ import {
 } from '@dilemma/solve'
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import { deleteKeys } from '../animation.ts'
+import { controlValue } from '../pose-tools.ts'
 import { commitWorkArea, editor } from '../editor.ts'
 import { currentTiming, useViewTiming } from '../sequence.ts'
 import { ActionIcon } from '../icons/action.tsx'
@@ -216,12 +221,30 @@ export function CurveWorkspace({
         ? rest.translation
         : property === 'scales'
           ? rest.scale
-          : property === 'rotations'
+          : rotationProperty(property)
             ? rotationAxes(rest.rotation)
             : [0, 0, 0]
     const sampled = source.map((keys, axis) => curveValue(keys, frame) ?? defaults[axis]!) as Vec3
     const missingAxis = axes.some((axis) => source[axis].length === 0)
-    const bakedRotation = property === 'rotations' && group.channel && !group.channel.curves
+    const bakedRotation = rotationProperty(property) && group.channel && !group.channel.curves
+    const control = propertyControl(property)
+    if (control) {
+      if (!missingAxis && !bakedRotation) return sampled
+      // A control's shown value is what the solve gives it, with or without keys.
+      const skeleton = compileSkeleton(character.skeleton, character.rig)
+      const pose = createPose(skeleton)
+      solvePose(skeleton, compileClip(clip, skeleton.count), frame, pose)
+      const value = controlValue(
+        skeleton,
+        pose,
+        control,
+        controlJoint(character.skeleton, character.rig, control)!,
+      )
+      const solved = value.length === 4 ? rotationAxes(value as Quat, sampled) : (value as Vec3)
+      for (const axis of axes)
+        if (bakedRotation || !source[axis].length) sampled[axis] = solved[axis]
+      return sampled
+    }
     if (property === 'ikTarget') {
       if (!missingAxis) return sampled
       const skeleton = compileSkeleton(character.skeleton, character.rig)

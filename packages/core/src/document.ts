@@ -5,9 +5,9 @@
  */
 
 import type { Contact } from './contact.ts'
-import type { BuiltinControlId, Effector, Rig } from './rig.ts'
+import type { BuiltinControlId, Effector, FkControl, Rig } from './rig.ts'
 
-export const DOCUMENT_VERSION = 14
+export const DOCUMENT_VERSION = 15
 
 export type Vec3 = [number, number, number]
 export type Quat = [number, number, number, number]
@@ -77,7 +77,9 @@ export interface CurveKeyChannel {
 }
 
 export type KeyChannel = SampledKeyChannel | CurveKeyChannel
-export type KeyProperty = TransformChannel | 'ikTarget'
+/** Built-in controls with keys of their own. FK rings key their joint's rotation track instead. */
+export type ChannelControlId = Exclude<BuiltinControlId, FkControl>
+export type KeyProperty = TransformChannel | 'ikTarget' | ChannelControlId
 
 export const TRANSFORM_CHANNELS = ['translations', 'rotations', 'scales'] as const
 export type TransformChannel = (typeof TRANSFORM_CHANNELS)[number]
@@ -134,7 +136,7 @@ export interface Clip {
   layers?: TransformLayer[]
   tracks: JointTrack[]
   limb?: LimbTrack
-  controls?: Partial<Record<BuiltinControlId, SampledKeyChannel>>
+  controls?: Partial<Record<BuiltinControlId, KeyChannel>>
   pins?: Partial<Record<Effector, EffectorPin>>
   contacts?: Contact[]
 }

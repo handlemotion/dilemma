@@ -6,6 +6,7 @@ import {
   renameTransformLayer,
   CONTROL_LABELS,
   CURVE_AXES,
+  channelControl,
   findCharacter,
   handEffector,
   sceneClip,
@@ -56,6 +57,7 @@ import {
   channelColors,
   channelId,
   channelValue,
+  controlChannels,
   formatChannelValue,
   jointChannels,
   rowChannels,
@@ -367,7 +369,11 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
         clip.tracks.find((item) => character.skeleton.joints[item.joint])?.joint ??
         clip.limb?.tip ??
         0
-      channels = jointChannels(clip, joint, layerId)
+      const control = lead?.control && channelControl(lead.control)
+      channels =
+        control && clip.controls?.[control]
+          ? controlChannels(control, joint)
+          : jointChannels(clip, joint, layerId)
       if (!channels.length) {
         const ik = clip.limb?.tip === joint
         const property: KeyProperty =

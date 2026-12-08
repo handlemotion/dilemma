@@ -10,6 +10,7 @@
     "fixtures/**",
     "**/dist/**",
     "**/out/**",
-    "packages/app/src/stageshow/**"
+    "packages/app/src/stageshow/**",
+    "packages/io/src/fbx-wasm.ts"
   ]
 }

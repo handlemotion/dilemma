@@ -1,5 +1,5 @@
 import { migrate, primitiveShape, type DilemmaDocument } from '@dilemma/core'
-import { loadGltf, primitiveAssets } from '@dilemma/io'
+import { loadCharacter, primitiveAssets } from '@dilemma/io'
 import { bridge } from './bridge.ts'
 import { editor } from './editor.ts'
 import { useUi } from './ui-store.ts'
@@ -38,7 +38,10 @@ export async function restoreBrowserWorkspace(): Promise<void> {
           if (!file) throw new Error(`Missing source for ${character.name}.`)
           const url = URL.createObjectURL(file)
           try {
-            const { assets } = await loadGltf(url, { id: character.id, name: character.name })
+            const { assets } = await loadCharacter(url, file.name, {
+              id: character.id,
+              name: character.name,
+            })
             return { id: character.id, file, assets }
           } finally {
             URL.revokeObjectURL(url)

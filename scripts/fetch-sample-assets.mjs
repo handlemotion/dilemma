@@ -23,6 +23,7 @@ const UFBX_FILES = [
   'maya_character_7500_binary.fbx',
   'maya_character_6100_ascii.fbx',
   'maya_blend_shape_cube_7700_binary.fbx',
+  'blender_340_mirrored_normals_7400_binary.fbx',
 ]
 
 const fixtures = path.resolve(import.meta.dirname, '..', 'fixtures')

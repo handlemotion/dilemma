@@ -404,6 +404,9 @@ static int write_mesh(const ufbx_node *node, int *out_ibm) {
   // Others stay under their node, in node space.
   const ufbx_matrix *to_space = skinned ? &node->geometry_to_world : &node->geometry_to_node;
   ufbx_matrix normal_matrix = ufbx_matrix_for_normals(to_space);
+  // A mirroring transform turns faces inside out once it's baked in. Swapping two
+  // corners of each triangle turns them back.
+  int mirrored = ufbx_matrix_determinant(to_space) < 0;
   size_t max_tri = mesh->max_face_triangles * 3;
   uint32_t *tri = malloc((max_tri ? max_tri : 3) * sizeof(uint32_t));
   ufbx_mesh_part whole = {0};
@@ -455,7 +458,8 @@ static int write_mesh(const ufbx_node *node, int *out_ibm) {
       ufbx_face face = mesh->faces.data[part->face_indices.data[f]];
       uint32_t tris = ufbx_triangulate_face(tri, max_tri, mesh, face);
       for (uint32_t k = 0; k < tris * 3; k++) {
-        uint32_t ix = tri[k];
+        uint32_t corner = k % 3;
+        uint32_t ix = tri[mirrored && corner ? k - corner + 3 - corner : k];
         Vertex *v = &verts[n++];
         ufbx_vec3 pos = ufbx_transform_position(to_space, ufbx_get_vertex_vec3(&mesh->vertex_position, ix));
         v->position[0] = (float)pos.x;

@@ -172,6 +172,36 @@ describe('FBX import', () => {
     },
   )
 
+  it.skipIf(!has('blender_340_mirrored_normals_7400_binary.fbx'))(
+    'keeps faces facing out on a mirrored mesh',
+    async () => {
+      const imported = await importFbx('blender_340_mirrored_normals_7400_binary.fbx')
+      let faces = 0
+      let outward = 0
+      imported.assets.root.traverse((object) => {
+        const mesh = object as SkinnedMesh
+        if (!mesh.isSkinnedMesh) return
+        const position = mesh.geometry.attributes['position']!
+        const normal = mesh.geometry.attributes['normal']!
+        const index = mesh.geometry.index!
+        const [a, b, c, n] = [new Vector3(), new Vector3(), new Vector3(), new Vector3()]
+        for (let i = 0; i < index.count; i += 3) {
+          const [ia, ib, ic] = [index.getX(i), index.getX(i + 1), index.getX(i + 2)]
+          a.fromBufferAttribute(position, ia)
+          b.fromBufferAttribute(position, ib).sub(a)
+          c.fromBufferAttribute(position, ic).sub(a)
+          n.fromBufferAttribute(normal, ia)
+            .add(new Vector3().fromBufferAttribute(normal, ib))
+            .add(new Vector3().fromBufferAttribute(normal, ic))
+          faces++
+          if (b.cross(c).dot(n) > 0) outward++
+        }
+      })
+      expect(faces).toBeGreaterThan(0)
+      expect(outward).toBe(faces)
+    },
+  )
+
   it.skipIf(!has('maya_game_sausage_7500_binary_wiggle.fbx'))('is deterministic', async () => {
     const name = 'maya_game_sausage_7500_binary_wiggle.fbx'
     const [a, b] = await Promise.all([fbxToGlb(bytes(name)), fbxToGlb(bytes(name))])

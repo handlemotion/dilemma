@@ -309,10 +309,10 @@ export function beginPathEdit(state: EditorState, target: MotionPathTarget): Pat
   const pose = createPose(skeleton)
   const inherited = new Map<number, Vec3>()
   const local = joint.joint * LOCAL_STRIDE
-  // An additive layer's unkeyed axes hold no offset rather than the pose they sit on, and its
-  // weight scales what it keys, so the path follows the drag at any weight.
+  // An additive layer's unkeyed axes hold no offset rather than the pose they sit on, and a
+  // layer's weight scales what it keys, so the path follows the drag at any weight.
   const additive = isAdditiveLayer(clip, owner.layerId)
-  const gain = additive ? 1 / (clip.layers!.find((l) => l.id === owner.layerId)!.weight || 1) : 1
+  const gain = 1 / (clip.layers?.find((l) => l.id === owner.layerId)?.weight || 1)
   for (const frame of frames) {
     solvePose(skeleton, compiled, frame, pose)
     inherited.set(

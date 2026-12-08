@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { setLayerMode, setLayerWeight, setTransformKeys } from './commands.ts'
-import { additiveOffset } from './pose.ts'
+import { layerKeyValue, MAX_LAYER_TURN } from './pose.ts'
 import { DOCUMENT_VERSION, emptyDocument, type Character, type Clip } from './document.ts'
 import { Editor } from './editor.ts'
 import { DocumentVersionError, migrate } from './migrate.ts'
@@ -133,12 +133,49 @@ it('rejects a layer with an unknown mode or a weight outside 0 to 1', () => {
     expect(() => migrate(stored(layer))).toThrow(DocumentVersionError)
 })
 
-it('finds the additive offset that puts a channel back where it was shown', () => {
-  expect(additiveOffset('translations', [1, 2, 3], [2, 2, 1], 0.5)).toEqual([2, 0, -4])
-  expect(additiveOffset('scales', [2, 1, 0], [3, 1, 5], 0.5)).toEqual([2, 1, 1])
+/** Keys a position or scale into a half-weight layer of the given mode. */
+function halfWeightKey(mode: 'additive' | 'override') {
+  return (channel: 'translations' | 'scales', below: number[], shown: number[]) =>
+    layerKeyValue(mode, channel, below, shown, 0.5).value
+}
+
+function expectTurn(actual: readonly number[], degrees: number) {
+  zTurn(degrees).forEach((value, axis) => expect(actual[axis]).toBeCloseTo(value, 12))
+}
+
+it('keys an additive offset that puts a channel back where it was shown', () => {
+  const key = halfWeightKey('additive')
+  expect(key('translations', [1, 2, 3], [2, 2, 1])).toEqual([2, 0, -4])
+  expect(key('scales', [2, 1, 0], [3, 1, 5])).toEqual([2, 1, 1])
   // Shown at 30 degrees over 20 below: 10 more, which a half-weight layer keys as 20.
-  const offset = additiveOffset('rotations', zTurn(20), zTurn(30), 0.5)
-  zTurn(20).forEach((_, axis) => expect(offset[axis]).toBeCloseTo(zTurn(20)[axis]!, 12))
+  expectTurn(layerKeyValue('additive', 'rotations', zTurn(20), zTurn(30), 0.5).value, 20)
   // At weight 0 nothing shows, so the layer keeps the whole offset.
-  expect(additiveOffset('translations', [1, 2, 3], [2, 2, 1], 0)).toEqual([1, 0, -2])
+  expect(layerKeyValue('additive', 'translations', [1, 2, 3], [2, 2, 1], 0).value).toEqual([
+    1, 0, -2,
+  ])
+})
+
+it('keys a weighted override layer past the shown pose so its blend lands there', () => {
+  const key = halfWeightKey('override')
+  expect(key('translations', [0, 1, 0], [2, 1, -1])).toEqual([4, 1, -2])
+  expect(key('scales', [2, 1, 1], [3, 1, 1])).toEqual([4, 1, 1])
+  expectTurn(layerKeyValue('override', 'rotations', zTurn(20), zTurn(30), 0.5).value, 40)
+  // At full weight, or at weight 0, an override layer keys the pose as shown.
+  for (const weight of [1, 0])
+    expect(layerKeyValue('override', 'translations', [0, 0, 0], [2, 1, 0], weight).value).toEqual([
+      2, 1, 0,
+    ])
+})
+
+it('caps a turn a weighted layer cannot blend to, and says so', () => {
+  // A half-weight layer shows half its turn, and the blend takes the short way round, so +120
+  // would need a 240 degree key that blends back as -60.
+  for (const mode of ['additive', 'override'] as const) {
+    const { value, clamped } = layerKeyValue(mode, 'rotations', zTurn(0), zTurn(120), 0.5)
+    expect(clamped).toBe(true)
+    expectTurn(value, MAX_LAYER_TURN)
+    expect(layerKeyValue(mode, 'rotations', zTurn(0), zTurn(80), 0.5).clamped).toBe(false)
+  }
+  // At full weight there is no blend, so any turn keys as it is.
+  expect(layerKeyValue('additive', 'rotations', zTurn(0), zTurn(179.9), 1).clamped).toBe(false)
 })

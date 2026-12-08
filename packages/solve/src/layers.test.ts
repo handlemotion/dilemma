@@ -1,4 +1,10 @@
-import type { Clip, JointTrack, TransformLayer } from '@dilemma/core'
+import {
+  layerKeyValue,
+  MAX_LAYER_TURN,
+  type Clip,
+  type JointTrack,
+  type TransformLayer,
+} from '@dilemma/core'
 import { describe, expect, it } from 'vitest'
 import { sampleClip } from './pose.ts'
 import { compileClip, LOCAL_STRIDE } from './skeleton.ts'
@@ -52,6 +58,11 @@ function sample(layers: TransformLayer[], tracks: JointTrack[] = []) {
 
 function key(value: number) {
   return [{ frame: 0, value, interpolation: 'linear' as const }]
+}
+
+function zTurn(degrees: number) {
+  const half = (degrees * Math.PI) / 360
+  return [0, 0, Math.sin(half), Math.cos(half)]
 }
 
 function expectClose(actual: number[], expected: number[]) {
@@ -169,5 +180,28 @@ describe('layer modes and weights', () => {
     const top = layer({ mode: 'additive' }, { translations: { frames: [0], values: [1, 1, 1] } })
     const edit: JointTrack[] = [{ joint: 0, translations: { frames: [0], values: [7, 8, 9] } }]
     expect(sample([base, top], edit).translation).toEqual([7, 8, 9])
+  })
+
+  it('plays back what a weighted layer keys, capping a turn past its reach', () => {
+    const below = sample([base]).rotation
+    const turned = (degrees: number) => {
+      const [x, y, z, w] = below
+      const [, , c, d] = zTurn(degrees)
+      // below × a turn about Z
+      return [x! * d! + y! * c!, y! * d! - x! * c!, w! * c! + z! * d!, w! * d! - z! * c!]
+    }
+    for (const mode of ['additive', 'override'] as const) {
+      for (const [degrees, played] of [
+        [60, 60],
+        [120, MAX_LAYER_TURN / 2],
+      ]) {
+        const { value } = layerKeyValue(mode, 'rotations', below, turned(degrees!), 0.5)
+        const top = layer(
+          { weight: 0.5, ...(mode === 'additive' && { mode }) },
+          { rotations: { frames: [0], values: value } },
+        )
+        expectClose(sample([base, top]).rotation, turned(played!))
+      }
+    }
   })
 })

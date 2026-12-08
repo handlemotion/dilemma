@@ -7,8 +7,10 @@ import {
   type Character,
   type Transform,
   type TransformKey,
+  type TransformLayer,
+  type CurveAxis,
 } from '@dilemma/core'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import {
   activeClip,
   beginTransform,
@@ -30,10 +32,14 @@ import {
 } from './animation.ts'
 import { compileClip, compileSkeleton, sampleClip } from '@dilemma/solve'
 import { timelineRows } from './components/timeline-tracks.ts'
+import { notify } from './components/viewport-notice.tsx'
 import { editor, stepEditHistory } from './editor.ts'
 import { useUi } from './ui-store.ts'
 
+vi.mock('./components/viewport-notice.tsx', () => ({ notify: vi.fn() }))
+
 afterEach(() => {
+  vi.mocked(notify).mockClear()
   editor.load(emptyDocument())
   useUi.setState(useUi.getInitialState())
 })
@@ -627,30 +633,37 @@ function turn(degrees: number) {
   return [0, 0, Math.sin(half), Math.cos(half)] as const
 }
 
-it('keys the offset from the pose below into an additive layer, so the pose stays where it was dragged', () => {
-  const character: Character = {
-    id: 'rig',
-    name: 'Rig',
-    source: { uri: 'rig.glb' },
-    skeleton: {
-      joints: [
-        {
-          id: 'root',
-          name: 'Root',
-          parent: -1,
-          rest: { translation: [0, 1, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
-        },
-      ],
-    },
-  }
-  const block = {
-    joint: 0,
-    translations: { frames: [0], values: [1, 1, 0] },
-    rotations: { frames: [0], values: [...turn(90)] },
-  }
+const layered: Character = {
+  id: 'rig',
+  name: 'Rig',
+  source: { uri: 'rig.glb' },
+  skeleton: {
+    joints: [
+      {
+        id: 'root',
+        name: 'Root',
+        parent: -1,
+        rest: { translation: [0, 1, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+      },
+    ],
+  },
+}
+
+const blocking = {
+  joint: 0,
+  translations: { frames: [0], values: [1, 1, 0] },
+  rotations: { frames: [0], values: [...turn(90)] },
+}
+
+/** Drag the joint through `keys` in a 'Polish' layer over the blocking, and solve the result. */
+function dragInLayer(
+  polish: Partial<TransformLayer>,
+  keys: TransformKey[],
+  field?: { axis: CurveAxis; value: number },
+) {
   editor.load({
     ...emptyDocument(),
-    characters: [character],
+    characters: [layered],
     clips: [
       {
         id: 'take',
@@ -661,8 +674,8 @@ it('keys the offset from the pose below into an additive layer, so the pose stay
         end: 10,
         tracks: [],
         layers: [
-          { id: 'blocking', name: 'Blocking', muted: false, tracks: [block] },
-          { id: 'polish', name: 'Polish', muted: false, mode: 'additive', weight: 0.5, tracks: [] },
+          { id: 'blocking', name: 'Blocking', muted: false, tracks: [blocking] },
+          { id: 'polish', name: 'Polish', muted: false, tracks: [], ...polish },
         ],
       },
     ],
@@ -672,26 +685,66 @@ it('keys the offset from the pose below into an additive layer, so the pose stay
   selectJoints([joint])
   selectLayer('polish')
   useUi.getState().setAutoKey(true)
-  for (const key of [
-    { channel: 'translations', value: [2, 1, 0] },
-    { channel: 'rotations', value: [...turn(120)] },
-  ] as TransformKey[]) {
+  for (const key of keys) {
     const edit = beginTransform(joint)
     edit.preview(key)
-    edit.finish(true)
+    edit.finish(true, false, field)
   }
-
   const clip = activeClip()!
-  const [blocking, polish] = clip.layers!
-  expect(blocking!.tracks).toEqual([block])
-  // One meter and 30 degrees past the blocking, which a half-weight layer keys twice over.
-  const keyed = polish!.tracks[0]!
-  expect(keyed.translations).toEqual({ frames: [0], values: [2, 0, 0] })
-  turn(60).forEach((value, axis) => expect(keyed.rotations!.values![axis]).toBeCloseTo(value, 12))
-
-  const skeleton = compileSkeleton(character.skeleton)
+  expect(clip.layers![0]!.tracks).toEqual([blocking])
+  const skeleton = compileSkeleton(layered.skeleton)
   const local = skeleton.rest.slice()
   sampleClip(compileClip(clip, skeleton.count), 0, local)
-  expect([...local.subarray(0, 3)]).toEqual([2, 1, 0])
-  turn(120).forEach((value, axis) => expect(local[3 + axis]).toBeCloseTo(value, 12))
+  return {
+    keyed: clip.layers![1]!.tracks[0]!,
+    translation: [...local.subarray(0, 3)],
+    rotation: [...local.subarray(3, 7)],
+  }
+}
+
+function expectTurn(actual: readonly number[], degrees: number) {
+  turn(degrees).forEach((value, axis) => expect(actual[axis]).toBeCloseTo(value, 12))
+}
+
+const dragged = [
+  { channel: 'translations', value: [2, 1, 0] },
+  { channel: 'rotations', value: [...turn(120)] },
+] as TransformKey[]
+
+it('keys the offset from the pose below into an additive layer, so the pose stays where it was dragged', () => {
+  const { keyed, translation, rotation } = dragInLayer({ mode: 'additive', weight: 0.5 }, dragged)
+  // One meter and 30 degrees past the blocking, which a half-weight layer keys twice over.
+  expect(keyed.translations).toEqual({ frames: [0], values: [2, 0, 0] })
+  expectTurn(keyed.rotations!.values!, 60)
+  expect(translation).toEqual([2, 1, 0])
+  expectTurn(rotation, 120)
+  expect(notify).not.toHaveBeenCalled()
+})
+
+it('keys a weighted override layer past the drag, so its blend lands where it was dragged', () => {
+  const { keyed, translation, rotation } = dragInLayer({ weight: 0.5 }, dragged)
+  // Halfway from the blocking's X of 1 and 90 degrees lands on 2 and 120.
+  expect(keyed.translations).toEqual({ frames: [0], values: [3, 1, 0] })
+  expectTurn(keyed.rotations!.values!, 150)
+  expect(translation).toEqual([2, 1, 0])
+  expectTurn(rotation, 120)
+})
+
+it('keys an inspector field edit in a weighted layer so the field shows the value typed', () => {
+  const typed = [{ channel: 'translations', value: [2, 1, 0] }] as TransformKey[]
+  const { keyed, translation } = dragInLayer({ weight: 0.5 }, typed, { axis: 0, value: 2 })
+  expect(keyed.translations).toEqual({ frames: [0], values: [3, 1, 0] })
+  expect(translation).toEqual([2, 1, 0])
+})
+
+it('caps a turn past what a weighted layer can show, keys what plays back, and says so', () => {
+  // 120 degrees past the blocking needs a 240 degree offset at half weight, which would blend
+  // the short way round to -60. The layer keys its 179 degree cap and plays back half of it.
+  const past = [{ channel: 'rotations', value: [...turn(210)] }] as TransformKey[]
+  const { keyed, rotation } = dragInLayer({ mode: 'additive', weight: 0.5 }, past)
+  expectTurn(keyed.rotations!.values!, 179)
+  expectTurn(rotation, 90 + 89.5)
+  expect(notify).toHaveBeenCalledWith(
+    'Polish at weight 0.5 turns a joint at most 89.5° from the layers below',
+  )
 })

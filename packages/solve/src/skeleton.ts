@@ -1,4 +1,3 @@
-import { evaluatedTracks } from '@dilemma/core'
 import { multiplyQuaternion, rotate } from './limb.ts'
 import {
   CONTROL_IDS,
@@ -10,6 +9,7 @@ import {
   curveHandles,
   type CurveKey,
   type Clip,
+  type JointTrack,
   type KeyChannel,
   type Rig,
   type Skeleton,
@@ -85,9 +85,19 @@ export type CompiledChannel =
   | { frames: Int32Array; values: Float64Array; curves?: never }
   | { curves: [Float64Array, Float64Array, Float64Array] }
 
+/** A stored layer: it overrides or adds to the pose below it, scaled by its weight. */
+export interface CompiledLayer {
+  additive: boolean
+  weight: number
+  tracks: CompiledTrack[]
+}
+
 export interface CompiledClip {
   start: number
   end: number
+  /** The unmuted stored layers, bottom to top. */
+  layers: CompiledLayer[]
+  /** The editing pass, which overrides everything below it. */
   tracks: CompiledTrack[]
   limb: { tip: number; targets: CompiledChannel } | null
   controls: (CompiledChannel | null)[]
@@ -216,17 +226,26 @@ function createLimbScratch() {
 export const CONTACT_STRIDE = 9
 
 export function compileClip(clip: Clip, jointCount: number): CompiledClip {
-  const tracks = evaluatedTracks(clip).map((track): CompiledTrack => {
-    if (track.joint < 0 || track.joint >= jointCount) {
-      throw new Error(`Clip ${clip.name} has a track for missing joint ${track.joint}.`)
-    }
-    return {
-      joint: track.joint,
-      translations: compileChannel(track.translations, 3),
-      rotations: compileChannel(track.rotations, 4),
-      scales: compileChannel(track.scales, 3),
-    }
-  })
+  const compileTracks = (tracks: JointTrack[]) =>
+    tracks.map((track): CompiledTrack => {
+      if (track.joint < 0 || track.joint >= jointCount) {
+        throw new Error(`Clip ${clip.name} has a track for missing joint ${track.joint}.`)
+      }
+      return {
+        joint: track.joint,
+        translations: compileChannel(track.translations, 3),
+        rotations: compileChannel(track.rotations, 4),
+        scales: compileChannel(track.scales, 3),
+      }
+    })
+  const layers = (clip.layers ?? [])
+    .filter((layer) => !layer.muted)
+    .map((layer) => ({
+      additive: layer.mode === 'additive',
+      weight: layer.weight ?? 1,
+      tracks: compileTracks(layer.tracks),
+    }))
+  const tracks = compileTracks(clip.tracks)
   const targets = compileChannel(clip.limb?.targets, 3)
   const limb = clip.limb && targets ? { tip: clip.limb.tip, targets } : null
   const controls = CONTROL_IDS.map((id) =>
@@ -262,7 +281,7 @@ export function compileClip(clip: Clip, jointCount: number): CompiledClip {
     }
     return data
   })
-  return { start: clip.start, end: clip.end, tracks, limb, controls, pins, contacts }
+  return { start: clip.start, end: clip.end, layers, tracks, limb, controls, pins, contacts }
 }
 
 function compileChannel(channel: KeyChannel | undefined, width: number): CompiledChannel | null {

@@ -2,6 +2,8 @@ import {
   clipForLayer,
   controlJoint,
   curveValue,
+  IDENTITY_TRANSFORM,
+  isAdditiveLayer,
   propertyControl,
   rotationAxes,
   rotationProperty,
@@ -216,7 +218,8 @@ export function CurveWorkspace({
   /** The pose value of each axis at `frame`, for keys added where a curve has none yet. */
   function sample(group: ChannelGroup, axes: readonly CurveAxis[], frame: number): Vec3 {
     const { joint, property, curves: source } = group
-    const rest = character.skeleton.joints[joint]!.rest
+    const additive = isAdditiveLayer(clip, group.layerId)
+    const rest = additive ? IDENTITY_TRANSFORM : character.skeleton.joints[joint]!.rest
     const defaults: Vec3 =
       property === 'translations'
         ? rest.translation
@@ -257,10 +260,15 @@ export function CurveWorkspace({
     const editable = clipForLayer(clip, group.layerId)
     const skeleton = compileSkeleton(character.skeleton, character.rig)
     const local = skeleton.rest.slice()
+    if (additive) {
+      // An additive layer's missing axes hold no offset; only its own keys count.
+      if (!bakedRotation) return sampled
+      local.set(IDENTITY_TRANSFORM.rotation, joint * LOCAL_STRIDE + 3)
+    }
     // Missing axes inherit the pose beneath the editable pass. In particular,
     // resolve inherited Euler axes before applying any authored rotation curves.
     const from = bakedRotation ? editable : { ...editable, tracks: [] }
-    sampleClip(compileClip(from, skeleton.count), frame, local)
+    sampleClip(compileClip(additive ? { ...from, layers: [] } : from, skeleton.count), frame, local)
     const offset = joint * LOCAL_STRIDE
     if (property === 'rotations') {
       const q = offset + 3

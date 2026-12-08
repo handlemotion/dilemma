@@ -59,6 +59,11 @@ import {
   type TransformChannel,
   type PoseKey,
   type KeyChannel,
+  layerKeyValue,
+  MAX_LAYER_TURN,
+  type TransformLayer,
+  IDENTITY_TRANSFORM,
+  isAdditiveLayer,
 } from '@dilemma/core'
 import {
   canSolveLimb,
@@ -85,6 +90,7 @@ import {
 } from './components/curve-channels.ts'
 import { channelValue } from './components/curve-channels.ts'
 import { restAxes, timelineRows } from './components/timeline-tracks.ts'
+import { notify } from './components/viewport-notice.tsx'
 import { debugLog } from './debug-log.ts'
 import { editor } from './editor.ts'
 import { editingLayer, selectedLayerIds, useUi, type TransformDraft } from './ui-store.ts'
@@ -320,6 +326,7 @@ export function runKey(
   const target = clip?.characterId === characterId ? clip.id : blankClip(characterId)
   const ui = useUi.getState()
   const keyed = 'key' in changes ? [changes] : changes
+  const layerId = editingLayer(typeof target === 'string' ? clip : target)?.id
   const remaining = ui.unkeyedTransforms.filter(({ joint, key }) =>
     joint.characterId === characterId
       ? !keyed.some((change) => change.joint === joint.joint && sameChannel(change.key, key)) &&
@@ -336,14 +343,58 @@ export function runKey(
       : setTransformKeys(
           target,
           frame,
-          changes,
+          typeof target === 'string' ? layerKeys(clip!, layerId, frame, changes, true) : changes,
           controlKeys,
           label,
-          editingLayer(typeof target === 'string' ? clip : target)?.id,
+          layerId,
         ),
     typeof target === 'string' ? undefined : { clipId: target.id, frame },
   )
   if (remaining.length) ui.setUnkeyedTransforms(remaining)
+}
+
+/** Whether a layer plays its keys as they are, so an edit keys the pose it shows. */
+function keysAsShown(layer: TransformLayer): boolean {
+  return layer.mode !== 'additive' && (layer.weight ?? 1) === 1
+}
+
+/**
+ * The keys that make a layer show an edit's pose. An additive layer keys offsets from the pose
+ * below it, and a weighted layer keys past its target so its blend lands there. `warn` tells
+ * the user when a turn is more than the layer's weight can show.
+ */
+export function layerKeys(
+  clip: Clip,
+  layerId: string | undefined,
+  frame: number,
+  keys: readonly JointKey[],
+  warn = false,
+): readonly JointKey[] {
+  const layer = clip.layers?.find((entry) => entry.id === layerId)
+  const character = findCharacter(editor.getState().doc, clip.characterId)
+  if (!layer || keysAsShown(layer) || !character || !keys.length) return keys
+  const skeleton = compileSkeleton(character.skeleton)
+  const below = skeleton.rest.slice()
+  sampleClip(
+    compileClip({ ...clipForLayer(clip, layer.id), tracks: [] }, skeleton.count),
+    frame,
+    below,
+  )
+  const mode = layer.mode ?? 'override'
+  const weight = layer.weight ?? 1
+  let clamped = false
+  const converted = keys.map(({ joint, key }) => {
+    const o = joint * LOCAL_STRIDE + { translations: 0, rotations: 3, scales: 7 }[key.channel]
+    const base = [...below.subarray(o, o + key.value.length)]
+    const result = layerKeyValue(mode, key.channel, base, key.value, weight)
+    clamped ||= result.clamped
+    return { joint, key: { channel: key.channel, value: result.value } as TransformKey }
+  })
+  if (clamped && warn) {
+    const most = Math.round(MAX_LAYER_TURN * weight * 10) / 10
+    notify(`${layer.name} at weight ${weight} turns a joint at most ${most}° from the layers below`)
+  }
+  return converted
 }
 
 /** The joints whose rotations an FK ring or a baked limb control owns. */
@@ -558,7 +609,14 @@ export function togglePropertyKey(target: {
           edit.joint.joint === joint &&
           edit.key.channel === property,
       )
-  const shown = staged && restAxes(rest, property, staged.key.value)
+  const shown =
+    staged &&
+    restAxes(
+      rest,
+      property,
+      layerKeys(clip, layerId, frame, [{ joint, key: staged.key as TransformKey }], true)[0]!.key
+        .value,
+    )
   for (const axis of CURVE_AXES) {
     const keys = curves[axis]
     if (keyedHere) {
@@ -612,10 +670,14 @@ export function keyProperty(target: {
       edit.joint.joint === joint &&
       edit.key.channel === property,
   )
+  const additive = isAdditiveLayer(clip, layerId)
+  const unkeyed = additive ? IDENTITY_TRANSFORM : rest
   const value =
     staged?.key.channel === property
       ? staged.key.value
-      : { translations: rest.translation, rotations: rest.rotation, scales: rest.scale }[property]
+      : { translations: unkeyed.translation, rotations: unkeyed.rotation, scales: unkeyed.scale }[
+          property
+        ]
   const key = { channel: property, value } as TransformKey
   const frame = keyFrame()
   const name = { translations: 'position', rotations: 'rotation', scales: 'scale' }[property]
@@ -626,7 +688,7 @@ export function keyProperty(target: {
     setTransformKeys(
       clip.id,
       frame,
-      [{ joint, key }],
+      staged ? layerKeys(clip, layerId, frame, [{ joint, key }], true) : [{ joint, key }],
       [],
       `Key ${name} at frame ${frame}`,
       layerId,
@@ -1198,9 +1260,12 @@ export function beginTransform(joint: JointRef) {
       const clip = activeClip()
       const character = findCharacter(editor.getState().doc, joint.characterId)
       const layer = editingLayer(clip)
+      // An additive or weighted layer keys the whole property through runKey, which works out
+      // the values that show the edit.
       if (
         field &&
         layer &&
+        keysAsShown(layer) &&
         clip?.characterId === joint.characterId &&
         (forceKey || keysEdit(joint.characterId, joint.joint, key)) &&
         key.channel !== 'control' &&
@@ -1327,14 +1392,15 @@ export function moveCamera(
     restCamera(character, keys)
     return
   }
+  const layerId = clip && editingLayer(clip)?.id
   editor.run(
     setTransformKeys(
       clip ?? blankClip(characterId),
       frame,
-      keys,
+      clip ? layerKeys(clip, layerId, frame, keys, true) : keys,
       [],
       `Move ${character.name} at frame ${frame}`,
-      clip && editingLayer(clip)?.id,
+      layerId,
     ),
   )
 }

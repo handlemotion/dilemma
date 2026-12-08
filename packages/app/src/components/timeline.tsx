@@ -4,6 +4,9 @@ import {
   retimeFrame,
   type KeyRetime,
   renameTransformLayer,
+  setLayerMode,
+  setLayerWeight,
+  type TransformKey,
   CONTROL_LABELS,
   CURVE_AXES,
   channelControl,
@@ -34,6 +37,7 @@ import {
   selectLayerHeader,
   selectLayer,
   toggleLayers,
+  layerKeys,
   editEffectorContact,
   selectJoints,
   selectedContact,
@@ -83,6 +87,7 @@ import {
 import { dragContact, type ContactDragMode } from './timeline-contacts.ts'
 import { formatTimelineTime, parseTimelineTime } from './timeline-timecode.ts'
 import { HistoryBar } from './history-bar.tsx'
+import { NumberField } from './number-field.tsx'
 import { ResizeHandle } from './resize-handle.tsx'
 import { TimelineStatus } from './status-bar.tsx'
 import { FOOTER_HEIGHT, TimelineZoom } from './timeline-zoom.tsx'
@@ -1009,6 +1014,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
     if (row.layer && take) {
       const layer = row.layer
       const action = `${layer.muted ? 'Unmute' : 'Mute'} ${row.name}`
+      const additive = layer.mode === 'additive'
       return (
         <div
           key={row.id}
@@ -1017,11 +1023,14 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
           onMouseDown={(event) => {
             // Shift and Cmd clicks add to the selection: keep focus and text where they are.
             const target = event.target as Element
-            if (layerPick(event) !== 'replace' && !target.closest('button, input'))
+            if (
+              layerPick(event) !== 'replace' &&
+              !target.closest('button, input, .inspector-field')
+            )
               event.preventDefault()
           }}
           onClick={(event) => {
-            if ((event.target as Element).closest('input')) return
+            if ((event.target as Element).closest('input, .inspector-field')) return
             if (!mine) editObject(row)
             selectLayerHeader(layer.id, layerPick(event))
             if (mine) pickCurveRow(row.id, event)
@@ -1125,6 +1134,47 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
               {layer.muted && <path d="m2 2 14 14" />}
             </svg>
           </button>
+          <button
+            className="shell-icon shell-toggle size-5"
+            type="button"
+            aria-label={`Additive ${row.name}`}
+            title={additive ? 'Additive layer' : 'Override layer'}
+            aria-pressed={additive}
+            onClick={(e) => {
+              e.stopPropagation()
+              if (!mine) editObject(row)
+              editor.run(setLayerMode(take.id, layer.id, additive ? 'override' : 'additive'))
+            }}
+          >
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 18 18"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+            >
+              <path d="M9 4v10M4 9h10" />
+            </svg>
+          </button>
+          <div className="w-[58px] shrink-0">
+            <NumberField
+              label={`${row.name} weight`}
+              value={layer.weight ?? 1}
+              min={0}
+              max={1}
+              step={0.01}
+              decimals={2}
+              onFocus={() => {
+                if (!mine) editObject(row)
+              }}
+              onCommit={(weight) => {
+                if (!mine) editObject(row)
+                editor.run(setLayerWeight(take.id, layer.id, weight))
+              }}
+            />
+          </div>
         </div>
       )
     }
@@ -1187,7 +1237,16 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
           edit.key.channel === property,
       )?.key.value
       const axes = pending
-        ? restAxes(rest, property, pending)
+        ? restAxes(
+            rest,
+            property,
+            layerKeys(take, row.owner, frame, [
+              {
+                joint: propertyTarget.joint,
+                key: { channel: property, value: pending } as TransformKey,
+              },
+            ])[0]!.key.value,
+          )
         : CURVE_AXES.map((axis) =>
             channelValue(take, rest, { ...propertyTarget, axis }, frame, draft),
           )

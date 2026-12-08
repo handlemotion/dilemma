@@ -9,6 +9,8 @@ import {
   eulerFilter,
   rotationAxes,
   groupCommands,
+  IDENTITY_TRANSFORM,
+  isAdditiveLayer,
   keyChannel,
   setAxisCurves,
   TRANSFORM_CHANNELS,
@@ -205,12 +207,13 @@ export function channelValue(
   const edited = draft.find((edit) => groupKey(edit) === key)
   const keys = edited ? edited.curves[axis] : channelGroups(clip, [channel]).get(key)!.curves[axis]
   const control = propertyControl(property)
+  const unkeyed = isAdditiveLayer(clip, channel.layerId) ? IDENTITY_TRANSFORM : rest
   const fallback = rotationProperty(property)
-    ? rotationAxes(rest.rotation)[axis]
+    ? rotationAxes(unkeyed.rotation)[axis]
     : property === 'scales'
-      ? rest.scale[axis]
+      ? unkeyed.scale[axis]
       : property === 'translations' || control === 'spine/hips'
-        ? rest.translation[axis]
+        ? unkeyed.translation[axis]
         : 0
   return curveValue(keys, frame) ?? fallback
 }

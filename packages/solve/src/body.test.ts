@@ -47,6 +47,56 @@ function humanoid(count = 12) {
   )
 }
 
+/** 150 joints: toes, three spine joints, clavicles, five four-joint fingers per hand, a tail and hair. */
+function denseHumanoid() {
+  const joints: [parent: number, translation: Vec3][] = []
+  const add = (parent: number, translation: Vec3) => joints.push([parent, translation]) - 1
+  const chain = (parent: number, length: number, step: Vec3) => {
+    for (let i = 0; i < length; i++) parent = add(parent, step)
+    return parent
+  }
+  const hips = add(-1, [0, 1, 0])
+  const feet = [-1, 1].map((side) => {
+    const knee = add(add(hips, [side * 0.16, 0, 0]), [0, -0.45, 0.09])
+    return add(knee, [0, -0.43, -0.09])
+  })
+  for (const foot of feet) add(foot, [0, -0.05, 0.12])
+  const spine = add(hips, [0, 0.12, 0])
+  const chest = add(add(spine, [0, 0.11, 0]), [0, 0.23, 0])
+  const head = chain(chest, 2, [0, 0.1, 0])
+  const hands = [-1, 1].map((side) => {
+    const clavicle = add(chest, [side * 0.04, 0.08, 0])
+    const elbow = add(add(clavicle, [side * 0.12, 0, 0]), [side * 0.27, -0.08, 0.07])
+    const hand = add(elbow, [side * 0.23, -0.07, -0.07])
+    for (let finger = 0; finger < 5; finger++)
+      chain(hand, 4, [side * 0.025, 0, 0.01 * (finger - 2)])
+    return hand
+  })
+  chain(hips, 40, [0, 0, -0.03])
+  while (joints.length < 150) chain(head, 8, [0, 0.01, -0.02])
+  const rig: Skeleton = {
+    joints: joints.map(([parent, translation], index) => ({
+      parent,
+      id: String(index),
+      name: String(index),
+      rest: { translation, rotation: [...identity], scale: [1, 1, 1] },
+    })),
+  }
+  const skeleton = compileSkeleton(
+    rig,
+    buildRig(rig, {
+      'spine/hips': hips,
+      'spine/chest': chest,
+      'neck/head': head,
+      'arm.L/ik': hands[0]!,
+      'arm.R/ik': hands[1]!,
+      'leg.L/ik': feet[0]!,
+      'leg.R/ik': feet[1]!,
+    }),
+  )
+  return { skeleton, feet, hand: hands[1]!, spine }
+}
+
 const base: Clip = {
   id: 'c',
   name: 'Demo',
@@ -107,6 +157,46 @@ describe('coupled IK and contacts', () => {
     for (let n = 0; n < 200; n++) solvePose(skeleton, clip, 15, pose)
     const start = performance.now()
     for (let n = 0; n < 500; n++) solvePose(skeleton, clip, 15, pose)
+    expect((performance.now() - start) / 500).toBeLessThan(2)
+  })
+
+  it('holds both feet and reaches far on a 150-joint rig with finger and tail chains within budget', () => {
+    const { skeleton, feet, hand, spine } = denseHumanoid()
+    expect(skeleton.count).toBe(150)
+    const pose = createPose(skeleton)
+    const reach: Vec3 = [0.85, 1.3, 0.25]
+    const clip = compileClip(
+      {
+        ...base,
+        controls: { 'arm.R/ik': { frames: [0], values: reach } },
+        pins: {
+          'leg.L/ik': { position: left, rotation: [...identity] },
+          'leg.R/ik': { position: right, rotation: [...identity] },
+        },
+      },
+      skeleton.count,
+    )
+    solvePose(skeleton, clip, 0, pose)
+    const point: Vec3 = [0, 0, 0]
+    for (const [joint, anchor] of [
+      [feet[0]!, left],
+      [feet[1]!, right],
+    ] as const) {
+      jointPosition(pose, joint, point)
+      expect(
+        Math.hypot(point[0] - anchor[0], point[1] - anchor[1], point[2] - anchor[2]),
+      ).toBeLessThan(0.001)
+    }
+    jointPosition(pose, hand, point)
+    expect(Math.hypot(point[0] - reach[0], point[1] - reach[1], point[2] - reach[2])).toBeLessThan(
+      0.002,
+    )
+    expect(pose.local.slice(spine * 10 + 3, spine * 10 + 7)).not.toEqual(
+      pose.controlLocal.slice(spine * 10 + 3, spine * 10 + 7),
+    )
+    for (let n = 0; n < 200; n++) solvePose(skeleton, clip, 0, pose)
+    const start = performance.now()
+    for (let n = 0; n < 500; n++) solvePose(skeleton, clip, 0, pose)
     expect((performance.now() - start) / 500).toBeLessThan(2)
   })
 

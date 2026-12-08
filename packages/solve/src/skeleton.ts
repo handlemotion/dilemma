@@ -36,6 +36,12 @@ export interface CompiledSkeleton {
   bodyJoints: Int32Array
   /** The way the head faces, as a unit vector in the head joint's own frame. */
   lookForward: Float64Array
+  /**
+   * The joints a body solve probe recomposes, parents first: for `bodyJoints[k]`
+   * (k = bodyJoints.length for the hips), `probeJoints[probeStarts[k]..probeStarts[k + 1])`.
+   */
+  probeJoints: Int32Array
+  probeStarts: Int32Array
 }
 
 /** Where a control sits in `controlIds`, `controls` and the pose's control arrays, or -1. */
@@ -148,14 +154,16 @@ export function compileSkeleton(skeleton: Skeleton, rig?: Rig): CompiledSkeleton
     }
   }
   const head = controls[CONTROL_IDS.indexOf(LOOK_CONTROL)]!
+  const bodyJoints = Int32Array.from(pivots)
   return {
     count,
     parents,
     rest,
     controlIds,
     controls,
-    bodyJoints: Int32Array.from(pivots),
+    bodyJoints,
     lookForward: lookForward(parents, rest, head),
+    ...probes(parents, controls, bodyJoints),
   }
 }
 
@@ -193,6 +201,34 @@ function lookForward(parents: Int32Array, rest: Float64Array, head: number): Flo
 function normalizeQuaternion(q: Float64Array): void {
   const length = Math.hypot(q[0]!, q[1]!, q[2]!, q[3]!) || 1
   for (let i = 0; i < 4; i++) q[i] = q[i]! / length
+}
+
+/**
+ * The reach cost reads only the world matrix of each limb root's parent, so a
+ * probe on a body joint recomposes just the joints from it down to those.
+ */
+function probes(parents: Int32Array, controls: Int32Array, bodyJoints: Int32Array) {
+  const read = new Uint8Array(parents.length)
+  for (let limb = 0; limb < EFFECTORS.length; limb++) {
+    const tip = controls[limb + 3]!
+    const root = tip < 0 ? -1 : limbRoot(parents, tip)
+    for (let joint = root < 0 ? -1 : parents[root]!; joint >= 0; joint = parents[joint]!)
+      read[joint] = 1
+  }
+  const hips = controls[0]!
+  const probeStarts = new Int32Array(bodyJoints.length + 2)
+  const probeJoints: number[] = []
+  for (let slot = 0; slot <= bodyJoints.length; slot++) {
+    const moved = bodyJoints[slot] ?? hips
+    for (let joint = moved < 0 ? parents.length : moved; joint < parents.length; joint++) {
+      if (!read[joint]) continue
+      let ancestor = joint
+      while (ancestor > moved) ancestor = parents[ancestor]!
+      if (ancestor === moved) probeJoints.push(joint)
+    }
+    probeStarts[slot + 1] = probeJoints.length
+  }
+  return { probeJoints: Int32Array.from(probeJoints), probeStarts }
 }
 
 export function createPose(skeleton: CompiledSkeleton): Pose {

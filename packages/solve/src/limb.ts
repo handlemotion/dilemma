@@ -1,26 +1,36 @@
-import { limbRoot } from '@dilemma/core'
+import { hypotInto, limbRoot } from '@dilemma/core'
 import { LOCAL_STRIDE, WORLD_STRIDE, type CompiledSkeleton, type Pose } from './skeleton.ts'
 
 export function canSolveLimb(skeleton: CompiledSkeleton, pose: Pose, tip: number): boolean {
   const root = limbRoot(skeleton.parents, tip)
   if (root < 0) return false
   const { local } = pose
+  const { lower } = pose.ik.scratch
   const r = root * LOCAL_STRIDE
   const m = skeleton.parents[tip]! * LOCAL_STRIDE
   const t = tip * LOCAL_STRIDE
   const scale = local[r + 7]!
-  return (
-    scale > 0 &&
-    Math.abs(local[r + 8]! / scale - 1) < 1e-6 &&
-    Math.abs(local[r + 9]! / scale - 1) < 1e-6 &&
-    Math.hypot(local[m]!, local[m + 1]!, local[m + 2]!) > 0 &&
-    Math.hypot(
-      local[t]! * local[m + 7]!,
-      local[t + 1]! * local[m + 8]!,
-      local[t + 2]! * local[m + 9]!,
-    ) > 0
+  if (
+    !(scale > 0) ||
+    !(Math.abs(local[r + 8]! / scale - 1) < 1e-6) ||
+    !(Math.abs(local[r + 9]! / scale - 1) < 1e-6)
   )
+    return false
+  hypotInto(local, m, 3, lengths, 0)
+  for (let i = 0; i < 3; i++) lower[i] = local[t + i]! * local[m + 7 + i]!
+  hypotInto(lower, 0, 3, lengths, 1)
+  return lengths[0]! > 0 && lengths[1]! > 0
 }
+
+/**
+ * Lengths and tolerances the limb helpers hand each other through memory. V8 boxes a double
+ * argument or result on the heap for a call it doesn't inline, so a number never crosses one.
+ */
+const lengths = new Float64Array(4)
+/** The tolerance `normalize` compares a length against. */
+const EPSILON = 2
+/** The length `normalize` found. */
+const NORM = 3
 
 /** Align the two segments to a triangle formed by their lengths and target distance. */
 export function applyLimb(
@@ -51,34 +61,38 @@ export function applyLimb(
   }
   rotate(target, local, r + 3, -1)
   rotate(lower, local, m + 3)
-  const a = Math.hypot(upper[0]!, upper[1]!, upper[2]!)
-  const b = Math.hypot(lower[0]!, lower[1]!, lower[2]!)
+  hypotInto(upper, 0, 3, lengths, 0)
+  hypotInto(lower, 0, 3, lengths, 1)
+  const a = lengths[0]!
+  const b = lengths[1]!
   const reach = a + b
   const epsilon = reach * 1e-12
-  const targetDistance = Math.hypot(target[0]!, target[1]!, target[2]!)
+  lengths[EPSILON] = epsilon
+  hypotInto(target, 0, 3, lengths, 0)
+  const targetDistance = lengths[0]!
   if (!Number.isFinite(targetDistance + reach) || !a || !b) return false
-  for (let i = 0; i < 3; i++) aim[i] = upper[i]! + lower[i]!
-  if (
-    Math.hypot(target[0]! - aim[0]!, target[1]! - aim[1]!, target[2]! - aim[2]!) <= epsilon &&
-    !pole
-  )
-    return false
+  for (let i = 0; i < 3; i++) {
+    aim[i] = upper[i]! + lower[i]!
+    elbow[i] = target[i]! - aim[i]!
+  }
+  hypotInto(elbow, 0, 3, lengths, 0)
+  if (lengths[0]! <= epsilon && !pole) return false
 
   // Carry the FK bend plane along with the aim, with a stable fallback for
   // straight limbs. The two remaining swings stay in that plane.
-  if (!normalize(aim, epsilon)) {
+  if (!normalize(aim)) {
     aim.set(upper)
-    normalize(aim)
+    normalize(aim, false)
   }
   cross(normal, aim, upper)
-  if (!normalize(normal, epsilon)) {
+  if (!normalize(normal)) {
     bend[0] = 0
     bend[1] = Math.abs(aim[2]!) > 0.9 ? 1 : 0
     bend[2] = 1 - bend[1]!
     cross(normal, aim, bend)
-    normalize(normal)
+    normalize(normal, false)
   }
-  if (!normalize(target, epsilon)) target.set(aim)
+  if (!normalize(target)) target.set(aim)
   fromTo(transport, aim, target, normal)
   bend.set(normal)
   rotate(bend, transport)
@@ -88,7 +102,7 @@ export function applyLimb(
       for (let i = 0; i < 3; i++) scratch.pole[i] = scratch.pole[i]! - local[r + i]!
       rotate(scratch.pole, local, r + 3, -1)
       cross(elbow, target, scratch.pole)
-      if (normalize(elbow, epsilon)) bend.set(elbow)
+      if (normalize(elbow)) bend.set(elbow)
     }
   }
   cross(elbow, bend, target)
@@ -141,9 +155,14 @@ export function toParentSpace(point: Float64Array, world: Float64Array, o: numbe
   return true
 }
 
-function normalize(v: Float64Array, epsilon = 0): boolean {
-  const length = Math.hypot(v[0]!, v[1]!, v[2]!)
-  if (length <= epsilon) return false
+/**
+ * Scale `v` to unit length unless its length is at most the tolerance in `lengths[EPSILON]`,
+ * or at most 0 when `tolerant` is false.
+ */
+function normalize(v: Float64Array, tolerant = true): boolean {
+  hypotInto(v, 0, 3, lengths, NORM)
+  const length = lengths[NORM]!
+  if (length <= (tolerant ? lengths[EPSILON]! : 0)) return false
   v[0] = v[0]! / length
   v[1] = v[1]! / length
   v[2] = v[2]! / length
@@ -166,12 +185,13 @@ function fromTo(out: Float64Array, a: Float64Array, b: Float64Array, normal: Flo
     bz = b[2]!
   cross(out, a, b)
   const dot = ax * bx + ay * by + az * bz
-  const sin = Math.hypot(out[0]!, out[1]!, out[2]!)
+  hypotInto(out, 0, 3, lengths, 0)
+  const sin = lengths[0]!
   const half = Math.atan2(sin, dot) * 0.5
   if (sin <= Math.abs(dot) * 1e-12) {
     out.set(normal)
   } else {
-    normalize(out)
+    normalize(out, false)
   }
   const scale = Math.sin(half)
   for (let i = 0; i < 3; i++) out[i] = out[i]! * scale

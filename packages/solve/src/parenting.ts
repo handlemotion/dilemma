@@ -1,3 +1,4 @@
+import { hypotInto } from '@dilemma/core'
 import { multiplyQuaternion, rotate } from './limb.ts'
 import { computeWorld, type PosePreview } from './pose.ts'
 import {
@@ -49,7 +50,9 @@ export function placeOnParent(
   const { spans } = parents
   const end = spans[o + 1]!
   if (frame > end && movesRoot(preview)) return false
-  const parent = parentPose(parents.characters[span]!, Math.min(frame, end))
+  // Riding passes `frame` itself, never a new number V8 would have to box for the call.
+  const character = parents.characters[span]!
+  const parent = frame > end ? parentPose(character, end) : parentPose(character, frame)
   if (!parent) return false
   attachToParent(parent.world, spans[o + 2]!, spans, o + 3, pose.local, 0)
   for (let i = 0; i < 7; i++) {
@@ -69,6 +72,8 @@ function movesRoot(preview: PosePreview | undefined): boolean {
 
 const turn = new Float64Array(4)
 const point = new Float64Array(3)
+/** A matrix's column lengths, then a quaternion's length, kept in memory rather than boxed. */
+const scales = new Float64Array(4)
 
 /**
  * Write a prop root's local translation and rotation at `local[to]`: the joint's solved world
@@ -106,15 +111,19 @@ export function parentOffset(
   turn[1] = -turn[1]!
   turn[2] = -turn[2]!
   multiplyQuaternion(out, 3, turn, 0, local, 3)
-  const length = Math.hypot(out[3]!, out[4]!, out[5]!, out[6]!) || 1
+  hypotInto(out, 3, 4, scales, 3)
+  const length = scales[3]! || 1
   for (let i = 3; i < 7; i++) out[i] = out[i]! / length
 }
 
 /** The rotation of a column-major matrix whose columns may carry scale. */
 function rigidRotation(m: Float64Array, o: number, out: Float64Array): void {
-  const sx = Math.hypot(m[o]!, m[o + 1]!, m[o + 2]!) || 1
-  const sy = Math.hypot(m[o + 4]!, m[o + 5]!, m[o + 6]!) || 1
-  const sz = Math.hypot(m[o + 8]!, m[o + 9]!, m[o + 10]!) || 1
+  hypotInto(m, o, 3, scales, 0)
+  hypotInto(m, o + 4, 3, scales, 1)
+  hypotInto(m, o + 8, 3, scales, 2)
+  const sx = scales[0]! || 1
+  const sy = scales[1]! || 1
+  const sz = scales[2]! || 1
   const m00 = m[o]! / sx,
     m10 = m[o + 1]! / sx,
     m20 = m[o + 2]! / sx
@@ -150,6 +159,7 @@ function rigidRotation(m: Float64Array, o: number, out: Float64Array): void {
     out[2] = 0.25 * s
     out[3] = (m10 - m01) / s
   }
-  const length = Math.hypot(out[0]!, out[1]!, out[2]!, out[3]!) || 1
+  hypotInto(out, 0, 4, scales, 3)
+  const length = scales[3]! || 1
   for (let i = 0; i < 4; i++) out[i] = out[i]! / length
 }

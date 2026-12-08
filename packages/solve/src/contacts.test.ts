@@ -33,8 +33,9 @@ function track(...contacts: Contact[]): Float64Array {
 /** The hold's weight and the x it holds at each frame. */
 function sample(data: Float64Array, frame: number): [number, number] {
   const out = new Float64Array(7)
-  const weight = sampleContact(data, frame, out)
-  return [weight, out[0]!]
+  const weight = new Float64Array(1)
+  sampleContact(data, frame, out, weight, 0)
+  return [weight[0]!, out[0]!]
 }
 
 describe('contact blends', () => {

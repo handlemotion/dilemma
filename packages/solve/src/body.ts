@@ -1,4 +1,4 @@
-import { limbRoot } from '@dilemma/core'
+import { hypotInto, limbRoot } from '@dilemma/core'
 import { multiplyQuaternion, toParentSpace } from './limb.ts'
 import { LOCAL_STRIDE, WORLD_STRIDE, type CompiledSkeleton, type Pose } from './skeleton.ts'
 
@@ -9,12 +9,31 @@ import { LOCAL_STRIDE, WORLD_STRIDE, type CompiledSkeleton, type Pose } from './
  */
 export function solveBody(skeleton: CompiledSkeleton, pose: Pose, updateWorld: UpdateWorld): void {
   const hips = skeleton.hips < 0 ? -1 : skeleton.controls[skeleton.hips]!
-  if (hips < 0 || !pose.targetWeights.some((weight) => weight > 0)) return
-  const cost = reachCost(skeleton, pose, pose.body.errors)
-  if (cost < 1e-14) return
-  descend(skeleton, pose, updateWorld, hips, cost)
+  if (hips < 0 || !anyWeight(pose.targetWeights)) return
+  reachCost(skeleton, pose, pose.body.errors)
+  if (scalars[COST]! < 1e-14) return
+  descend(skeleton, pose, updateWorld, hips)
   // Probes only kept the joints the reach cost reads up to date.
   updateWorld(skeleton, pose)
+}
+
+/**
+ * Numbers the body solve's helpers hand each other through memory rather than as arguments or
+ * results. V8 boxes a double argument or result on the heap for a call it doesn't inline, and
+ * the descent calls these hundreds of times a solve.
+ */
+const scalars = new Float64Array(3)
+/** The weighted reach cost `reachCost` last measured. */
+const COST = 0
+/** A length `hypotInto` worked out. */
+const LENGTH = 1
+/** A difference of two points, for its length. */
+const difference = new Float64Array(3)
+
+/** Whether any limb has a target to reach. A loop, since a callback would allocate per solve. */
+export function anyWeight(weights: Float64Array): boolean {
+  for (let i = 0; i < weights.length; i++) if (weights[i]! > 0) return true
+  return false
 }
 
 /** Recompose all world matrices, or only `joints[start..end)`, listed parents first. */
@@ -31,9 +50,9 @@ function descend(
   pose: Pose,
   updateWorld: UpdateWorld,
   hips: number,
-  cost: number,
 ): void {
   const { errors, probe, parameters } = pose.body
+  let cost = scalars[COST]!
   const { probeJoints, probeStarts } = skeleton
   parameters.fill(0)
   // The world-space limb lengths set a translation limit for the pelvis.
@@ -44,10 +63,10 @@ function descend(
     const root = limbRoot(skeleton.parents, tip) * WORLD_STRIDE
     const middle = skeleton.parents[tip]! * WORLD_STRIDE
     const end = tip * WORLD_STRIDE
-    reach = Math.max(
-      reach,
-      segmentLength(pose.world, root, middle) + segmentLength(pose.world, middle, end),
-    )
+    segmentLength(pose.world, root, middle)
+    const upper = scalars[LENGTH]!
+    segmentLength(pose.world, middle, end)
+    reach = Math.max(reach, upper + scalars[LENGTH]!)
   }
   const hipParent = skeleton.parents[hips]! * WORLD_STRIDE
 
@@ -60,10 +79,8 @@ function descend(
       const to = probeStarts[slot + 1]!
       const axis = index % 3
       const basis = hipParent + axis * 4
-      const scale =
-        hipParent < 0
-          ? 1
-          : Math.hypot(pose.world[basis]!, pose.world[basis + 1]!, pose.world[basis + 2]!)
+      if (hipParent >= 0) hypotInto(pose.world, basis, 3, scalars, LENGTH)
+      const scale = hipParent < 0 ? 1 : scalars[LENGTH]!
       const limit = joint === hips ? (scale > 1e-12 ? (0.55 * reach) / scale : 0) : 0.28
       if (!limit) continue
       const old = parameters[index]!
@@ -89,7 +106,8 @@ function descend(
         parameters[index] = old + (desired - old) * 0.5 ** retry
         applyBodyParameter(pose, joint, hips, index)
         updateWorld(skeleton, pose, probeJoints, from, to)
-        const nextCost = reachCost(skeleton, pose, probe)
+        reachCost(skeleton, pose, probe)
+        const nextCost = scalars[COST]!
         if (nextCost >= cost) continue
         cost = nextCost
         errors.set(probe)
@@ -107,12 +125,10 @@ function descend(
   }
 }
 
-function segmentLength(world: Float64Array, from: number, to: number): number {
-  return Math.hypot(
-    world[from + 12]! - world[to + 12]!,
-    world[from + 13]! - world[to + 13]!,
-    world[from + 14]! - world[to + 14]!,
-  )
+/** Write the distance between two joints' world positions to `scalars[LENGTH]`. */
+function segmentLength(world: Float64Array, from: number, to: number): void {
+  for (let i = 0; i < 3; i++) difference[i] = world[from + 12 + i]! - world[to + 12 + i]!
+  hypotInto(difference, 0, 3, scalars, LENGTH)
 }
 
 function applyBodyParameter(pose: Pose, joint: number, hips: number, index: number): void {
@@ -130,7 +146,8 @@ function applyBodyParameter(pose: Pose, joint: number, hips: number, index: numb
   const x = parameters[index - axis]!
   const y = parameters[index - axis + 1]!
   const z = parameters[index - axis + 2]!
-  const angle = Math.hypot(x, y, z)
+  hypotInto(parameters, index - axis, 3, scalars, LENGTH)
+  const angle = scalars[LENGTH]!
   const scale = angle ? Math.sin(angle / 2) / angle : 0
   rotation[0] = x * scale
   rotation[1] = y * scale
@@ -139,7 +156,8 @@ function applyBodyParameter(pose: Pose, joint: number, hips: number, index: numb
   multiplyQuaternion(local, offset + 3, controlLocal, offset + 3, rotation, 0)
 }
 
-function reachCost(skeleton: CompiledSkeleton, pose: Pose, errors: Float64Array): number {
+/** Write each limb's normalized reach error to `errors` and their weighted sum to `scalars[COST]`. */
+function reachCost(skeleton: CompiledSkeleton, pose: Pose, errors: Float64Array): void {
   const { parents, limbTips } = skeleton
   const {
     local,
@@ -160,24 +178,19 @@ function reachCost(skeleton: CompiledSkeleton, pose: Pose, errors: Float64Array)
     const t = tip * LOCAL_STRIDE
     point.set(pose.targets[limb]!)
     if (parent >= 0 && !toParentSpace(point, world, parent * WORLD_STRIDE)) continue
-    const distance = Math.hypot(
-      point[0]! - local[r]!,
-      point[1]! - local[r + 1]!,
-      point[2]! - local[r + 2]!,
-    )
+    for (let i = 0; i < 3; i++) difference[i] = point[i]! - local[r + i]!
+    hypotInto(difference, 0, 3, scalars, LENGTH)
+    const distance = scalars[LENGTH]!
     const scale = local[r + 7]!
-    const upper = scale * Math.hypot(local[m]!, local[m + 1]!, local[m + 2]!)
-    const lower =
-      scale *
-      Math.hypot(
-        local[t]! * local[m + 7]!,
-        local[t + 1]! * local[m + 8]!,
-        local[t + 2]! * local[m + 9]!,
-      )
+    hypotInto(local, m, 3, scalars, LENGTH)
+    const upper = scale * scalars[LENGTH]!
+    for (let i = 0; i < 3; i++) difference[i] = local[t + i]! * local[m + 7 + i]!
+    hypotInto(difference, 0, 3, scalars, LENGTH)
+    const lower = scale * scalars[LENGTH]!
     const error = distance - Math.max(Math.abs(upper - lower), Math.min(distance, upper + lower))
     // Normalize each constraint to its own limb length, including scaled rigs.
     errors[limb] = error / (upper + lower)
     cost += weight * errors[limb]! ** 2
   }
-  return cost
+  scalars[COST] = cost
 }

@@ -240,11 +240,13 @@ export function TweenTools() {
   )
 }
 
-/** Accent dial units are percent of the move. A drag reaches half the move, Shift all of it. */
-const ACCENT_REACH = 50
-const ACCENT_SHIFT_REACH = 100
-const ACCENT_TICKS = [-50, -25, -10, 10, 25, 50]
-const ACCENT_SNAPS = [-50, -25, -10, 0, 10, 25, 50]
+/**
+ * The accent dial reads like Tween's, on the same ruler and snaps. Its full reach is half the
+ * move, so each dial unit is half a percent, and Shift doubles the reach to the whole move.
+ */
+const ACCENT_SHIFT_REACH = 2 * DIAL_REACH
+const toAccent = (value: number) => value / (2 * DIAL_REACH)
+const accentPercent = (value: number) => Math.round(Math.abs(value) / 2)
 
 /**
  * Overshoot and Anticipate as one dial beside Tween. Drag right to key the playhead past the
@@ -279,12 +281,12 @@ export function AccentTools() {
   const side = (amount: number) =>
     amount > 0 ? target?.overshoot : amount < 0 ? target?.anticipate : true
   const word = value < 0 ? 'Anticipate' : 'Overshoot'
-  const handle = 0.5 + Math.max(-ACCENT_REACH, Math.min(ACCENT_REACH, value)) / (2 * ACCENT_REACH)
+  const handle = 0.5 + Math.max(-DIAL_REACH, Math.min(DIAL_REACH, value)) / (2 * DIAL_REACH)
 
   function apply(next: number) {
     setDrag(next)
     if (next === 0) cancelAccent()
-    else previewAccent(next / 100)
+    else previewAccent(toAccent(next))
   }
 
   function release() {
@@ -312,7 +314,9 @@ export function AccentTools() {
           aria-valuemin={-ACCENT_SHIFT_REACH}
           aria-valuemax={ACCENT_SHIFT_REACH}
           aria-valuenow={value}
-          aria-valuetext={value ? `${word} ${Math.abs(value)} percent of the move` : 'No accent'}
+          aria-valuetext={
+            value ? `${word} ${accentPercent(value)} percent of the move` : 'No accent'
+          }
           className="tween-dial"
           data-dragging={drag !== null || undefined}
           data-blocked={blocked ? '' : undefined}
@@ -328,12 +332,12 @@ export function AccentTools() {
           onPointerMove={(event) => {
             const start = gesture.current
             if (!start || start.pointer !== event.pointerId) return
-            let next = ((event.clientX - start.x) / start.rect.width) * 2 * ACCENT_REACH
-            const reach = event.shiftKey ? ACCENT_SHIFT_REACH : ACCENT_REACH
+            let next = ((event.clientX - start.x) / start.rect.width) * 2 * DIAL_REACH
+            const reach = event.shiftKey ? ACCENT_SHIFT_REACH : DIAL_REACH
             next = Math.max(-reach, Math.min(reach, next))
             // A side with no move to accent holds at the middle.
             if (!side(next)) next = 0
-            const snap = ACCENT_SNAPS.find((stop) => Math.abs(stop - next) <= 2)
+            const snap = DIAL_SNAPS.find((stop) => Math.abs(stop - next) <= 4)
             next = Math.round(snap ?? next)
             if (next !== value) apply(next)
           }}
@@ -341,7 +345,8 @@ export function AccentTools() {
           onPointerCancel={release}
           onLostPointerCapture={() => gesture.current && release()}
           onKeyDown={(event) => {
-            const step = event.shiftKey ? 25 : 10
+            // 10% of the move, or 25% with Shift.
+            const step = event.shiftKey ? 50 : 20
             const next = { ArrowLeft: -step, ArrowRight: step }[event.key]
             if (next === undefined) return
             event.preventDefault()
@@ -352,12 +357,12 @@ export function AccentTools() {
                   ? 'No move into the playhead to overshoot'
                   : 'No move out of the playhead to anticipate',
               )
-            previewAccent(next / 100)
+            previewAccent(toAccent(next))
             endAccent()
           }}
         >
           <span aria-hidden="true" className="tween-dial-ruler">
-            {ACCENT_TICKS.map((tick) => {
+            {DIAL_TICKS.map((tick) => {
               const lit =
                 drag !== null &&
                 Math.sign(tick) === Math.sign(value) &&
@@ -366,9 +371,9 @@ export function AccentTools() {
                 <span
                   key={tick}
                   className="tween-dial-tick"
-                  data-major={Math.abs(tick) === ACCENT_REACH || undefined}
+                  data-major={Math.abs(tick) === DIAL_REACH || undefined}
                   data-lit={lit || undefined}
-                  style={{ left: `${50 + tick}%` }}
+                  style={{ left: `${50 + tick / 2}%` }}
                 />
               )
             })}
@@ -387,7 +392,7 @@ export function AccentTools() {
                 top: gesture.current.rect.bottom + 4,
               }}
             >
-              {value ? `${word} ${Math.abs(value)}%` : '0%'}
+              {value ? `${word} ${accentPercent(value)}%` : '0%'}
             </span>
           )}
         </div>

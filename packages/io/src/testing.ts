@@ -68,10 +68,9 @@ export function compareWithThree(
       const ref = referenceMeshes[k]!
       const count = mesh.geometry.attributes['position']!.count
       for (let v = 0; v < count; v++) {
-        mesh.getVertexPosition(v, a)
-        mesh.applyBoneTransform(v, a).applyMatrix4(mesh.matrixWorld)
-        ref.getVertexPosition(v, b)
-        ref.applyBoneTransform(v, b).applyMatrix4(ref.matrixWorld)
+        // getVertexPosition applies the skin on a SkinnedMesh.
+        mesh.getVertexPosition(v, a).applyMatrix4(mesh.matrixWorld)
+        ref.getVertexPosition(v, b).applyMatrix4(ref.matrixWorld)
         worst.vertex = Math.max(worst.vertex, a.distanceTo(b))
       }
     })

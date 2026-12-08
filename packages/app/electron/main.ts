@@ -25,7 +25,7 @@ import {
   type OpenedProject,
 } from './ipc.ts'
 
-const CHARACTER_EXTENSIONS = ['glb', 'gltf']
+const CHARACTER_EXTENSIONS = ['glb', 'gltf', 'fbx']
 const PROJECT_FILTER = { name: 'Dilemma project', extensions: ['dilemma'] }
 
 /** Folders the user opened a file from. The asset protocol serves nothing outside them. */
@@ -43,7 +43,7 @@ async function allow(file: string): Promise<OpenedFile> {
   const resolved = path.resolve(file)
   const ext = path.extname(resolved).slice(1).toLowerCase()
   if (!CHARACTER_EXTENSIONS.includes(ext))
-    throw new Error(`Dilemma opens .glb and .gltf files, not .${ext}.`)
+    throw new Error(`Dilemma opens .glb, .gltf and .fbx files, not .${ext}.`)
   if (!(await stat(resolved)).isFile()) throw new Error(`${resolved} is not a file.`)
   const actual = await realpath(resolved)
   const root = path.dirname(actual)
@@ -163,7 +163,7 @@ function openPath(file: string): void {
 
 /** The character files among a process's arguments. */
 const filesIn = (argv: string[]) =>
-  argv.filter((arg) => !arg.startsWith('-') && /\.(glb|gltf)$/i.test(arg))
+  argv.filter((arg) => !arg.startsWith('-') && /\.(glb|gltf|fbx)$/i.test(arg))
 
 function createWindow(): BrowserWindow {
   const isMac = process.platform === 'darwin'
@@ -367,7 +367,7 @@ void app.whenReady().then(() => {
     const result = await dialog.showOpenDialog({
       title: 'Import Character',
       properties: ['openFile'],
-      filters: [{ name: 'glTF character', extensions: CHARACTER_EXTENSIONS }],
+      filters: [{ name: 'Character (glTF, FBX)', extensions: CHARACTER_EXTENSIONS }],
     })
     const file = result.filePaths[0]
     return result.canceled || !file ? null : allow(file)

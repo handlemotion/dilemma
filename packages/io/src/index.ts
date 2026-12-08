@@ -1,3 +1,5 @@
+export { CHARACTER_EXTENSIONS, loadCharacter } from './character.ts'
+export { fbxToGlb, loadFbx, parseFbx } from './fbx.ts'
 export {
   fromGltf,
   guessFps,

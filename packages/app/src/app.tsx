@@ -176,7 +176,7 @@ export function App() {
       <input
         ref={fileInput}
         type="file"
-        accept=".glb,.gltf"
+        accept=".glb,.gltf,.fbx"
         hidden
         onChange={(event) => {
           const file = event.currentTarget.files?.[0]

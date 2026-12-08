@@ -26,6 +26,8 @@ interface Solver {
   scene: Pick<EditorState, 'doc' | 'sceneClips'> | null
 }
 
+const NO_TAKES: EditorState['sceneClips'] = new Map()
+
 /** Solved world poses by clip, character and frame. An edit makes a new clip, which misses. */
 const solvers = new WeakMap<Clip, WeakMap<Character, Solver>>()
 
@@ -63,7 +65,7 @@ export function onionSkins(
   {
     doc,
     playhead,
-    sceneClips = new Map(),
+    sceneClips = NO_TAKES,
   }: Pick<EditorState, 'doc' | 'playhead'> & Partial<Pick<EditorState, 'sceneClips'>>,
   settings: OnionSkinSettings,
 ): OnionSkin[] {
@@ -100,7 +102,11 @@ function solved(
     }
     byCharacter.set(character, solver)
   }
-  if (solver.clip.parents && solver.scene?.doc !== scene.doc) {
+  // Picking another take changes what the prop rides on without changing the document.
+  if (
+    solver.clip.parents &&
+    (solver.scene?.doc !== scene.doc || solver.scene.sceneClips !== scene.sceneClips)
+  ) {
     solver.frames.clear()
     solver.scene = scene
   }

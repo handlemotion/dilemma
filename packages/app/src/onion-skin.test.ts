@@ -75,6 +75,46 @@ test('a frame is solved once per clip, and an edited clip solves again', () => {
   expect(x(moved!.world)).toBe(0)
 })
 
+test('a carried prop ghosts along the take its carrier plays', () => {
+  const cube: Character = {
+    id: 'cube',
+    name: 'Cube',
+    source: { uri: 'primitive:cube' },
+    skeleton: structuredClone(character.skeleton),
+  }
+  const take = (id: string, at: number): Clip => ({
+    ...clip,
+    id,
+    tracks: [{ joint: 0, translations: { frames: [0], values: [at, 0, 0] } }],
+  })
+  const carry: Clip = {
+    ...clip,
+    id: 'carry',
+    characterId: 'cube',
+    tracks: [],
+    parents: [
+      {
+        id: 'ride',
+        start: 0,
+        end: 30,
+        characterId: 'rig',
+        joint: 0,
+        offset: { position: [0, 1, 0], rotation: [0, 0, 0, 1] },
+      },
+    ],
+  }
+  const doc = { characters: [character, cube], clips: [take('a', 0), take('b', 5), carry] }
+  const playing = (id: string) =>
+    ({
+      doc,
+      playhead: { clipId: 'carry', frame: 5 },
+      sceneClips: new Map([['rig', id]]),
+    }) as unknown as EditorState
+  expect(onionSkins(playing('a'), settings).map(({ world }) => x(world))).toEqual([0, 0, 0, 0])
+  // Picking the other take leaves the document as it was.
+  expect(onionSkins(playing('b'), settings).map(({ world }) => x(world))).toEqual([5, 5, 5, 5])
+})
+
 test('a hidden object has no ghosts', () => {
   expect(onionSkins(state(5, clip, true), settings)).toEqual([])
 })

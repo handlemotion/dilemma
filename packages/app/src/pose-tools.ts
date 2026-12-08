@@ -145,14 +145,9 @@ export function solveShown(
     ...extra,
   ]
   const compiled = clip ? compileClip(clip, skeleton.count) : null
-  solvePose(
-    skeleton,
-    compiled,
-    frame,
-    pose,
-    edits.length ? compilePosePreview(skeleton.count, edits) : undefined,
-  )
-  placeOnParent(skeleton, compiled, frame, pose, parentPoses(editor.getState()), edits.length > 0)
+  const preview = edits.length ? compilePosePreview(skeleton.count, edits) : undefined
+  solvePose(skeleton, compiled, frame, pose, preview)
+  placeOnParent(skeleton, compiled, frame, pose, parentPoses(editor.getState()), preview)
   return { skeleton, pose }
 }
 

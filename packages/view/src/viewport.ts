@@ -1131,7 +1131,7 @@ export class Viewport {
         const preview = previews ? this.transformPreviews.get(entry.character.id) : undefined
         solvePose(entry.skeleton, entry.clip, frame, entry.pose, preview)
         if (riders)
-          placeOnParent(entry.skeleton, entry.clip, frame, entry.pose, this.parentPose, !!preview)
+          placeOnParent(entry.skeleton, entry.clip, frame, entry.pose, this.parentPose, preview)
         this.placeBones(entry)
       }
     }

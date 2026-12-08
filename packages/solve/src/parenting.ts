@@ -1,5 +1,5 @@
 import { multiplyQuaternion, rotate } from './limb.ts'
-import { computeWorld } from './pose.ts'
+import { computeWorld, type PosePreview } from './pose.ts'
 import {
   PARENT_STRIDE,
   WORLD_STRIDE,
@@ -29,8 +29,9 @@ export function parentSpan({ spans, keys }: CompiledParents, frame: number): num
 
 /**
  * Ride a prop that `solvePose` has solved at `frame` on its parent, after the parent has been
- * solved. A dropped prop asks for its parent at the span's last frame. An edit `staged` on a
- * dropped prop is a key in waiting, so it takes over as the key will. Returns whether it rides.
+ * solved. A dropped prop asks for its parent at the span's last frame. A `preview` that moves or
+ * turns a dropped prop is a key in waiting, so it takes over as the key will; one that only
+ * scales it leaves it where it was dropped. Returns whether it rides.
  */
 export function placeOnParent(
   skeleton: CompiledSkeleton,
@@ -38,7 +39,7 @@ export function placeOnParent(
   frame: number,
   pose: Pose,
   parentPose: ParentPose,
-  staged = false,
+  preview?: PosePreview,
 ): boolean {
   const parents = clip?.parents
   if (!parents) return false
@@ -47,7 +48,7 @@ export function placeOnParent(
   const o = span * PARENT_STRIDE
   const { spans } = parents
   const end = spans[o + 1]!
-  if (staged && frame > end) return false
+  if (frame > end && movesRoot(preview)) return false
   const parent = parentPose(parents.characters[span]!, Math.min(frame, end))
   if (!parent) return false
   attachToParent(parent.world, spans[o + 2]!, spans, o + 3, pose.local, 0)
@@ -57,6 +58,13 @@ export function placeOnParent(
   }
   computeWorld(skeleton, pose)
   return true
+}
+
+/** Whether a preview sets the root's position or rotation, the channels a drop holds. */
+function movesRoot(preview: PosePreview | undefined): boolean {
+  if (!preview) return false
+  for (let i = 0; i < 7; i++) if (!Number.isNaN(preview.local[i]!)) return true
+  return false
 }
 
 const turn = new Float64Array(4)

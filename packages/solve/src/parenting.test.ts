@@ -1,7 +1,7 @@
-import type { Clip, ParentSpan, Quat, Skeleton, Vec3 } from '@dilemma/core'
+import type { Clip, ParentSpan, PoseKey, Quat, Skeleton, Vec3 } from '@dilemma/core'
 import { expect, it } from 'vitest'
 import { parentOffset, placeOnParent } from './parenting.ts'
-import { solvePose } from './pose.ts'
+import { compilePosePreview, solvePose, type PosePreview } from './pose.ts'
 import { compileClip, compileSkeleton, createPose, WORLD_STRIDE } from './skeleton.ts'
 
 function bone(name: string, parent: number, translation: Vec3) {
@@ -54,18 +54,20 @@ function bodyAt(frame: number) {
   return pose
 }
 
-function propAt(clip: Clip, frame: number, pose = createPose(cubeSkeleton), staged = false) {
-  solvePose(cubeSkeleton, compileClip(clip, 1), frame, pose)
+function propAt(clip: Clip, frame: number, pose = createPose(cubeSkeleton), preview?: PosePreview) {
+  solvePose(cubeSkeleton, compileClip(clip, 1), frame, pose, preview)
   placeOnParent(
     cubeSkeleton,
     compileClip(clip, 1),
     frame,
     pose,
     (id, at) => (id === 'body' ? bodyAt(at) : null),
-    staged,
+    preview,
   )
   return pose
 }
+
+const staged = (key: PoseKey) => compilePosePreview(1, [{ joint: 0, key }])
 
 function cubeClip(parents: ParentSpan[], tracks: Clip['tracks'] = []): Clip {
   return {
@@ -101,6 +103,9 @@ const position = (world: Float64Array) => [...world.subarray(12, 15)]
 const matrix = (world: Float64Array, at = 0) => [
   ...world.subarray(at * WORLD_STRIDE, at * WORLD_STRIDE + 16),
 ]
+
+/** The axes of a matrix scaled by 2, back at unit length. */
+const unit = (m: number[]) => [0, 4, 8].flatMap((c) => m.slice(c, c + 3).map((v) => v / 2))
 
 function expectClose(actual: number[], expected: number[]) {
   actual.forEach((value, i) => expect(value).toBeCloseTo(expected[i]!, 9))
@@ -162,16 +167,34 @@ it('leaves a dropped prop where it was let go until its next own key', () => {
   for (const frame of [11, 15, 24.5]) expectClose(position(propAt(dropped, frame).world), letGo)
   expectClose(position(propAt(dropped, 25).world), [3, 0, 0])
   expectClose(position(propAt(dropped, 27.5).world), [3.5, 0, 0])
-  // A drag on the dropped prop shows at once, as the key it will make.
-  const own = position(propAt(cubeClip([], tracks), 15).world)
-  expectClose(position(propAt(dropped, 15, undefined, true).world), own)
+  // A drag that moves the dropped prop shows at once, as the key it will make.
+  const moved = staged({ channel: 'translations', value: [7, 0, 0] })
+  expectClose(position(propAt(dropped, 15, undefined, moved).world), [7, 0, 0])
   expectClose(
-    position(propAt(dropped, 5, undefined, true).world),
+    position(propAt(dropped, 5, undefined, moved).world),
     position(propAt(dropped, 5).world),
   )
   // Before it is picked up, it plays its own keys.
   const early = cubeClip([{ ...span, start: 5, end: 10 }], tracks)
   expectClose(position(propAt(early, 2).world), position(propAt(cubeClip([], tracks), 2).world))
+})
+
+it('keeps a dropped prop where it was let go while it is only scaled', () => {
+  const span = grab(cubeClip([]), HAND_L, 0, 10)
+  const letGo = matrix(propAt(cubeClip([span]), 10).world)
+  // Scaling it, staged and then keyed, neither moves nor turns it.
+  const grown = matrix(
+    propAt(cubeClip([span]), 15, undefined, staged({ channel: 'scales', value: [2, 2, 2] })).world,
+  )
+  const scaleKey: Clip['tracks'] = [{ joint: 0, scales: { frames: [15], values: [2, 2, 2] } }]
+  const keyed = matrix(propAt(cubeClip([span], scaleKey), 15).world)
+  for (const shown of [grown, keyed]) {
+    expectClose(shown.slice(12, 15), letGo.slice(12, 15))
+    expectClose(
+      unit(shown),
+      [0, 4, 8].flatMap((c) => letGo.slice(c, c + 3)),
+    )
+  }
 })
 
 it('gives the same prop transform for the same frame, whatever was solved before', () => {

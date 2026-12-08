@@ -440,11 +440,21 @@ export function slerp(
   out[o + 3] = w / len
 }
 
-/** World matrix per joint = parent world × local TRS. Column-major. */
-export function computeWorld(skeleton: CompiledSkeleton, pose: Pose): void {
+/**
+ * World matrix per joint = parent world × local TRS. Column-major. With
+ * `joints`, recompose only `joints[start..end)`, listed parents first.
+ */
+export function computeWorld(
+  skeleton: CompiledSkeleton,
+  pose: Pose,
+  joints?: Int32Array,
+  start = 0,
+  end = joints ? joints.length : skeleton.count,
+): void {
   const { local, world } = pose
   const parents = skeleton.parents
-  for (let i = 0; i < skeleton.count; i++) {
+  for (let k = start; k < end; k++) {
+    const i = joints ? joints[k]! : k
     const l = i * LOCAL_STRIDE
     const w = i * WORLD_STRIDE
     composeTRS(local, l, world, w)

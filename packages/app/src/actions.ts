@@ -12,12 +12,13 @@ import {
   loadGltf,
   type CharacterAssets,
 } from '@dilemma/io'
-import { compileClip, compileSkeleton, createPose, solvePose } from '@dilemma/solve'
+import { compileClip, compileSkeleton, createPose, placeOnParent, solvePose } from '@dilemma/solve'
 import { activeClip, selectJoints } from './animation.ts'
 import { autosaver, type Autosaver } from './autosave.ts'
 import { bridge } from './bridge.ts'
 import { rememberBrowserSource } from './browser-session.ts'
 import { editor } from './editor.ts'
+import { parentPoses } from './parent-poses.ts'
 import { activeViewport } from './components/viewport-panel.tsx'
 import { closeRigSetup, openRigSetup } from './rig-setup.ts'
 import { useUi } from './ui-store.ts'
@@ -261,9 +262,11 @@ export function exportAnimation(format: 'glb' | 'fbx' = 'glb'): Promise<void> {
     const skeleton = compileSkeleton(character.skeleton, character.rig)
     const compiled = compileClip(clip, skeleton.count)
     const pose = createPose(skeleton)
+    const parents = parentPoses(editor.getState())
     const bake = format === 'fbx' ? { ...clip, fps: FBX_BAKE_FPS } : clip
     const bytes = await exportGlb(assets, bake, (frame) => {
       solvePose(skeleton, compiled, frame, pose)
+      placeOnParent(skeleton, compiled, frame, pose, parents)
       return pose.local
     })
     if (format === 'fbx') {

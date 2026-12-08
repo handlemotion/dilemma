@@ -1,4 +1,4 @@
-import { evaluatedTracks } from '@dilemma/core'
+import { evaluatedTracks, keyFrames } from '@dilemma/core'
 import { multiplyQuaternion, rotate } from './limb.ts'
 import {
   CONTROL_IDS,
@@ -87,6 +87,7 @@ export interface CompiledClip {
   controls: (CompiledChannel | null)[]
   pins: (Float64Array | null)[]
   contacts: Float64Array[]
+  parents: CompiledParents | null
 }
 
 export function compileSkeleton(skeleton: Skeleton, rig?: Rig): CompiledSkeleton {
@@ -219,7 +220,47 @@ export function compileClip(clip: Clip, jointCount: number): CompiledClip {
     }
     return data
   })
-  return { start: clip.start, end: clip.end, tracks, limb, controls, pins, contacts }
+  return {
+    start: clip.start,
+    end: clip.end,
+    tracks,
+    limb,
+    controls,
+    pins,
+    contacts,
+    parents: compileParents(clip),
+  }
+}
+
+/** Floats per span: start, end, joint, then the offset's position (3) and rotation (4). */
+export const PARENT_STRIDE = 10
+
+export interface CompiledParents {
+  spans: Float64Array
+  /** The object each span rides on. */
+  characters: readonly string[]
+  /** The prop's own position and rotation key frames, ascending. */
+  keys: Float64Array
+}
+
+function compileParents(clip: Clip): CompiledParents | null {
+  const parents = clip.parents?.toSorted((a, b) => a.start - b.start)
+  if (!parents?.length) return null
+  const spans = new Float64Array(parents.length * PARENT_STRIDE)
+  parents.forEach(({ start, end, joint, offset }, i) =>
+    spans.set([start, end, joint, ...offset.position, ...offset.rotation], i * PARENT_STRIDE),
+  )
+  const keys = new Set<number>()
+  for (const track of evaluatedTracks(clip)) {
+    if (track.joint !== 0) continue
+    for (const frame of [...keyFrames(track.translations), ...keyFrames(track.rotations)])
+      keys.add(frame)
+  }
+  return {
+    spans,
+    characters: parents.map(({ characterId }) => characterId),
+    keys: Float64Array.from([...keys].toSorted((a, b) => a - b)),
+  }
 }
 
 function compileChannel(channel: KeyChannel | undefined, width: number): CompiledChannel | null {

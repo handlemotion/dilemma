@@ -18,6 +18,7 @@ import {
   compileSkeleton,
   controlIndex,
   createPose,
+  placeOnParent,
   solvePose,
   WORLD_STRIDE,
   type CompiledClip,
@@ -176,6 +177,8 @@ interface Entry {
   controls: PoseControls
   /** A camera, drawn as the lines of its view cone. */
   frustum: LineSegments | null
+  /** Solved off the playhead, where a prop it dropped stays. */
+  dropPose: Pose | null
 }
 
 const PICK_RADIUS_PX = 12
@@ -246,6 +249,8 @@ export class Viewport {
   private entries = new Map<string, Entry>()
   private assets: ReadonlyMap<string, ViewCharacter> = new Map()
   private clips = new WeakMap<Clip, CompiledClip>()
+  /** The frame `solveFrame` is on, where a prop's parent is already solved. */
+  private solving = 0
   private state: EditorState | null = null
   /** The pending frame; 0 while the view is still and nothing is drawn. */
   private raf = 0
@@ -735,6 +740,7 @@ export class Viewport {
         entry.skeleton.controls = compiled.controls
         entry.skeleton.bodyJoints = compiled.bodyJoints
         entry.pose = createPose(entry.skeleton)
+        entry.dropPose = null
         // Chains add or drop rings, so the controls are drawn again from the new list.
         this.scene.remove(entry.controls.group)
         entry.controls.dispose()
@@ -779,6 +785,7 @@ export class Viewport {
         controls,
         frustum,
         clip: null,
+        dropPose: null,
       }
       const take = sceneClip(state, character.id)
       if (take) entry.clip = this.compiled(take, entry)
@@ -901,10 +908,7 @@ export class Viewport {
     const stills: string[] = []
     try {
       for (const frame of frames) {
-        for (const entry of this.entries.values()) {
-          solvePose(entry.skeleton, entry.clip, frame, entry.pose)
-          this.placeBones(entry)
-        }
+        this.solveFrame(frame, false)
         this.followViewCamera()
         this.renderer.render(this.scene, this.camera)
         context.drawImage(
@@ -1118,17 +1122,33 @@ export class Viewport {
     }
   }
 
+  /** Solve every object at `frame`, the props that ride on others after them. */
+  private solveFrame(frame: number, previews: boolean): void {
+    this.solving = frame
+    for (const riders of [false, true]) {
+      for (const entry of this.entries.values()) {
+        if (Boolean(entry.clip?.parents) !== riders) continue
+        const preview = previews ? this.transformPreviews.get(entry.character.id) : undefined
+        solvePose(entry.skeleton, entry.clip, frame, entry.pose, preview)
+        if (riders)
+          placeOnParent(entry.skeleton, entry.clip, frame, entry.pose, this.parentPose, !!preview)
+        this.placeBones(entry)
+      }
+    }
+  }
+
+  private parentPose = (id: string, frame: number): Pose | null => {
+    const entry = this.entries.get(id)
+    if (!entry) return null
+    if (frame === this.solving) return entry.pose
+    entry.dropPose ??= createPose(entry.skeleton)
+    solvePose(entry.skeleton, entry.clip, frame, entry.dropPose)
+    return entry.dropPose
+  }
+
   private solveAll(): void {
-    const playhead = this.state?.playhead
+    this.solveFrame(this.state?.playhead.frame ?? 0, true)
     for (const entry of this.entries.values()) {
-      solvePose(
-        entry.skeleton,
-        entry.clip,
-        playhead?.frame ?? 0,
-        entry.pose,
-        this.transformPreviews.get(entry.character.id),
-      )
-      this.placeBones(entry)
       const preview =
         this.setupPreview?.characterId === entry.character.id ? this.setupPreview : null
       entry.overlay.update(

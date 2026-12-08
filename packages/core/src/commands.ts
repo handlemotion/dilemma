@@ -1,4 +1,5 @@
 import { validContacts, type Contact } from './contact.ts'
+import { validParenting, type ParentSpan } from './parent.ts'
 import {
   clipForLayer,
   TRANSFORM_CHANNELS,
@@ -286,6 +287,64 @@ export function setContact(target: Clip | string, id: string, contact?: Contact)
   })
 }
 
+/** Start a span in which a prop rides on a joint of another object. */
+export function addParentSpan(target: Clip | string, span: ParentSpan): Command {
+  return editParents(target, 'Parent to joint', (spans) => {
+    if (spans.some(({ id }) => id === span.id)) throw new Error(`Parent span ${span.id} exists.`)
+    return [...spans, span]
+  })
+}
+
+export function setParentSpan(
+  clipId: string,
+  span: ParentSpan,
+  label = 'Edit parent span',
+): Command {
+  return editParents(clipId, label, (spans) => {
+    if (!spans.some(({ id }) => id === span.id)) throw new Error(`No parent span ${span.id}.`)
+    return spans.map((entry) => (entry.id === span.id ? span : entry))
+  })
+}
+
+export function removeParentSpan(clipId: string, id: string): Command {
+  return editParents(clipId, 'Unparent', (spans) => {
+    if (!spans.some((entry) => entry.id === id)) throw new Error(`No parent span ${id}.`)
+    return spans.filter((entry) => entry.id !== id)
+  })
+}
+
+function editParents(
+  target: Clip | string,
+  label: string,
+  edit: (spans: ParentSpan[]) => ParentSpan[],
+): Command {
+  const id = typeof target === 'string' ? target : target.id
+  return editClip(id, label, (current, doc) => {
+    const clip = current ?? (typeof target === 'string' ? undefined : target)
+    if (!clip) throw new Error(`No clip ${id}.`)
+    const next = withParents(
+      clip,
+      edit(clip.parents ?? []).toSorted((a, b) => a.start - b.start),
+    )
+    const clips = current
+      ? doc.clips.map((entry) => (entry.id === id ? next : entry))
+      : [...doc.clips, next]
+    if (!validParenting({ characters: doc.characters, clips })) {
+      throw new Error(
+        'Parent spans need whole frames inside the clip, one joint at a time, on an object that rides on nothing.',
+      )
+    }
+    return next
+  })
+}
+
+function withParents(clip: Clip, parents: ParentSpan[]): Clip {
+  const next = { ...clip }
+  if (parents.length) next.parents = parents
+  else delete next.parents
+  return next
+}
+
 function editPoseClip(
   target: Clip | string,
   label: string,
@@ -310,13 +369,34 @@ export function removeCharacter(id: string): Command {
       const clips = doc.clips.flatMap((clip, position) =>
         clip.characterId === id ? [{ clip, position }] : [],
       )
+      // Props riding on the object lose those spans and play their own keys there.
+      const riders = doc.clips.filter(
+        (clip) => clip.characterId !== id && clip.parents?.some((span) => span.characterId === id),
+      )
+      const restore = insertCharacter(character, clips, index)
       return {
         doc: {
           ...doc,
           characters: doc.characters.filter((c) => c.id !== id),
-          clips: doc.clips.filter((c) => c.characterId !== id),
+          clips: doc.clips.flatMap((clip) =>
+            clip.characterId === id
+              ? []
+              : riders.includes(clip)
+                ? [
+                    withParents(
+                      clip,
+                      clip.parents!.filter((span) => span.characterId !== id),
+                    ),
+                  ]
+                : [clip],
+          ),
         },
-        inverse: insertCharacter(character, clips, index),
+        inverse: riders.length
+          ? groupCommands('Remove character', [
+              restore,
+              ...riders.map((rider) => editClip(rider.id, 'Remove character', () => rider)),
+            ])
+          : restore,
       }
     },
   }
@@ -361,8 +441,11 @@ export function setClipTiming(
       throw new Error('Enter whole clip frames with the start at or before the end.')
     if (!Number.isFinite(fps) || fps <= 0) throw new Error('Clip FPS must be greater than zero.')
 
-    if (!validContacts(next)) {
-      throw new Error('The clip range must include all contacts.')
+    if (
+      !validContacts(next) ||
+      next.parents?.some((span) => span.start < start || span.end > end)
+    ) {
+      throw new Error('The clip range must include all contacts and parent spans.')
     }
     const excludesKeys = (channel: KeyChannel | undefined) => {
       const frames = keyFrames(channel)

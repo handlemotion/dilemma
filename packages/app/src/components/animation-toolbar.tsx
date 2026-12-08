@@ -3,6 +3,7 @@ import type { MenuAction } from '../../electron/ipc.ts'
 import { keySelection, resetSelection, resetTarget } from '../animation.ts'
 import { editor, useEditorState } from '../editor.ts'
 import { motionPathSources } from '../motion-path.ts'
+import { parentBlocked, parentToJoint, unparent, unparentBlocked } from '../parent-tools.ts'
 import {
   copyBlocked,
   copyPose,
@@ -275,6 +276,37 @@ export function PoseTools() {
         icon="matchWorld"
         blocked={matchBlocked(state)}
         onClick={() => matchWorldTransform()}
+      />
+    </div>
+  )
+}
+
+export function ParentTools() {
+  const state = useEditorState()
+  useBusy()
+  const parent = parentBlocked(state)
+  const release = unparentBlocked(state)
+  return (
+    <div role="group" aria-label="Parenting">
+      <ToolButton
+        label="Parent to Joint"
+        hint={
+          parent
+            ? undefined
+            : 'The first selection rides on the second from the playhead. Pick the other hand later to hand it off'
+        }
+        icon="parentToJoint"
+        blocked={parent}
+        onClick={() => parentToJoint()}
+      />
+      <ToolButton
+        label="Unparent"
+        hint={
+          release ? undefined : 'Lets go at the playhead. The prop stays there until its next key'
+        }
+        icon="unparent"
+        blocked={release}
+        onClick={() => unparent()}
       />
     </div>
   )

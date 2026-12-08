@@ -1,4 +1,5 @@
 import { validContacts, type Contact } from './contact.ts'
+import { validParenting } from './parent.ts'
 import {
   DEFAULT_SCENE_TIMING,
   DOCUMENT_VERSION,
@@ -33,6 +34,8 @@ import { validShots } from './sequence.ts'
 const channels = ['translations', 'rotations', 'scales'] as const
 
 const migrations: Record<number, (doc: Record<string, unknown>) => Record<string, unknown>> = {
+  // Version 16 lets a prop's clip ride on another object's joints. Older props ride on none.
+  15: (doc) => doc,
   // Version 15 lets rig controls hold editable curves. Older control keys stay sampled.
   14: (doc) => doc,
   // Version 14 lets a rig hold FK chains, such as fingers and tails. Older rigs have none.
@@ -412,10 +415,22 @@ function validateDocument(doc: Record<string, unknown>): void {
       }
       if (!validContacts({ start, end, contacts: contacts as Contact[] })) invalid()
     }
+    if (clip['parents'] !== undefined) {
+      for (const rawSpan of array(clip['parents'])) {
+        const span = object(rawSpan)
+        string(span['id'])
+        string(span['characterId'])
+        integer(span['start'])
+        integer(span['end'])
+        integer(span['joint'])
+        validateContactTransform(span['offset'])
+      }
+    }
     if (clip['limb'] !== undefined) {
       const limb = object(clip['limb'])
       if (limbRoot(parents, integer(limb['tip'])) < 0) invalid()
       if (!validateChannel(limb['targets'], 3, start, end)) invalid()
     }
   }
+  if (!validParenting(doc as unknown as DilemmaDocument)) invalid()
 }

@@ -13,6 +13,7 @@ import {
   handEffector,
   type Contact,
   type Effector,
+  type ParentSpan,
   keyFrames,
   TRANSFORM_CHANNELS,
   type ControlId,
@@ -40,6 +41,7 @@ export type TimelineRowId =
   | 'preview'
   | 'character'
   | 'ik'
+  | 'rides'
   | `contact:${Effector}`
   | `joint:${string}`
   | `control:${ControlId}`
@@ -60,6 +62,8 @@ export interface TimelineRow {
   depth: number
   frames: readonly number[]
   contacts?: Contact[]
+  /** A prop's parent spans, with the name of the joint each rides on. */
+  rides?: { span: ParentSpan; joint: string }[]
   /** Set on the rows of another selected object, which the timeline lists without editing. */
   objectId?: string
 }
@@ -83,6 +87,8 @@ export interface TimelineRowOptions {
   selected?: readonly number[]
   /** List only properties with keys, as before the Transform group showed. */
   animatedOnly?: boolean
+  /** The scene's objects, to name the joints a prop rides on. */
+  characters?: readonly Character[]
 }
 
 /**
@@ -93,7 +99,7 @@ export interface TimelineRowOptions {
 export function timelineRows(
   character: Character,
   clip: Clip,
-  { selected = [], animatedOnly = false }: TimelineRowOptions = {},
+  { selected = [], animatedOnly = false, characters = [] }: TimelineRowOptions = {},
 ): TimelineRow[] {
   const joints = character.skeleton.joints
   const summary = new Set<number>()
@@ -145,8 +151,26 @@ export function timelineRows(
       },
     ]
   })
+  const rides: TimelineRow[] = clip.parents?.length
+    ? [
+        {
+          id: 'rides',
+          name: 'Rides on',
+          joint: null,
+          depth: 1,
+          frames: [],
+          rides: clip.parents.map((span) => ({
+            span,
+            joint:
+              characters.find(({ id }) => id === span.characterId)?.skeleton.joints[span.joint]
+                ?.name ?? 'Joint',
+          })),
+        },
+      ]
+    : []
   const rows: TimelineRow[] = [
     { id: 'character', name: character.name, joint: null, depth: 0, frames: sortedFrames(summary) },
+    ...rides,
     ...contacts,
     ...controls,
   ]
@@ -402,6 +426,7 @@ export function trackColor(row: TimelineRow): string {
   if (row.color) return row.color
   if (row.layer) return row.layer.muted ? '#9093a2' : '#8745e8'
   if (row.contacts) return '#159c81'
+  if (row.rides) return '#c47f26'
   // Objects head their rows in neutral grey, so their color never reads as a layer's.
   if (row.id === 'character') return '#a3a5ad'
   if (row.property === 'rotations' || row.control) return '#ec6860'

@@ -23,11 +23,13 @@ import {
   compileSkeleton,
   createPose,
   LOCAL_STRIDE,
+  placeOnParent,
   solvePose,
   WORLD_STRIDE,
 } from '@dilemma/solve'
 import type { MotionPathData, MotionPathKey, MotionPathPart, MotionPathTarget } from '@dilemma/view'
 import type { ChannelEdit } from './components/curve-channels.ts'
+import { parentPoses } from './parent-poses.ts'
 import { activeShot, viewTiming } from './sequence.ts'
 import { resolveWorkArea, useUi } from './ui-store.ts'
 
@@ -173,6 +175,7 @@ export function sampleMotionPaths(
   const timing = viewTiming(state.doc, activeShot(state.doc))
   const { start, end } = resolveWorkArea(timing, workArea ?? state.doc.workArea)
   const paths: MotionPathData[] = []
+  const parents = parentPoses(state)
   const groups = new Map<string, PathSource[]>()
   for (const source of sources) {
     const id = source.character.id + '\n' + source.clip.id
@@ -183,6 +186,10 @@ export function sampleMotionPaths(
     const skeleton = compileSkeleton(character.skeleton, character.rig)
     const compiled = compileClip(clip, skeleton.count)
     const pose = createPose(skeleton)
+    const solve = (frame: number) => {
+      solvePose(skeleton, compiled, frame, pose)
+      placeOnParent(skeleton, compiled, frame, pose, parents)
+    }
     const span = end - start
     const samples = Math.max(
       2,
@@ -191,7 +198,7 @@ export function sampleMotionPaths(
     const step = span / (samples - 1 || 1)
     const lines = group.map(() => new Float32Array(samples * 3))
     for (let i = 0; i < samples; i++) {
-      solvePose(skeleton, compiled, start + i * step, pose)
+      solve(start + i * step)
       group.forEach(({ joint }, j) => {
         const o = joint.joint * WORLD_STRIDE + 12
         lines[j]!.set(pose.world.subarray(o, o + 3), i * 3)
@@ -218,7 +225,7 @@ export function sampleMotionPaths(
       const parent = skeleton.parents[joint.joint] ?? -1
       const keys = all.flatMap((frame, index): MotionPathKey[] => {
         if (frame < start || frame > end) return []
-        solvePose(skeleton, compiled, frame, pose)
+        solve(frame)
         const o = joint.joint * WORLD_STRIDE + 12
         const position: Vec3 = [pose.world[o]!, pose.world[o + 1]!, pose.world[o + 2]!]
         const key: MotionPathKey = { frame, position }

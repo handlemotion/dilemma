@@ -5,9 +5,10 @@
  */
 
 import type { Contact } from './contact.ts'
+import type { ParentSpan } from './parent.ts'
 import type { BuiltinControlId, Effector, FkControl, Rig } from './rig.ts'
 
-export const DOCUMENT_VERSION = 15
+export const DOCUMENT_VERSION = 16
 
 export type Vec3 = [number, number, number]
 export type Quat = [number, number, number, number]
@@ -139,6 +140,8 @@ export interface Clip {
   controls?: Partial<Record<BuiltinControlId, KeyChannel>>
   pins?: Partial<Record<Effector, EffectorPin>>
   contacts?: Contact[]
+  /** On a prop's clip: when it rides on another object's joint, in start order. */
+  parents?: ParentSpan[]
 }
 
 export type SceneTiming = Pick<Clip, 'fps' | 'start' | 'end'>
@@ -217,7 +220,13 @@ export function layerTransformClips(clips: Clip[]): Clip[] {
   const result: Clip[] = []
   for (const clip of clips) {
     const standalone = (source: Clip) =>
-      Boolean(source.limb || source.controls || source.pins || source.contacts?.length)
+      Boolean(
+        source.limb ||
+        source.controls ||
+        source.pins ||
+        source.contacts?.length ||
+        source.parents?.length,
+      )
     const anchor = result.find(
       (item) => item.characterId === clip.characterId && item.fps === clip.fps && !standalone(item),
     )

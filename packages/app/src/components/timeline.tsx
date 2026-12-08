@@ -259,9 +259,13 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
   const allRows = useMemo(
     () =>
       character && clip
-        ? timelineRows(character, clip, { selected: selectedJointList, animatedOnly })
+        ? timelineRows(character, clip, {
+            selected: selectedJointList,
+            animatedOnly,
+            characters: doc.characters,
+          })
         : [PREVIEW_ROW],
-    [character, clip, selectedJointList, animatedOnly],
+    [character, clip, selectedJointList, animatedOnly, doc.characters],
   )
   const selectedLayer = useUi((s) => editingLayer(clip ?? undefined, s.selectedLayer))
   const renamingLayer = useUi((s) => s.renamingLayer)
@@ -296,7 +300,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
         .filter((ref) => ref.characterId === object.id)
         .map((ref) => ref.joint)
       const all: TimelineRow[] = take
-        ? timelineRows(object, take, { selected: joints, animatedOnly })
+        ? timelineRows(object, take, { selected: joints, animatedOnly, characters: doc.characters })
         : [{ id: 'character', name: object.name, joint: null, depth: 0, frames: [] }]
       const shown = visibleRows(
         all,
@@ -894,7 +898,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
           edge: end,
           marquee: {
             rows: rows
-              .filter((row) => !row.contacts && !(row.id === 'character' && row.open))
+              .filter((row) => !row.contacts && !row.rides && !(row.id === 'character' && row.open))
               .map((row) => row.id),
             top: 0,
             bottom: 0,
@@ -1313,6 +1317,12 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
         return
       }
       useUi.getState().setSelectedContact(null)
+      const ride =
+        row.rides?.find(({ span }) => frame >= span.start && frame <= span.end) ?? row.rides?.[0]
+      if (ride) {
+        seek(ride.span.start)
+        return
+      }
       if (row.id === 'ik') useUi.getState().selectProperty('ikTarget')
       activateRow(row.id)
       // Picking a property picks every key on it, ready to move or delete.
@@ -2180,6 +2190,28 @@ function draw(
         ctx.globalAlpha = selectionOpacity
         ctx.fillStyle = blue
         ctx.fill()
+        ctx.restore()
+      }
+    }
+    for (const { span, joint } of row.rides ?? []) {
+      const left = x(span.start)
+      const right = Math.max(left + 6, x(span.end))
+      const barTop = mid - CONTACT_BAR_HEIGHT / 2
+      ctx.fillStyle = color
+      ctx.beginPath()
+      ctx.roundRect(left, barTop, right - left, CONTACT_BAR_HEIGHT, 3)
+      ctx.fill()
+      ctx.fillStyle = '#ffe8c4'
+      ctx.fillRect(left + 1, barTop + 5, 2, CONTACT_BAR_HEIGHT - 10)
+      ctx.fillRect(right - 3, barTop + 5, 2, CONTACT_BAR_HEIGHT - 10)
+      if (right - left >= 44) {
+        ctx.save()
+        ctx.beginPath()
+        ctx.rect(left + 6, barTop, right - left - 12, CONTACT_BAR_HEIGHT)
+        ctx.clip()
+        ctx.fillStyle = '#2f1c03'
+        ctx.textAlign = 'left'
+        ctx.fillText(joint, left + 7, mid - 6)
         ctx.restore()
       }
     }

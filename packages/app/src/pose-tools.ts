@@ -39,6 +39,7 @@ import {
   jointPosition,
   jointRotation,
   LOCAL_STRIDE,
+  placeOnParent,
   solvePose,
   WORLD_STRIDE,
   type CompiledSkeleton,
@@ -56,6 +57,7 @@ import {
   type CurveChannel,
 } from './components/curve-channels.ts'
 import { editor } from './editor.ts'
+import { parentPoses } from './parent-poses.ts'
 import { busyReason, editingLayer, useUi, type PoseClipboard } from './ui-store.ts'
 
 /**
@@ -125,9 +127,9 @@ function selectionParts({ character, clip, refs }: PoseTarget): Parts {
 
 /**
  * The pose at the playhead as the viewport shows it, staged edits included, or only what the
- * clip keys when `staged` is false.
+ * clip keys when `staged` is false. A prop rides on its parent as drawn.
  */
-function solveShown(
+export function solveShown(
   character: Character,
   clip: Clip | undefined,
   frame: number,
@@ -142,13 +144,15 @@ function solveShown(
       .map(({ joint, key }) => ({ joint: joint.joint, key })),
     ...extra,
   ]
+  const compiled = clip ? compileClip(clip, skeleton.count) : null
   solvePose(
     skeleton,
-    clip ? compileClip(clip, skeleton.count) : null,
+    compiled,
     frame,
     pose,
     edits.length ? compilePosePreview(skeleton.count, edits) : undefined,
   )
+  placeOnParent(skeleton, compiled, frame, pose, parentPoses(editor.getState()), edits.length > 0)
   return { skeleton, pose }
 }
 

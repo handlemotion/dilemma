@@ -13,6 +13,7 @@ import { useUi } from '../ui-store.ts'
 import {
   KeyTools,
   MotionDisplayTools,
+  ParentTools,
   PoseTools,
   ResetTools,
   TweenTools,
@@ -87,6 +88,7 @@ function AnimationTools({ run }: { run(action: MenuAction): void }) {
       <TweenTools />
       <EffectorTools />
       <PoseTools />
+      <ParentTools />
       <ResetTools />
       <MotionDisplayTools />
     </>

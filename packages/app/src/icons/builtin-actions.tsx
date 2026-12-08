@@ -343,6 +343,24 @@ const glyphs = {
       <path d="M21 12H3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="square" />
     </>
   ),
+  parentToJoint: (
+    <path
+      d="M10.5 13.5L13.5 10.5M8.25 11.25L6.5 13C5.25736 14.2426 5.25736 16.2574 6.5 17.5C7.74264 18.7426 9.75736 18.7426 11 17.5L12.75 15.75M15.75 12.75L17.5 11C18.7426 9.75736 18.7426 7.74264 17.5 6.5C16.2574 5.25736 14.2426 5.25736 13 6.5L11.25 8.25"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  ),
+  unparent: (
+    <path
+      d="M8.25 11.25L6.5 13C5.25736 14.2426 5.25736 16.2574 6.5 17.5C7.74264 18.7426 9.75736 18.7426 11 17.5L12.75 15.75M15.75 12.75L17.5 11C18.7426 9.75736 18.7426 7.74264 17.5 6.5C16.2574 5.25736 14.2426 5.25736 13 6.5L11.25 8.25M9.25 3.75V6M3.75 9.25H6M14.75 20.25V18M20.25 14.75H18"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  ),
   addContact: (
     <>
       <path

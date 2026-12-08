@@ -10,7 +10,8 @@
     "**/out/**",
     "fixtures/**",
     "scripts/boundary-fixtures/**",
-    "packages/app/src/stageshow/**"
+    "packages/app/src/stageshow/**",
+    "packages/io/src/fbx-wasm.ts"
   ],
   "rules": {
     "no-restricted-imports": [

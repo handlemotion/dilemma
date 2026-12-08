@@ -75,7 +75,7 @@ describe('glTF import', () => {
       nodes: [{}],
     })
     await expect(parse(json).then((g) => fromGltf(g, 'empty.gltf'))).rejects.toThrow(
-      /no skinned mesh/,
+      /no skeleton or skinned mesh/,
     )
   })
 

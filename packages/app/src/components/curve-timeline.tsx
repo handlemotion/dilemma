@@ -24,13 +24,14 @@ import {
   solvePose,
 } from '@dilemma/solve'
 import { useLayoutEffect, useMemo, useRef } from 'react'
-import { deleteKeys } from '../animation.ts'
+import { deleteKeys, filterEulerCurves } from '../animation.ts'
 import { controlValue } from '../pose-tools.ts'
 import { commitWorkArea, editor } from '../editor.ts'
 import { currentTiming, useViewTiming } from '../sequence.ts'
 import { ActionIcon } from '../icons/action.tsx'
 import { resolveWorkArea, useUi } from '../ui-store.ts'
 import {
+  canEulerFilter,
   channelEdits,
   channelGroups,
   channelId,
@@ -374,6 +375,16 @@ export function CurveWorkspace({
           <option value="aligned">Aligned</option>
           <option value="free">Free</option>
         </select>
+        <button
+          type="button"
+          className={actionClass}
+          aria-label="Euler Filter"
+          disabled={!canEulerFilter(clip, channels)}
+          onClick={filterEulerCurves}
+          title="Euler Filter"
+        >
+          <ActionIcon name="eulerFilter" />
+        </button>
         <button
           type="button"
           className={actionClass}

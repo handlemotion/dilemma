@@ -734,6 +734,8 @@ export class Viewport {
         entry.skeleton.controlIds = compiled.controlIds
         entry.skeleton.controls = compiled.controls
         entry.skeleton.bodyJoints = compiled.bodyJoints
+        entry.skeleton.probeJoints = compiled.probeJoints
+        entry.skeleton.probeStarts = compiled.probeStarts
         entry.pose = createPose(entry.skeleton)
         // Chains add or drop rings, so the controls are drawn again from the new list.
         this.scene.remove(entry.controls.group)

@@ -91,11 +91,9 @@ export function bakeLimbDrag(
     if (held.has(joint)) continue
     const a = rotation(before, joint)
     const b = rotation(after, joint)
-    const dot = a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]! + a[3]! * b[3]!
-    // Imported rest rotations are not always unit length, so compare directions only.
-    const lengths = Math.hypot(a[0]!, a[1]!, a[2]!, a[3]!) * Math.hypot(b[0]!, b[1]!, b[2]!, b[3]!)
-    // About a hundredth of a degree: below that a change is solver noise, not the drag.
-    if (!lengths || 1 - Math.abs(dot) / lengths <= 1e-8) continue
+    // The solve is deterministic, so a joint the drag left alone comes out bit for bit the same.
+    // Any other change, however small, is part of the pose on screen and gets keyed.
+    if (a[0] === b[0] && a[1] === b[1] && a[2] === b[2] && a[3] === b[3]) continue
     const value: [number, number, number, number] = [b[0]!, b[1]!, b[2]!, b[3]!]
     const owner = owners.get(joint)
     if (owner) controlKeys.push({ channel: 'control', control: owner, value })
@@ -105,12 +103,7 @@ export function bakeLimbDrag(
   const hips = jointOf(skeleton.hips)
   if (hips >= 0) {
     const o = hips * LOCAL_STRIDE
-    const moved =
-      Math.hypot(
-        after.local[o]! - before.local[o]!,
-        after.local[o + 1]! - before.local[o + 1]!,
-        after.local[o + 2]! - before.local[o + 2]!,
-      ) > 1e-9
+    const moved = [0, 1, 2].some((axis) => after.local[o + axis] !== before.local[o + axis])
     if (moved) {
       const value: [number, number, number] = [
         after.local[o]!,
@@ -122,6 +115,28 @@ export function bakeLimbDrag(
         controlKeys.push({ channel: 'control', control: 'spine/hips', value })
       } else keys.push({ joint: hips, key: { channel: 'translations', value } })
     }
+  }
+
+  // FK keys play back as the drag showed only when nothing solves on top of them again: a hold
+  // on this limb would blend it a second time, and a body solve for other held limbs starts
+  // from the keyed body. Solve the keys as they will play, and key the handle itself when they
+  // would not land where the drag did.
+  const replay = createPose(skeleton)
+  solvePose(
+    skeleton,
+    compiled,
+    frame,
+    replay,
+    compilePosePreview(skeleton.count, [
+      ...staged,
+      ...keys,
+      ...controlKeys.map((key) => ({ joint: drag.joint, key })),
+    ]),
+  )
+  for (let i = 0; i < replay.world.length; i++) {
+    // A nanometer: far below what shows, far above float64 rounding in the solve.
+    if (Math.abs(replay.world[i]! - after.world[i]!) > 1e-9)
+      return { keys: [], controlKeys: [drag.key] }
   }
   return { keys, controlKeys }
 }

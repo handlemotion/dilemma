@@ -26,7 +26,9 @@ import {
   toggleAxisKey,
   toggleLayers,
   moveCamera,
+  selectLayer,
 } from './animation.ts'
+import { compileClip, compileSkeleton, sampleClip } from '@dilemma/solve'
 import { timelineRows } from './components/timeline-tracks.ts'
 import { editor, stepEditHistory } from './editor.ts'
 import { useUi } from './ui-store.ts'
@@ -617,4 +619,79 @@ it('keeps an unkeyed camera move as its rest and keys an animated camera at the 
     [[3, 5]],
     [[3, 6]],
   ])
+})
+
+/** A turn about Z, as a quaternion. */
+function turn(degrees: number) {
+  const half = (degrees * Math.PI) / 360
+  return [0, 0, Math.sin(half), Math.cos(half)] as const
+}
+
+it('keys the offset from the pose below into an additive layer, so the pose stays where it was dragged', () => {
+  const character: Character = {
+    id: 'rig',
+    name: 'Rig',
+    source: { uri: 'rig.glb' },
+    skeleton: {
+      joints: [
+        {
+          id: 'root',
+          name: 'Root',
+          parent: -1,
+          rest: { translation: [0, 1, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+        },
+      ],
+    },
+  }
+  const block = {
+    joint: 0,
+    translations: { frames: [0], values: [1, 1, 0] },
+    rotations: { frames: [0], values: [...turn(90)] },
+  }
+  editor.load({
+    ...emptyDocument(),
+    characters: [character],
+    clips: [
+      {
+        id: 'take',
+        name: 'Take',
+        characterId: 'rig',
+        fps: 30,
+        start: 0,
+        end: 10,
+        tracks: [],
+        layers: [
+          { id: 'blocking', name: 'Blocking', muted: false, tracks: [block] },
+          { id: 'polish', name: 'Polish', muted: false, mode: 'additive', weight: 0.5, tracks: [] },
+        ],
+      },
+    ],
+  })
+  editor.setPlayhead({ clipId: 'take', frame: 0 })
+  const joint = { characterId: 'rig', joint: 0 }
+  selectJoints([joint])
+  selectLayer('polish')
+  useUi.getState().setAutoKey(true)
+  for (const key of [
+    { channel: 'translations', value: [2, 1, 0] },
+    { channel: 'rotations', value: [...turn(120)] },
+  ] as TransformKey[]) {
+    const edit = beginTransform(joint)
+    edit.preview(key)
+    edit.finish(true)
+  }
+
+  const clip = activeClip()!
+  const [blocking, polish] = clip.layers!
+  expect(blocking!.tracks).toEqual([block])
+  // One meter and 30 degrees past the blocking, which a half-weight layer keys twice over.
+  const keyed = polish!.tracks[0]!
+  expect(keyed.translations).toEqual({ frames: [0], values: [2, 0, 0] })
+  turn(60).forEach((value, axis) => expect(keyed.rotations!.values![axis]).toBeCloseTo(value, 12))
+
+  const skeleton = compileSkeleton(character.skeleton)
+  const local = skeleton.rest.slice()
+  sampleClip(compileClip(clip, skeleton.count), 0, local)
+  expect([...local.subarray(0, 3)]).toEqual([2, 1, 0])
+  turn(120).forEach((value, axis) => expect(local[3 + axis]).toBeCloseTo(value, 12))
 })

@@ -1,9 +1,18 @@
-import type { CurveKey, Quat, SampledKeyChannel, Skeleton, Transform, Vec3 } from './document.ts'
+import type {
+  CurveKey,
+  Quat,
+  SampledKeyChannel,
+  Skeleton,
+  Transform,
+  TransformChannel,
+  Vec3,
+} from './document.ts'
 import type { Rig } from './rig.ts'
 
 /**
  * Pose tools: mirroring across a character's left and right sides, holding the previous key,
- * and matching one transform to another. Plain math on document values, no solver.
+ * matching one transform to another and keying offsets into an additive layer. Plain math on
+ * document values, no solver.
  */
 
 const SIDES: Record<string, string> = {
@@ -271,6 +280,35 @@ export function holdSampledValue(
 ): number[] | undefined {
   const index = channel.frames.findLastIndex((at) => at < frame)
   return index < 0 ? undefined : channel.values.slice(index * stride, (index + 1) * stride)
+}
+
+/**
+ * What an additive layer at `weight` keys so a channel shows `shown` over the pose `below`
+ * it: the inverse of how the solve adds a layer. A layer at weight 0 shows none of its offset,
+ * so it keeps the whole offset for when it is dialed back in.
+ */
+export function additiveOffset(
+  channel: TransformChannel,
+  below: readonly number[],
+  shown: readonly number[],
+  weight: number,
+): Vec3 | Quat {
+  const scale = 1 / (weight || 1)
+  if (channel === 'translations')
+    return shown.map((value, axis) => (value - below[axis]!) * scale) as Vec3
+  if (channel === 'scales')
+    return shown.map((value, axis) => {
+      const base = below[axis]!
+      return 1 + ((base ? value / base : 1) - 1) * scale
+    }) as Vec3
+  const offset = normalize(multiply(conjugate(normalize(below as Quat)), shown as Quat))
+  // Take the short way round, then stretch the turn so the weighted slerp lands on it.
+  const [x, y, z, w] = offset[3] < 0 ? (offset.map((value) => -value) as Quat) : offset
+  const sin = Math.hypot(x, y, z)
+  if (scale === 1 || sin < 1e-12) return [x, y, z, w]
+  const half = Math.atan2(sin, w) * scale
+  const k = Math.sin(half) / sin
+  return [x * k, y * k, z * k, Math.cos(half)]
 }
 
 /** The sign of a quaternion nearest `reference`, so a key does not spin the long way. */

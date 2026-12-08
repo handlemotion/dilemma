@@ -59,6 +59,9 @@ import {
   type TransformChannel,
   type PoseKey,
   type KeyChannel,
+  additiveOffset,
+  IDENTITY_TRANSFORM,
+  isAdditiveLayer,
 } from '@dilemma/core'
 import {
   canSolveLimb,
@@ -319,6 +322,7 @@ export function runKey(
   const target = clip?.characterId === characterId ? clip.id : blankClip(characterId)
   const ui = useUi.getState()
   const keyed = 'key' in changes ? [changes] : changes
+  const layerId = editingLayer(typeof target === 'string' ? clip : target)?.id
   const remaining = ui.unkeyedTransforms.filter(({ joint, key }) =>
     joint.characterId === characterId
       ? !keyed.some((change) => change.joint === joint.joint && sameChannel(change.key, key)) &&
@@ -335,14 +339,42 @@ export function runKey(
       : setTransformKeys(
           target,
           frame,
-          changes,
+          typeof target === 'string' ? layerKeys(clip!, layerId, frame, changes) : changes,
           controlKeys,
           label,
-          editingLayer(typeof target === 'string' ? clip : target)?.id,
+          layerId,
         ),
     typeof target === 'string' ? undefined : { clipId: target.id, frame },
   )
   if (remaining.length) ui.setUnkeyedTransforms(remaining)
+}
+
+/**
+ * An additive layer keys offsets from the pose below it, so an edit's shown pose becomes the
+ * offset that puts each joint back there at the layer's weight. Other layers key it as shown.
+ */
+export function layerKeys(
+  clip: Clip,
+  layerId: string | undefined,
+  frame: number,
+  keys: readonly JointKey[],
+): readonly JointKey[] {
+  const layer = clip.layers?.find((entry) => entry.id === layerId)
+  const character = findCharacter(editor.getState().doc, clip.characterId)
+  if (layer?.mode !== 'additive' || !character || !keys.length) return keys
+  const skeleton = compileSkeleton(character.skeleton)
+  const below = skeleton.rest.slice()
+  sampleClip(
+    compileClip({ ...clipForLayer(clip, layer.id), tracks: [] }, skeleton.count),
+    frame,
+    below,
+  )
+  return keys.map(({ joint, key }) => {
+    const o = joint * LOCAL_STRIDE + { translations: 0, rotations: 3, scales: 7 }[key.channel]
+    const base = [...below.subarray(o, o + key.value.length)]
+    const value = additiveOffset(key.channel, base, key.value, layer.weight ?? 1)
+    return { joint, key: { channel: key.channel, value } as TransformKey }
+  })
 }
 
 /** The joints whose rotations an FK ring or a baked limb control owns. */
@@ -557,7 +589,13 @@ export function togglePropertyKey(target: {
           edit.joint.joint === joint &&
           edit.key.channel === property,
       )
-  const shown = staged && restAxes(rest, property, staged.key.value)
+  const shown =
+    staged &&
+    restAxes(
+      rest,
+      property,
+      layerKeys(clip, layerId, frame, [{ joint, key: staged.key as TransformKey }])[0]!.key.value,
+    )
   for (const axis of CURVE_AXES) {
     const keys = curves[axis]
     if (keyedHere) {
@@ -611,10 +649,14 @@ export function keyProperty(target: {
       edit.joint.joint === joint &&
       edit.key.channel === property,
   )
+  const additive = isAdditiveLayer(clip, layerId)
+  const unkeyed = additive ? IDENTITY_TRANSFORM : rest
   const value =
     staged?.key.channel === property
       ? staged.key.value
-      : { translations: rest.translation, rotations: rest.rotation, scales: rest.scale }[property]
+      : { translations: unkeyed.translation, rotations: unkeyed.rotation, scales: unkeyed.scale }[
+          property
+        ]
   const key = { channel: property, value } as TransformKey
   const frame = keyFrame()
   const name = { translations: 'position', rotations: 'rotation', scales: 'scale' }[property]
@@ -625,7 +667,7 @@ export function keyProperty(target: {
     setTransformKeys(
       clip.id,
       frame,
-      [{ joint, key }],
+      staged ? layerKeys(clip, layerId, frame, [{ joint, key }]) : [{ joint, key }],
       [],
       `Key ${name} at frame ${frame}`,
       layerId,
@@ -1184,9 +1226,11 @@ export function beginTransform(joint: JointRef) {
       const clip = activeClip()
       const character = findCharacter(editor.getState().doc, joint.characterId)
       const layer = editingLayer(clip)
+      // An additive layer keys the offset of the whole property, which runKey works out below.
       if (
         field &&
         layer &&
+        layer.mode !== 'additive' &&
         clip?.characterId === joint.characterId &&
         (forceKey || keysEdit(joint.characterId, joint.joint, key)) &&
         key.channel !== 'control' &&
@@ -1313,14 +1357,15 @@ export function moveCamera(
     restCamera(character, keys)
     return
   }
+  const layerId = clip && editingLayer(clip)?.id
   editor.run(
     setTransformKeys(
       clip ?? blankClip(characterId),
       frame,
-      keys,
+      clip ? layerKeys(clip, layerId, frame, keys) : keys,
       [],
       `Move ${character.name} at frame ${frame}`,
-      clip && editingLayer(clip)?.id,
+      layerId,
     ),
   )
 }

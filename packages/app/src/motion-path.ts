@@ -5,6 +5,7 @@ import {
   curveValue,
   evaluatedTracks,
   findCharacter,
+  isAdditiveLayer,
   isBuiltinControl,
   keyFrames,
   sceneClip,
@@ -308,9 +309,16 @@ export function beginPathEdit(state: EditorState, target: MotionPathTarget): Pat
   const pose = createPose(skeleton)
   const inherited = new Map<number, Vec3>()
   const local = joint.joint * LOCAL_STRIDE
+  // An additive layer's unkeyed axes hold no offset rather than the pose they sit on, and its
+  // weight scales what it keys, so the path follows the drag at any weight.
+  const additive = isAdditiveLayer(clip, owner.layerId)
+  const gain = additive ? 1 / (clip.layers!.find((l) => l.id === owner.layerId)!.weight || 1) : 1
   for (const frame of frames) {
     solvePose(skeleton, compiled, frame, pose)
-    inherited.set(frame, [pose.local[local]!, pose.local[local + 1]!, pose.local[local + 2]!])
+    inherited.set(
+      frame,
+      additive ? [0, 0, 0] : [pose.local[local]!, pose.local[local + 1]!, pose.local[local + 2]!],
+    )
   }
   solvePose(skeleton, compiled, target.frame, pose)
   const evaluated = inherited.get(target.frame)!
@@ -327,7 +335,9 @@ export function beginPathEdit(state: EditorState, target: MotionPathTarget): Pat
     prev,
     next,
     handle: neighbor === undefined ? [0, 0, 0] : handleOffset(curves, rest, target.frame, neighbor),
-    toLocal: invert(linearPart(pose.world, skeleton.parents[joint.joint] ?? -1)),
+    toLocal: invert(linearPart(pose.world, skeleton.parents[joint.joint] ?? -1)).map(
+      (value) => value * gain,
+    ) as Mat3,
   }
 }
 

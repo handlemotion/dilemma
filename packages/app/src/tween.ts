@@ -1,7 +1,9 @@
 import {
   CONTROL_LABELS,
   CURVE_AXES,
+  controlJoint,
   controlKind,
+  propertyControl,
   isBuiltinControl,
   curveTweenBias,
   findCharacter,
@@ -16,6 +18,8 @@ import {
   type ControlKey,
   type EditorState,
   type Quat,
+  type SampledKeyChannel,
+  type TransformChannel,
   type Vec3,
 } from '@dilemma/core'
 import { activeClip, limbJoints } from './animation.ts'
@@ -23,6 +27,7 @@ import { bakesToFk } from './bake.ts'
 import {
   channelGroups,
   channelId,
+  controlChannels,
   curveEditCommand,
   groupKey,
   jointChannels,
@@ -70,15 +75,26 @@ function pickedRows(clip: Clip, ui: UiState): { ids: TimelineRowId[]; marquee: b
   return { ids, marquee: false }
 }
 
+/** What the playhead tools work on, before each keeps the channels it can key. */
+export interface PickedChannels {
+  clip: Clip
+  character: Character
+  frame: number
+  /** Where the target was picked: the graph, the timeline rows, or the outliner and viewport. */
+  source: 'curves' | 'timeline' | 'selection'
+  channels: CurveChannel[]
+  controls: BuiltinControlId[]
+}
+
 /**
- * The tween target at the playhead. The graph's picked curves come first, then the property,
+ * The channels picked at the playhead. The graph's picked curves come first, then the property,
  * joint, layer or control rows picked in the timeline, then the joints and controls selected in
- * the outliner or viewport. Only channels with a key before and after the playhead count.
+ * the outliner or viewport.
  */
-export function tweenTarget(
+export function pickChannels(
   state: EditorState = editor.getState(),
   ui: UiState = useUi.getState(),
-): TweenTarget | undefined {
+): PickedChannels | undefined {
   const { doc, selection, playhead } = state
   const clip = doc.clips.find(({ id }) => id === playhead.clipId)
   const character = clip && findCharacter(doc, clip.characterId)
@@ -92,7 +108,7 @@ export function tweenTarget(
 
   let channels: CurveChannel[] = []
   let controls: BuiltinControlId[] = []
-  let source: TweenTarget['source'] | undefined
+  let source: PickedChannels['source'] | undefined
   if (ui.timelineMode === 'curves' && ui.curveTarget?.clipId === clip.id) {
     const picked = new Set(ui.curveSelection.map(({ curve }) => curve))
     channels = ui.curveTarget.channels.filter(
@@ -146,13 +162,34 @@ export function tweenTarget(
     }
   }
 
+  return { clip, character, frame, source, channels, controls }
+}
+
+/** Only channels with a key before and after the playhead count. */
+export function tweenTarget(
+  state: EditorState = editor.getState(),
+  ui: UiState = useUi.getState(),
+): TweenTarget | undefined {
+  const picked = pickChannels(state, ui)
+  if (!picked) return undefined
+  const { clip, character, frame, source } = picked
+  let { channels, controls } = picked
+  // Controls keyed as curves tween on their axes, like any other curve.
+  const curved = (control: BuiltinControlId) => Boolean(clip.controls?.[control]?.curves)
+  for (const control of controls.filter(curved)) {
+    const joint = controlJoint(character.skeleton, character.rig, control)
+    if (joint !== undefined) channels.push(...controlChannels(control, joint))
+  }
+  controls = controls.filter((control) => !curved(control))
   const groups = channelGroups(clip, channels)
   channels = uniqueChannels(channels).filter((channel) =>
     tweenCurveKeys(groups.get(groupKey(channel))!.curves[channel.axis], frame, 0.5),
   )
   controls = [...new Set(controls)].filter((control) => {
     const channel = clip.controls?.[control]
-    return channel && tweenSampledValue(channel, controlStride(control), frame, 0.5)
+    return (
+      channel && !channel.curves && tweenSampledValue(channel, controlStride(control), frame, 0.5)
+    )
   })
   if (!channels.length && !controls.length) return undefined
   const bias = channels
@@ -163,14 +200,14 @@ export function tweenTarget(
     character,
     frame,
     source,
-    name: tweenName(character, channels, controls),
+    name: channelsName(character, channels, controls),
     channels,
     controls,
     bias,
   }
 }
 
-function tweenName(
+export function channelsName(
   character: Character,
   channels: readonly CurveChannel[],
   controls: readonly BuiltinControlId[],
@@ -184,7 +221,12 @@ function tweenName(
   if (!channels.length && controls.length === 1) return CONTROL_LABELS[controls[0]!]
   if (!controls.length && properties.size === 1) {
     const { joint, property, axis } = channels[0]!
-    const word = property === 'ikTarget' ? 'IK target' : PROPERTY_LABELS[property].toLowerCase()
+    const control = propertyControl(property)
+    if (control) return CONTROL_LABELS[control] + (channels.length === 1 ? ` ${'XYZ'[axis]}` : '')
+    const word =
+      property === 'ikTarget'
+        ? 'IK target'
+        : PROPERTY_LABELS[property as TransformChannel].toLowerCase()
     const axes = channels.length === 1 ? ` ${'XYZ'[axis]}` : ''
     return `${jointName(joint)} ${word}${axes}`
   }
@@ -214,9 +256,12 @@ export function tweenCommand(target: TweenTarget, bias: number): Command {
   const controlKeys = target.controls.map((control): ControlKey => ({
     channel: 'control',
     control,
-    value: tweenSampledValue(clip.controls![control]!, controlStride(control), frame, bias) as
-      | Vec3
-      | Quat,
+    value: tweenSampledValue(
+      clip.controls![control] as SampledKeyChannel,
+      controlStride(control),
+      frame,
+      bias,
+    ) as Vec3 | Quat,
   }))
   const commands: Command[] = []
   if (edits.size) commands.push(curveEditCommand(clip.id, [...edits.values()], label))
@@ -226,57 +271,87 @@ export function tweenCommand(target: TweenTarget, bias: number): Command {
 
 type StagedEdit = UiState['unkeyedTransforms'][number]
 
-/** Whether the tween keys the channel a staged pose edit is on, which makes the edit moot. */
-function tweens(target: TweenTarget, { joint, key }: StagedEdit): boolean {
+/** The channels a live slider rewrites at one frame. */
+export type LiveTarget = Pick<TweenTarget, 'clip' | 'character' | 'frame' | 'channels' | 'controls'>
+
+/** Whether the slider keys the channel a staged pose edit is on, which makes the edit moot. */
+function keys(target: LiveTarget, { joint, key }: StagedEdit): boolean {
   if (joint.characterId !== target.character.id) return false
-  if (key.channel === 'control') return target.controls.includes(key.control)
+  if (key.channel === 'control')
+    return (
+      target.controls.includes(key.control) ||
+      target.channels.some((channel) => channel.property === key.control)
+    )
   return target.channels.some(
     (channel) => channel.joint === joint.joint && channel.property === key.channel,
   )
 }
 
 /**
- * A slider drag in flight: its target, the history step its last preview made, and the staged
- * pose edits on other channels, which each preview puts back after rewriting the clip.
+ * A slider that rewrites the keys at the playhead while it drags. Calls during one drag replace
+ * each other, so the drag lands as one undo step and the viewport, timeline and graph follow it
+ * live. Each call undoes the last preview, then puts back the staged pose edits on other
+ * channels, which rewriting the clip would drop.
  */
-let session: { target: TweenTarget; step: number; staged: readonly StagedEdit[] } | null = null
+export function liveSlider<T extends LiveTarget>(
+  resolve: () => T | undefined,
+  build: (target: T, amount: number) => Command,
+) {
+  let session: { target: T; step: number; staged: readonly StagedEdit[] } | null = null
+  return {
+    preview(amount: number): boolean {
+      const ui = useUi.getState()
+      if (ui.rigSetup || ui.transformDraft) return false
+      const { history, playhead } = editor.getState()
+      const live =
+        session &&
+        history.current === session.step &&
+        playhead.clipId === session.target.clip.id &&
+        playhead.frame === session.target.frame
+      const staged = live ? session!.staged : ui.unkeyedTransforms
+      if (live) editor.undo()
+      const target = live ? session!.target : resolve()
+      if (!target || activeClip()?.id !== target.clip.id) {
+        session = null
+        return false
+      }
+      const kept = staged.filter((edit) => !keys(target, edit))
+      ui.setPlaying(false)
+      try {
+        editor.run(build(target, amount))
+      } catch (error) {
+        session = null
+        ui.setError(error instanceof Error ? error.message : String(error))
+        return false
+      }
+      if (kept.length) useUi.getState().setUnkeyedTransforms(kept)
+      session = { target, step: editor.getState().history.current, staged }
+      return true
+    },
+    /** Takes the drag's preview back, leaving the clip and staged edits as the drag found them. */
+    cancel(): void {
+      if (session && editor.getState().history.current === session.step) {
+        editor.undo()
+        editor.discardRedo()
+        useUi.getState().setUnkeyedTransforms(session.staged)
+      }
+      session = null
+    },
+    /** Ends the drag, so the next change is its own undo step. */
+    end(): void {
+      session = null
+    },
+  }
+}
 
-/**
- * Tween the target to `bias`. Calls during one drag replace each other, so the drag lands as
- * one undo step and the viewport, timeline and graph follow it live.
- */
+const tween = liveSlider(() => tweenTarget(), tweenCommand)
+
+/** Tween the target to `bias`, live while the dial drags. */
 export function previewTween(bias: number): boolean {
-  const ui = useUi.getState()
-  if (ui.rigSetup || ui.transformDraft) return false
-  const { history, playhead } = editor.getState()
-  const live =
-    session &&
-    history.current === session.step &&
-    playhead.clipId === session.target.clip.id &&
-    playhead.frame === session.target.frame
-  const staged = live ? session!.staged : ui.unkeyedTransforms
-  if (live) editor.undo()
-  const target = live ? session!.target : tweenTarget()
-  if (!target || activeClip()?.id !== target.clip.id) {
-    session = null
-    return false
-  }
-  const kept = staged.filter((edit) => !tweens(target, edit))
-  ui.setPlaying(false)
-  try {
-    editor.run(tweenCommand(target, bias))
-  } catch (error) {
-    session = null
-    ui.setError(error instanceof Error ? error.message : String(error))
-    return false
-  }
-  // Writing the clip drops the object's staged edits: keep the ones the tween did not key.
-  if (kept.length) useUi.getState().setUnkeyedTransforms(kept)
-  session = { target, step: editor.getState().history.current, staged }
-  return true
+  return tween.preview(bias)
 }
 
 /** Ends the drag, so the next change is its own undo step. */
 export function endTween(): void {
-  session = null
+  tween.end()
 }

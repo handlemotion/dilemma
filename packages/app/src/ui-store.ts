@@ -258,6 +258,9 @@ interface UiState {
   /** The Tween dial while it is dragged, from -100 (the previous key) to 100 (the next). */
   tweenDrag: number | null
   setTweenDrag(value: number | null): void
+  /** The Overshoot and Anticipate dial's value while it drags, in percent of the move. */
+  accentDrag: number | null
+  setAccentDrag(value: number | null): void
   unkeyedTransforms: readonly TransformPreview[]
   /** The pose Copy Pose took, for Paste Pose. */
   poseClipboard: PoseClipboard | null
@@ -401,6 +404,8 @@ export const useUi = create<UiState>((set) => ({
   setOnionSkin: (settings) => set((s) => ({ onionSkin: { ...s.onionSkin, ...settings } })),
   tweenDrag: null,
   setTweenDrag: (tweenDrag) => set({ tweenDrag }),
+  accentDrag: null,
+  setAccentDrag: (accentDrag) => set({ accentDrag }),
   unkeyedTransforms: [],
   poseClipboard: null,
   setPoseClipboard: (poseClipboard) => set({ poseClipboard }),

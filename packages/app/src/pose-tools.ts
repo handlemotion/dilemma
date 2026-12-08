@@ -48,6 +48,7 @@ import { activeClip, limbJoints, runKey } from './animation.ts'
 import { bakeLimbDrag, bakesToFk } from './bake.ts'
 import {
   channelGroups,
+  controlChannels,
   curveEditCommand,
   groupKey,
   jointChannels,
@@ -163,7 +164,7 @@ function localTransform(pose: Pose, joint: number, mode: 'all' | 'rotation'): Tr
 }
 
 /** A control's own channel value: local for the hips, chest and head, world for IK handles. */
-function controlValue(
+export function controlValue(
   skeleton: CompiledSkeleton,
   pose: Pose,
   control: BuiltinControlId,
@@ -362,6 +363,11 @@ function holdTarget(state: EditorState) {
     else
       for (const axis of CURVE_AXES) channels.push({ layerId, joint, property: 'rotations', axis })
   }
+  for (const control of parts.controls) {
+    if (!clip.controls?.[control]?.curves) continue
+    const joint = controlJoint(target.character.skeleton, target.character.rig, control)
+    if (joint !== undefined) channels.push(...controlChannels(control, joint))
+  }
   const groups = channelGroups(clip, channels)
   const edits = new Map<string, ChannelEdit>()
   for (const channel of channels) {
@@ -376,7 +382,7 @@ function holdTarget(state: EditorState) {
   const controls = parts.controls.flatMap((control): ControlKey[] => {
     const channel = clip.controls?.[control]
     const stride = controlKind(control) === 'rotation' ? 4 : 3
-    const value = channel && holdSampledValue(channel, stride, frame)
+    const value = channel && !channel.curves && holdSampledValue(channel, stride, frame)
     return value ? [{ channel: 'control', control, value: value as Vec3 | Quat }] : []
   })
   if (!edits.size && !controls.length) return undefined
@@ -406,7 +412,8 @@ export function holdPose(state = editor.getState()): void {
     ({ joint, key }) =>
       joint.characterId !== target.character.id ||
       (key.channel === 'control'
-        ? !controls.some(({ control }) => control === key.control)
+        ? !controls.some(({ control }) => control === key.control) &&
+          !edits.some((edit) => edit.property === key.control)
         : !held(joint.joint, key.channel)),
   )
   ui.setPlaying(false)

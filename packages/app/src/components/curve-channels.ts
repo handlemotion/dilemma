@@ -1,5 +1,8 @@
 import {
   axisCurves,
+  channelControl,
+  propertyControl,
+  rotationProperty,
   clipForLayer,
   CURVE_AXES,
   curveValue,
@@ -13,6 +16,7 @@ import {
   type Clip,
   type Command,
   type CurveAxis,
+  type ControlId,
   type CurveKey,
   type KeyChannel,
   type KeyProperty,
@@ -119,9 +123,17 @@ export function rowChannels(
   if (row.id === 'ik' && row.joint !== null) {
     return CURVE_AXES.map((axis) => ({ layerId, joint: row.joint!, property: 'ikTarget', axis }))
   }
+  if (row.id.startsWith('control:') && row.control && row.joint !== null)
+    return controlChannels(row.control, row.joint)
   if (row.id.startsWith('joint:') && row.joint !== null)
     return jointChannels(clip, row.joint, layerId)
   return []
+}
+
+/** A control's X, Y and Z curves. Control keys live on the clip, outside its layers. */
+export function controlChannels(id: ControlId, joint: number): CurveChannel[] {
+  const property = channelControl(id)
+  return property ? CURVE_AXES.map((axis) => ({ layerId: undefined, joint, property, axis })) : []
 }
 
 export function uniqueChannels(channels: readonly CurveChannel[]): CurveChannel[] {
@@ -192,19 +204,19 @@ export function channelValue(
   const key = groupKey(channel)
   const edited = draft.find((edit) => groupKey(edit) === key)
   const keys = edited ? edited.curves[axis] : channelGroups(clip, [channel]).get(key)!.curves[axis]
-  const fallback =
-    property === 'rotations'
-      ? rotationAxes(rest.rotation)[axis]
-      : property === 'scales'
-        ? rest.scale[axis]
-        : property === 'translations'
-          ? rest.translation[axis]
-          : 0
+  const control = propertyControl(property)
+  const fallback = rotationProperty(property)
+    ? rotationAxes(rest.rotation)[axis]
+    : property === 'scales'
+      ? rest.scale[axis]
+      : property === 'translations' || control === 'spine/hips'
+        ? rest.translation[axis]
+        : 0
   return curveValue(keys, frame) ?? fallback
 }
 
 export function formatChannelValue(property: KeyProperty, value: number): string {
-  if (property === 'rotations') return `${value.toFixed(1)}°`
+  if (rotationProperty(property)) return `${value.toFixed(1)}°`
   if (property === 'scales') return value.toFixed(2)
   return `${value.toFixed(2)} m`
 }

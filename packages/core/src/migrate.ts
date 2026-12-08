@@ -33,6 +33,8 @@ import { validShots } from './sequence.ts'
 const channels = ['translations', 'rotations', 'scales'] as const
 
 const migrations: Record<number, (doc: Record<string, unknown>) => Record<string, unknown>> = {
+  // Version 15 lets rig controls hold editable curves. Older control keys stay sampled.
+  14: (doc) => doc,
   // Version 14 lets a rig hold FK chains, such as fingers and tails. Older rigs have none.
   13: (doc) => doc,
   // Version 13 adds the edit. An older scene becomes one shot spanning its whole timeline.
@@ -384,7 +386,7 @@ function validateDocument(doc: Record<string, unknown>): void {
         if (
           !control ||
           controlKind(control) === 'fk' ||
-          !validateChannel(channel, controlKind(control) === 'rotation' ? 4 : 3, start, end, false)
+          !validateChannel(channel, controlKind(control) === 'rotation' ? 4 : 3, start, end)
         )
           invalid()
       }

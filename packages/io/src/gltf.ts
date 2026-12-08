@@ -75,7 +75,8 @@ export function fromGltf(gltf: GLTF, uri: string, options: ImportOptions = {}): 
   root.traverse((o) => saved.push([o, o.position.clone(), o.quaternion.clone(), o.scale.clone()]))
 
   const clips = gltf.animations.map((animation, ci) => {
-    const fps = options.fps ?? guessFps(animation.tracks.flatMap((t) => Array.from(t.times)))
+    const times = animation.tracks.flatMap((t) => Array.from(t.times))
+    const fps = options.fps ?? storedFps(animation.userData['fps'], times) ?? guessFps(times)
     return bakeClip(root, jointNodes, parents, joints, animation, fps, `${id}:clip${ci}`, id)
   })
 
@@ -219,10 +220,18 @@ const FPS_CANDIDATES = [30, 24, 25, 60, 48, 50, 120]
 /** The first frame rate in FPS_CANDIDATES that puts every key time on an integer frame. */
 export function guessFps(times: number[]): number {
   if (times.length === 0) return 30
-  for (const fps of FPS_CANDIDATES) {
-    if (times.every((time) => Math.abs(time * fps - Math.round(time * fps)) < 1e-3)) return fps
-  }
-  return 30
+  return FPS_CANDIDATES.find((fps) => onFrames(times, fps)) ?? 30
+}
+
+/** The rate a Dilemma export keeps in the animation's extras, when every key lands on its frames. */
+function storedFps(fps: unknown, times: number[]): number | undefined {
+  return typeof fps === 'number' && Number.isFinite(fps) && fps > 0 && onFrames(times, fps)
+    ? fps
+    : undefined
+}
+
+function onFrames(times: number[], fps: number): boolean {
+  return times.every((time) => Math.abs(time * fps - Math.round(time * fps)) < 1e-3)
 }
 
 function fileName(uri: string): string {

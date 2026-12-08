@@ -877,34 +877,39 @@ const BODY_SOLVE_KNOWN = new Set([1541, 4633, 7306, 9595])
 const SCENES = Number(process.env.KEY_ROUNDTRIP_SCENES ?? 300)
 const ONLY = process.env.KEY_ROUNDTRIP_SEED
 
-it('keys what the viewport shows, for many random scenes and edits', () => {
-  const seeds = ONLY ? [Number(ONLY)] : Array.from({ length: SCENES }, (_, i) => i + 1)
-  const failures: Outcome[] = []
-  for (const seed of seeds) {
-    const outcome = roundTrip(seed)
-    if (outcome && !BODY_SOLVE_KNOWN.has(seed)) failures.push(outcome)
-    editor.load(emptyDocument())
-    useUi.setState(useUi.getInitialState())
-  }
-  if (sensitive.length)
-    console.info("Within the body solve's rounding response: seeds " + sensitive.join(', '))
-  expect(
-    failures.map(
-      (f) =>
-        'seed ' +
-        f.seed +
-        ': ' +
-        f.edit +
-        ' | ' +
-        f.scene +
-        ' | off by ' +
-        f.error.toExponential(2) +
-        ' at ' +
-        f.where +
-        (f.notice ? ' | notice: ' + f.notice : ''),
-    ),
-  ).toEqual([])
-})
+it(
+  'keys what the viewport shows, for many random scenes and edits',
+  () => {
+    const seeds = ONLY ? [Number(ONLY)] : Array.from({ length: SCENES }, (_, i) => i + 1)
+    const failures: Outcome[] = []
+    for (const seed of seeds) {
+      const outcome = roundTrip(seed)
+      if (outcome && !BODY_SOLVE_KNOWN.has(seed)) failures.push(outcome)
+      editor.load(emptyDocument())
+      useUi.setState(useUi.getInitialState())
+    }
+    if (sensitive.length)
+      console.info("Within the body solve's rounding response: seeds " + sensitive.join(', '))
+    expect(
+      failures.map(
+        (f) =>
+          'seed ' +
+          f.seed +
+          ': ' +
+          f.edit +
+          ' | ' +
+          f.scene +
+          ' | off by ' +
+          f.error.toExponential(2) +
+          ' at ' +
+          f.where +
+          (f.notice ? ' | notice: ' + f.notice : ''),
+      ),
+    ).toEqual([])
+    // A scene takes about 2 ms, so a run sized by KEY_ROUNDTRIP_SCENES gets time to match.
+  },
+  Math.max(5_000, SCENES * 10),
+)
 
 /** The smallest scenes that caught each bug, kept as their own cases. */
 it.each([

@@ -1,5 +1,14 @@
 import { expect, it } from 'vitest'
-import { DOCUMENT_VERSION, type Skeleton } from './document.ts'
+import { setRig } from './commands.ts'
+import {
+  DOCUMENT_VERSION,
+  emptyDocument,
+  type Clip,
+  type Quat,
+  type Skeleton,
+  type Vec3,
+} from './document.ts'
+import { Editor } from './editor.ts'
 import {
   buildRig,
   controlLabel,
@@ -219,4 +228,46 @@ it('loads a version-18 rig as typed components', () => {
       'leg.L/ik': 12,
     }),
   )
+})
+
+it('drops keys, pins and contacts on a removed limb when refitting, and undo restores them', () => {
+  const picks = { 'spine/hips': 1, 'arm.L/ik': 9, 'leg.L/ik': 12 } as const
+  const pin = { position: [0, 0, 0] as Vec3, rotation: [0, 0, 0, 1] as Quat }
+  const clip: Clip = {
+    id: 'walk',
+    name: 'walk',
+    characterId: 'a',
+    fps: 30,
+    start: 0,
+    end: 10,
+    tracks: [],
+    controls: {
+      'spine/hips': { frames: [0], values: [0, 1, 0] },
+      'arm.L/pole': { frames: [2], values: [0, 1, 1] },
+    },
+    pins: { 'arm.L/ik': pin },
+    contacts: [{ id: 'plant', effector: 'leg.L/ik', start: 2, end: 5, anchor: pin }],
+  }
+  const editor = new Editor({
+    ...emptyDocument(),
+    characters: [
+      {
+        id: 'a',
+        name: 'a',
+        source: { uri: 'a.glb' },
+        skeleton: humanoid,
+        rig: buildRig(humanoid, picks),
+      },
+    ],
+    clips: [clip],
+  })
+  editor.run(setRig('a', buildRig(humanoid, { 'spine/hips': 1, 'leg.L/ik': 12 })))
+  const saved = JSON.parse(JSON.stringify(editor.getState().doc))
+  expect(saved.clips[0].controls).toEqual({ 'spine/hips': { frames: [0], values: [0, 1, 0] } })
+  expect(saved.clips[0].pins).toEqual({})
+  expect(saved.clips[0].contacts).toEqual(clip.contacts)
+  // The refit project still loads.
+  expect(migrate(saved).clips[0]).toEqual(saved.clips[0])
+  editor.undo()
+  expect(editor.getState().doc.clips[0]).toBe(clip)
 })

@@ -29,6 +29,9 @@ import {
   controlLabel,
   controlKind,
   LOOK_CONTROL,
+  handEffector,
+  rigControls,
+  rigEffectors,
   rigProblem,
   type ControlId,
   type Effector,
@@ -127,7 +130,15 @@ export function addCharacter(character: Character, clips: Clip[] = []): Command 
   }
 }
 
+/**
+ * Fit a character's rig. Keys, pins and contacts on controls the new rig no longer has are
+ * dropped in the same step, and undo brings them back with the old rig.
+ */
 export function setRig(id: string, rig: Rig | undefined): Command {
+  return fitRig(id, rig)
+}
+
+function fitRig(id: string, rig: Rig | undefined, restore?: readonly Clip[]): Command {
   return {
     label: 'Confirm rig',
     apply(doc) {
@@ -141,9 +152,42 @@ export function setRig(id: string, rig: Rig | undefined): Command {
       else delete updated.rig
       const characters = [...doc.characters]
       characters[index] = updated
-      return { doc: { ...doc, characters }, inverse: setRig(id, character.rig) }
+      const clips = doc.clips.map((clip) =>
+        restore
+          ? (restore.find((entry) => entry.id === clip.id) ?? clip)
+          : clip.characterId === id
+            ? clipForRig(clip, rig)
+            : clip,
+      )
+      const changed = doc.clips.filter((clip, i) => clips[i] !== clip)
+      return { doc: { ...doc, characters, clips }, inverse: fitRig(id, character.rig, changed) }
     },
   }
+}
+
+/** The clip without keys, pins or contacts on controls the rig lacks. Unchanged, the same clip. */
+export function clipForRig(clip: Clip, rig: Rig | undefined): Clip {
+  const controls = new Set<string>(rigControls(rig).filter((id) => controlKind(id) !== 'fk'))
+  const effectors = new Set<string>(rigEffectors(rig))
+  const keys = Object.entries(clip.controls ?? {})
+  const pins = Object.entries(clip.pins ?? {})
+  const contacts = clip.contacts?.filter(
+    ({ effector, prop }) =>
+      effectors.has(effector) && handEffector(rig, effector) === Boolean(prop),
+  )
+  const keptKeys = keys.filter(([id]) => controls.has(id))
+  const keptPins = pins.filter(([id]) => effectors.has(id))
+  if (
+    keptKeys.length === keys.length &&
+    keptPins.length === pins.length &&
+    contacts?.length === clip.contacts?.length
+  )
+    return clip
+  const next = { ...clip }
+  if (clip.controls) next.controls = Object.fromEntries(keptKeys)
+  if (clip.pins) next.pins = Object.fromEntries(keptPins)
+  if (contacts) next.contacts = contacts
+  return next
 }
 
 export function setCharacterHidden(id: string, hidden: boolean): Command {

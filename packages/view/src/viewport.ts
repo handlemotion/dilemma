@@ -248,7 +248,8 @@ export class Viewport {
   private last = performance.now()
   private entries = new Map<string, Entry>()
   private assets: ReadonlyMap<string, ViewCharacter> = new Map()
-  private clips = new WeakMap<Clip, CompiledClip>()
+  /** Compiled clips, with the control layout they were indexed against. A refit rig gets a new one. */
+  private clips = new WeakMap<Clip, { layout: readonly ControlId[]; compiled: CompiledClip }>()
   /** The frame `solveFrame` is on, where a prop's parent is already solved. */
   private solving = 0
   private state: EditorState | null = null
@@ -1209,11 +1210,11 @@ export class Viewport {
   }
 
   private compiled(clip: Clip, entry: Entry): CompiledClip {
-    let compiled = this.clips.get(clip)
-    if (!compiled) {
-      compiled = compileClip(clip, entry.skeleton)
-      this.clips.set(clip, compiled)
-    }
+    const cached = this.clips.get(clip)
+    // Controls, pins and contacts are indexed by the rig's layout, so a refit compiles again.
+    if (cached?.layout === entry.skeleton.controlIds) return cached.compiled
+    const compiled = compileClip(clip, entry.skeleton)
+    this.clips.set(clip, { layout: entry.skeleton.controlIds, compiled })
     return compiled
   }
 

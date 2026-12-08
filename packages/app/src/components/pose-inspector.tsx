@@ -7,6 +7,10 @@ import {
   rigChains,
   EFFECTORS,
   isEffector,
+  LOOK_CONTROL,
+  lookWeightAt,
+  MAX_CONTACT_BLEND,
+  CONTACT_TRANSITION_FRAMES,
   type Clip,
   type Contact,
   selectedControl,
@@ -15,6 +19,7 @@ import {
 } from '@dilemma/core'
 import {
   editEffectorContact,
+  keyLookWeight,
   selectJoints,
   selectedContact,
   toggleEffectorPin,
@@ -28,7 +33,7 @@ import { NumberField } from './number-field.tsx'
 import { contactBounds } from './timeline-contacts.ts'
 
 const groups = [
-  { name: 'Body', controls: ['spine/hips', 'spine/chest', 'neck/head'] },
+  { name: 'Body', controls: ['spine/hips', 'spine/chest', 'neck/head', 'neck/look'] },
   { name: 'Hands', controls: ['arm.L/ik', 'arm.R/ik'] },
   { name: 'Feet', controls: ['leg.L/ik', 'leg.R/ik'] },
 ] as const
@@ -147,6 +152,20 @@ export function PoseInspector({ character }: { character: Character }) {
         </div>
       )}
       {clip && contact && <ContactProperties key={contact.id} clip={clip} contact={contact} />}
+      {selected === LOOK_CONTROL && (
+        <div role="group" aria-label="Look weight" className="px-2">
+          <h3 className="pb-0.5 text-[11px] font-medium text-muted">Look weight</h3>
+          <NumberField
+            label="Look weight"
+            value={lookWeightAt(clip, playhead.frame)}
+            min={0}
+            max={1}
+            step={0.05}
+            decimals={2}
+            onCommit={(weight) => keyLookWeight(character.id, weight)}
+          />
+        </div>
+      )}
       {effector && (
         <div role="group" aria-label="Bend direction">
           <h3 className="px-2 pb-0.5 text-[11px] font-medium text-muted">Bend direction</h3>
@@ -198,6 +217,28 @@ function ContactProperties({ clip, contact }: { clip: Clip; contact: Contact }) 
             min={contact.start}
             max={bounds.end}
             onCommit={(end) => edit({ end })}
+          />
+        </div>
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <div>
+          <span className="text-[11px] text-muted">Blend in</span>
+          <NumberField
+            label="Blend in"
+            value={contact.blendIn ?? CONTACT_TRANSITION_FRAMES}
+            min={0}
+            max={MAX_CONTACT_BLEND}
+            onCommit={(blendIn) => edit({ blendIn })}
+          />
+        </div>
+        <div>
+          <span className="text-[11px] text-muted">Blend out</span>
+          <NumberField
+            label="Blend out"
+            value={contact.blendOut ?? CONTACT_TRANSITION_FRAMES}
+            min={0}
+            max={MAX_CONTACT_BLEND}
+            onCommit={(blendOut) => edit({ blendOut })}
           />
         </div>
       </div>

@@ -42,6 +42,7 @@ function humanoid(count = 12) {
       'leg.L/ik': 3,
       'leg.R/ik': 6,
       'arm.R/ik': 11,
+      ...(count > 12 && { 'neck/head': 12 }),
     }),
   )
 }
@@ -119,7 +120,9 @@ describe('coupled IK and contacts', () => {
         controls: {
           'spine/hips': { frames: [0, 15, 30], values: [0, 1, 0, 0, 0.95, 0.06, 0, 1, 0] },
           'arm.R/ik': { frames: [0, 15, 30], values: [0.66, 1.31, 0, ...reach, 0.66, 1.31, 0] },
+          'neck/look': { frames: [0, 30], values: [-0.5, 1.6, 1, 0.8, 1.7, 0.6] },
         },
+        lookWeight: [{ frame: 0, value: 0.8, interpolation: 'linear' }],
         pins: {
           'leg.L/ik': { position: left, rotation: [...identity] },
           'leg.R/ik': { position: right, rotation: [...identity] },

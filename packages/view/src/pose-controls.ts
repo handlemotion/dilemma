@@ -3,6 +3,7 @@ import {
   controlLimb,
   isChainControl,
   isEffector,
+  LOOK_CONTROL,
   type ControlId,
   type JointRef,
 } from '@dilemma/core'
@@ -86,12 +87,26 @@ function locator(): number[] {
   return points
 }
 
-const shapes = { circle: circle(), cube: cube(), sole: sole(), locator: locator() }
+/** A ring with a crosshair through it, flat in the XZ plane, for where the head looks. */
+function sight(): number[] {
+  const points = circle(32)
+  for (const [x, z] of [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+  ] as const)
+    points.push(x * 0.45, 0, z * 0.45, x * 1.45, 0, z * 1.45)
+  return points
+}
+
+const shapes = { circle: circle(), cube: cube(), sole: sole(), locator: locator(), sight: sight() }
 type Shape = keyof typeof shapes
 
 function shapeFor(id: ControlId): Shape {
   const kind = controlKind(id)
   if (kind === 'bend') return 'locator'
+  if (id === LOOK_CONTROL) return 'sight'
   if (kind === 'target') return id.startsWith('arm') ? 'cube' : 'sole'
   return 'circle'
 }
@@ -156,6 +171,16 @@ export class PoseControls {
     depthWrite: false,
     allowOverride: false,
   })
+  /** The line from the head to the target it is turning toward. */
+  private sightline = new Line(
+    new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array(6), 3)),
+    new LineBasicMaterial({
+      color: '#d9a400',
+      transparent: true,
+      opacity: 0.55,
+      allowOverride: false,
+    }),
+  )
   private markers: Marker[]
   private children: number[][]
   private center = new Vector3()
@@ -176,6 +201,9 @@ export class PoseControls {
     private skeleton: CompiledSkeleton,
   ) {
     this.group.visible = false
+    this.sightline.visible = false
+    this.sightline.frustumCulled = false
+    this.group.add(this.sightline)
     this.children = Array.from({ length: skeleton.count }, () => [])
     for (let joint = 0; joint < skeleton.count; joint++) {
       const parent = skeleton.parents[joint]!
@@ -222,6 +250,7 @@ export class PoseControls {
     this.group.visible = show && height > 0
     if (!this.group.visible) return
     this.unit = this.forearm(pose)
+    this.sightline.visible = false
     for (const marker of this.markers) {
       const { id, index, stroke, tether } = marker
       const joint = this.skeleton.controls[index]!
@@ -240,6 +269,15 @@ export class PoseControls {
           points.setXYZ(1, this.b.x, this.b.y, this.b.z)
           points.needsUpdate = true
         }
+      }
+      if (id === LOOK_CONTROL && pose.look.weight > 0) {
+        const points = this.sightline.geometry.getAttribute('position')
+        this.a.fromArray(pose.world, joint * WORLD_STRIDE + 12)
+        this.b.fromArray(pose.controlPositions, index * 3)
+        points.setXYZ(0, this.a.x, this.a.y, this.a.z)
+        points.setXYZ(1, this.b.x, this.b.y, this.b.z)
+        points.needsUpdate = true
+        this.sightline.visible = true
       }
       const active = selected === id
       stroke.material = active
@@ -287,6 +325,13 @@ export class PoseControls {
       center.fromArray(pose.controlPositions, index * 3)
       this.rotation.identity()
       size = this.unit * 0.09
+    } else if (id === LOOK_CONTROL) {
+      // The sight faces the head it aims.
+      center.fromArray(pose.controlPositions, index * 3)
+      this.axisY.subVectors(this.position(this.a, pose, joint), center)
+      if (this.axisY.lengthSq() < 1e-12) this.axisY.set(0, 0, -1)
+      this.rotation.setFromUnitVectors(this.up, this.axisY.normalize())
+      size = this.unit * 0.25
     } else if (kind === 'target' && id.startsWith('arm')) {
       center.fromArray(pose.controlPositions, index * 3)
       this.jointFrame(pose, joint)
@@ -478,6 +523,8 @@ export class PoseControls {
   dispose(): void {
     for (const geometry of this.geometries.values()) geometry.dispose()
     for (const { tether } of this.markers) tether?.geometry.dispose()
+    this.sightline.geometry.dispose()
+    this.sightline.material.dispose()
     for (const material of Object.values(this.materials)) material.dispose()
     this.tetherMaterial.dispose()
   }

@@ -5,6 +5,7 @@ import {
   controlKind,
   propertyControl,
   isBuiltinControl,
+  isEffector,
   curveTweenBias,
   findCharacter,
   groupCommands,
@@ -157,7 +158,7 @@ export function pickChannels(
           channels.push(...rotations(limbJoint))
       else if (isBuiltinControl(control)) {
         controls.push(control)
-        if (kind === 'translation' || kind === 'target') channels.push(...rotations(joint))
+        if (kind === 'translation' || isEffector(control)) channels.push(...rotations(joint))
       }
     }
   }

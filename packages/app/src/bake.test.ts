@@ -12,7 +12,8 @@ import { bakeLimbDrag, bakesToFk } from './bake.ts'
 
 type Vec3 = [number, number, number]
 
-function character(): Character {
+/** A biped with a right arm. `head` adds a head above the chest and fits it to the rig. */
+function character(head = false): Character {
   const joints: [parent: number, translation: Vec3][] = [
     [-1, [0, 1, 0]],
     [0, [-0.16, 0, 0]],
@@ -26,6 +27,7 @@ function character(): Character {
     [8, [0.16, 0, 0]],
     [9, [0.27, -0.08, 0.07]],
     [10, [0.23, -0.07, -0.07]],
+    ...(head ? [[8, [0, 0.25, 0]] as [number, Vec3]] : []),
   ]
   const skeleton: Skeleton = {
     joints: joints.map(([parent, translation], index) => ({
@@ -41,6 +43,7 @@ function character(): Character {
     'leg.L/ik': 3,
     'leg.R/ik': 6,
     'arm.R/ik': 11,
+    ...(head && { 'neck/head': 12 }),
   })
   return { id: 'c', name: 'C', source: { uri: 'c.glb' }, skeleton, rig }
 }
@@ -54,14 +57,14 @@ function solved(target: Character, source: Clip | undefined, frame: number) {
   return { skeleton, pose }
 }
 
-function withKeys(keys: ReturnType<typeof bakeLimbDrag>['keys']): Clip {
+function withKeys(keys: ReturnType<typeof bakeLimbDrag>['keys'], base = clip): Clip {
   const tracks = new Map<number, Clip['tracks'][number]>()
   for (const { joint, key } of keys) {
     const track = tracks.get(joint) ?? { joint }
     track[key.channel as 'rotations' | 'translations'] = { frames: [4], values: [...key.value] }
     tracks.set(joint, track)
   }
-  return { ...clip, tracks: [...tracks.values()] }
+  return { ...base, tracks: [...tracks.values()] }
 }
 
 it('bakes a hand drag into FK keys that play back the dragged pose', () => {
@@ -90,6 +93,42 @@ it('bakes a hand drag into FK keys that play back the dragged pose', () => {
     pose.world[o + 2]! - goal[2],
   )
   expect(reached).toBeLessThan(1e-3)
+})
+
+it('leaves the look turn out of a limb drag, so playback matches the drag', () => {
+  const target = character(true)
+  // Half a turn toward a target off to the side: the solve adds this on top of the head's keys.
+  const looking: Clip = {
+    ...clip,
+    controls: { 'neck/look': { frames: [0], values: [0.8, 1.6, 0.4] } },
+    lookWeight: [{ frame: 0, value: 0.5, interpolation: 'linear' }],
+  }
+  const { pose: before } = solved(target, looking, 4)
+  const hand = CONTROL_IDS.indexOf('arm.R/ik')
+  // Far enough that the chest leans into the reach and carries the head with it.
+  const goal: Vec3 = [
+    before.controlPositions[hand * 3]! + 0.3,
+    before.controlPositions[hand * 3 + 1]! + 0.45,
+    before.controlPositions[hand * 3 + 2]! + 0.35,
+  ]
+  const drag = { joint: 11, key: { channel: 'control', control: 'arm.R/ik', value: goal } } as const
+  const skeleton = compileSkeleton(target.skeleton, target.rig)
+  const preview = createPose(skeleton)
+  solvePose(
+    skeleton,
+    compileClip(looking, skeleton.count),
+    4,
+    preview,
+    compilePosePreview(skeleton.count, [drag]),
+  )
+  const baked = bakeLimbDrag(target, looking, 4, [], drag)
+  expect(baked.keys.some(({ joint }) => joint === 8)).toBe(true)
+  expect(baked.keys.some(({ joint }) => joint === 12)).toBe(false)
+
+  const { pose } = solved(target, withKeys(baked.keys, looking), 4)
+  // The head's world rotation columns, as the drag showed them.
+  for (let i = 12 * 16; i < 12 * 16 + 11; i++)
+    expect(pose.world[i]).toBeCloseTo(preview.world[i]!, 6)
 })
 
 it('lets an FK edit and an IK drag share the same rotation track', () => {

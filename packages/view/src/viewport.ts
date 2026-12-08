@@ -730,12 +730,8 @@ export class Viewport {
         this.entries.delete(id)
       } else if (next.rig !== entry.character.rig) {
         entry.character = next
-        const compiled = compileSkeleton(next.skeleton, next.rig)
-        entry.skeleton.controlIds = compiled.controlIds
-        entry.skeleton.controls = compiled.controls
-        entry.skeleton.bodyJoints = compiled.bodyJoints
-        entry.skeleton.probeJoints = compiled.probeJoints
-        entry.skeleton.probeStarts = compiled.probeStarts
+        // The overlay holds this skeleton, so the refit lands in place, rig-derived fields and all.
+        Object.assign(entry.skeleton, compileSkeleton(next.skeleton, next.rig))
         entry.pose = createPose(entry.skeleton)
         // Chains add or drop rings, so the controls are drawn again from the new list.
         this.scene.remove(entry.controls.group)

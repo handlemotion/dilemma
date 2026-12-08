@@ -7,7 +7,7 @@
 import type { Contact } from './contact.ts'
 import type { BuiltinControlId, Effector, FkControl, Rig } from './rig.ts'
 
-export const DOCUMENT_VERSION = 16
+export const DOCUMENT_VERSION = 17
 
 export type Vec3 = [number, number, number]
 export type Quat = [number, number, number, number]
@@ -154,6 +154,11 @@ export interface Clip {
   controls?: Partial<Record<BuiltinControlId, KeyChannel>>
   pins?: Partial<Record<Effector, EffectorPin>>
   contacts?: Contact[]
+  /**
+   * How far the head turns toward the look target, from 0 to 1. A weight is one number, so it
+   * is one curve. Absent means 1 wherever the look target has keys.
+   */
+  lookWeight?: CurveKey[]
 }
 
 export type SceneTiming = Pick<Clip, 'fps' | 'start' | 'end'>
@@ -232,7 +237,13 @@ export function layerTransformClips(clips: Clip[]): Clip[] {
   const result: Clip[] = []
   for (const clip of clips) {
     const standalone = (source: Clip) =>
-      Boolean(source.limb || source.controls || source.pins || source.contacts?.length)
+      Boolean(
+        source.limb ||
+        source.controls ||
+        source.pins ||
+        source.contacts?.length ||
+        source.lookWeight?.length,
+      )
     const anchor = result.find(
       (item) => item.characterId === clip.characterId && item.fps === clip.fps && !standalone(item),
     )

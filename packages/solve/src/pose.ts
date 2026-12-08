@@ -3,12 +3,13 @@ import {
   CONTROL_IDS,
   EFFECTORS,
   FK_CONTROLS,
+  LOOK_CONTROL,
   rotationAxis,
   type PoseKey,
 } from '@dilemma/core'
 import { sampleContact, blendRotation } from './contacts.ts'
 import { solveBody } from './body.ts'
-import { applyLimb, canSolveLimb, multiplyQuaternion } from './limb.ts'
+import { applyLimb, canSolveLimb, multiplyQuaternion, rotate } from './limb.ts'
 import {
   LOCAL_STRIDE,
   WORLD_STRIDE,
@@ -219,17 +220,127 @@ function solveControls(
     if (bendEdit || bendChannel) controlPositions.set(pole, bendIndex * 3)
     else bendMarker(skeleton, pose, tip, bendIndex * 3)
   }
+  solveLook(skeleton, clip, frame, pose, preview)
   for (let i = 0; i < 3; i++) {
     const joint = skeleton.controls[i]!
     if (joint >= 0) worldPoint(pose, joint, controlPositions, i * 3)
   }
   for (let i = FIRST_FK; i < skeleton.controls.length; i++) {
     const joint = skeleton.controls[i]!
-    if (joint >= 0) worldPoint(pose, joint, controlPositions, i * 3)
+    if (joint >= 0 && i !== LOOK) worldPoint(pose, joint, controlPositions, i * 3)
   }
 }
 
 const FIRST_FK = CONTROL_IDS.indexOf(FK_CONTROLS[0])
+const LOOK = CONTROL_IDS.indexOf(LOOK_CONTROL)
+/** The most the head turns from its authored rotation toward the target. */
+const MAX_LOOK = (80 * Math.PI) / 180
+/** Past this angle the turn eases into MAX_LOOK instead of stopping hard. */
+const LOOK_KNEE = MAX_LOOK * 0.6
+/** The unkeyed look target sits this many neck lengths ahead of the face. */
+const LOOK_REACH = 4
+
+/**
+ * Turn the head's forward axis toward the look target, after the body and limbs have solved.
+ * The turn is measured from the authored head, eased to at most MAX_LOOK and scaled by the
+ * weight. Without keys the target rests ahead of the face, so a first drag starts in place.
+ */
+function solveLook(
+  skeleton: CompiledSkeleton,
+  clip: CompiledClip | null,
+  frame: number,
+  pose: Pose,
+  preview?: PosePreview,
+): void {
+  const head = skeleton.controls[LOOK]!
+  const { look } = pose
+  look.weight = 0
+  if (head < 0) return
+  const { target, forward, axis, rotation, parent, swing } = look
+  for (let i = 0; i < 4; i++) look.authored[i] = pose.local[head * LOCAL_STRIDE + 3 + i]!
+  const neck = skeleton.parents[head]!
+  const offset = head * WORLD_STRIDE + 12
+  jointRotation(skeleton, pose, head, rotation)
+  forward.set(skeleton.lookForward)
+  rotate(forward, rotation)
+
+  const edit = preview?.controls[LOOK]
+  const channel = clip?.controls[LOOK]
+  if (edit) target.set(edit)
+  else {
+    let reach = 0
+    if (neck >= 0) {
+      const n = neck * WORLD_STRIDE + 12
+      reach = Math.hypot(
+        pose.world[offset]! - pose.world[n]!,
+        pose.world[offset + 1]! - pose.world[n + 1]!,
+        pose.world[offset + 2]! - pose.world[n + 2]!,
+      )
+    }
+    reach = reach * LOOK_REACH || 0.5
+    for (let i = 0; i < 3; i++) target[i] = pose.world[offset + i]! + forward[i]! * reach
+    // An axis with no keys holds where the head faces, like a hand's unkeyed axis.
+    if (channel) sampleChannel(channel, frame, target, 0, lerp3)
+  }
+  pose.controlPositions.set(target, LOOK * 3)
+  if (!edit && !channel) return
+
+  let weight = 1
+  if (clip?.lookWeight) weight = Math.min(1, Math.max(0, sampleCurve(clip.lookWeight, frame)!))
+  look.weight = weight
+  if (!weight) return
+
+  for (let i = 0; i < 3; i++) axis[i] = target[i]! - pose.world[offset + i]!
+  const distance = Math.hypot(axis[0]!, axis[1]!, axis[2]!)
+  if (!(distance > 1e-9)) return
+  const cos = Math.min(
+    1,
+    Math.max(
+      -1,
+      (forward[0]! * axis[0]! + forward[1]! * axis[1]! + forward[2]! * axis[2]!) / distance,
+    ),
+  )
+  const angle = Math.acos(cos)
+  // The turn axis is forward × aim. A target straight behind turns the head about world up.
+  const ax = forward[1]! * axis[2]! - forward[2]! * axis[1]!
+  const ay = forward[2]! * axis[0]! - forward[0]! * axis[2]!
+  const az = forward[0]! * axis[1]! - forward[1]! * axis[0]!
+  axis[0] = ax
+  axis[1] = ay
+  axis[2] = az
+  if (Math.hypot(ax, ay, az) <= distance * 1e-9) {
+    if (cos > 0) return
+    axis[0] = -forward[1]! * forward[0]!
+    axis[1] = 1 - forward[1]! * forward[1]!
+    axis[2] = -forward[1]! * forward[2]!
+    if (Math.hypot(axis[0], axis[1], axis[2]) < 1e-9) {
+      axis[0] = 1
+      axis[1] = 0
+      axis[2] = 0
+    }
+  }
+  const size = Math.hypot(axis[0]!, axis[1]!, axis[2]!)
+  const span = MAX_LOOK - LOOK_KNEE
+  const turn =
+    weight *
+    (angle <= LOOK_KNEE ? angle : LOOK_KNEE + span * (1 - Math.exp((LOOK_KNEE - angle) / span)))
+  const sin = Math.sin(turn / 2) / size
+  for (let i = 0; i < 3; i++) swing[i] = axis[i]! * sin
+  swing[3] = Math.cos(turn / 2)
+
+  // A world turn W on a head under parent P is the local turn P⁻¹ W P.
+  if (neck >= 0) jointRotation(skeleton, pose, neck, parent)
+  else {
+    parent.fill(0)
+    parent[3] = 1
+  }
+  multiplyQuaternion(swing, 0, swing, 0, parent, 0)
+  for (let i = 0; i < 3; i++) parent[i] = -parent[i]!
+  multiplyQuaternion(swing, 0, parent, 0, swing, 0)
+  const local = head * LOCAL_STRIDE + 3
+  multiplyQuaternion(pose.local, local, swing, 0, pose.local, local)
+  computeWorld(skeleton, pose)
+}
 
 function worldPoint(pose: Pose, joint: number, out: Float64Array, offset: number): void {
   for (let axis = 0; axis < 3; axis++)

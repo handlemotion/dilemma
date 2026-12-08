@@ -8,6 +8,8 @@ import {
   holdCurveKeys,
   holdSampledValue,
   isBuiltinControl,
+  isEffector,
+  LOOK_CONTROL,
   localFromWorld,
   mirrorControlId,
   mirrorLocal,
@@ -117,7 +119,7 @@ function selectionParts({ character, clip, refs }: PoseTarget): Parts {
       for (const joint of limbJoints(character, control)) add(joint, 'rotation')
     else if (isBuiltinControl(control)) {
       if (!parts.controls.includes(control)) parts.controls.push(control)
-      if (kind === 'translation' || kind === 'target') add(ref.joint, 'rotation')
+      if (kind === 'translation' || isEffector(control)) add(ref.joint, 'rotation')
     }
   }
   return parts
@@ -533,7 +535,8 @@ export function matchWorldTransform(state = editor.getState()): void {
       ]
     }
   }
-  if (kind !== 'bend') {
+  // A bend handle and the look target are points: they take the goal's position alone.
+  if (kind !== 'bend' && control !== LOOK_CONTROL) {
     const preview = [...keys, ...controls.map((key) => ({ joint, key }))]
     const { skeleton, pose } = solveShown(character, clip, frame, preview)
     const rotation = matchLocal(skeleton, pose, joint, world).rotation

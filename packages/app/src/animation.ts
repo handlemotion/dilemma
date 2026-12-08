@@ -19,6 +19,7 @@ import {
   CONTROL_LABELS,
   controlKind,
   controlLabel,
+  controlKeyFrames,
   isBuiltinControl,
   type BuiltinControlId,
   controlLimb,
@@ -46,6 +47,7 @@ import {
   keyChannel,
   setAxisCurves,
   setLimbTargetKey,
+  setLookWeightKey,
   setTransformKeys,
   setCharacterHidden,
   TRANSFORM_CHANNELS,
@@ -511,7 +513,7 @@ export function resetSelection(): void {
     // and, for hands, feet and the hips, their own rotation track below.
     const controlKeys: ControlKey[] = [{ channel: 'control', control, value }]
     const keys: JointKey[] =
-      type === 'translation' || type === 'target'
+      type === 'translation' || isEffector(control)
         ? [{ joint: lead.joint, key: { channel: 'rotations', value: rest.rotation } }]
         : []
     ui.setPlaying(false)
@@ -871,6 +873,24 @@ export function addEffectorContact(): void {
   }
 }
 
+/** Keys how far the head turns toward its look target at the playhead. */
+export function keyLookWeight(characterId: string, weight: number): void {
+  const ui = useUi.getState()
+  if (ui.rigSetup || ui.transformDraft) return
+  const clip = activeClip()
+  const target = clip?.characterId === characterId ? clip.id : blankClip(characterId)
+  const frame = keyFrame()
+  try {
+    ui.setPlaying(false)
+    editor.run(
+      setLookWeightKey(target, frame, weight),
+      typeof target === 'string' ? undefined : { clipId: target.id, frame },
+    )
+  } catch (error) {
+    ui.setError(error instanceof Error ? error.message : String(error))
+  }
+}
+
 export function editEffectorContact(clipId: string, id: string, contact?: Contact): void {
   const ui = useUi.getState()
   try {
@@ -1022,7 +1042,7 @@ function keyDeletion(
     (id) => range.rowId === 'character' || range.rowId === `control:${id}`,
   )
   const hasControlKeys = controls.some((id) =>
-    keyFrames(clip.controls?.[id]).some((frame) => frame >= start && frame <= end),
+    controlKeyFrames(clip, id).some((frame) => frame >= start && frame <= end),
   )
   const limb = range.rowId === 'character' || range.rowId === 'ik'
   const hasLimbKeys =

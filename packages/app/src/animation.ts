@@ -79,6 +79,7 @@ import {
   channelGroups,
   channelId,
   curveEditCommand,
+  eulerFilterEdits,
   groupKey,
   hasPoint,
 } from './components/curve-channels.ts'
@@ -1014,6 +1015,19 @@ export function deleteKeys(): boolean {
   ui.setPlaying(false)
   editor.run(groupCommands('Delete keys', commands))
   ui.setTimelineRange(null)
+  return true
+}
+
+/** Euler-filters the authored rotation curves the graph editor shows, as one undo step. */
+export function filterEulerCurves(): boolean {
+  const ui = useUi.getState()
+  const clip = activeClip()
+  const target = ui.timelineMode === 'curves' ? ui.curveTarget : null
+  if (!clip || target?.clipId !== clip.id) return false
+  const edits = eulerFilterEdits(clip, target.channels)
+  if (!edits.length) return false
+  ui.setPlaying(false)
+  editor.run(curveEditCommand(clip.id, edits, 'Euler filter'))
   return true
 }
 

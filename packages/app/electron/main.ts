@@ -310,6 +310,7 @@ function buildMenu(): void {
           { label: 'Delete Selected Layer', click: () => send('deleteLayer') },
           { label: 'Set Key', click: () => send('keySelection') },
           { label: 'Delete Selected Keys', click: () => send('deleteKeys') },
+          { label: 'Euler Filter', click: () => send('eulerFilter') },
           { type: 'separator' },
           {
             label: 'Toggle Animated Properties Only',

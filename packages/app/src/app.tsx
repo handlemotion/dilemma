@@ -6,6 +6,7 @@ import {
   deleteKeys,
   deleteObjects,
   editSelectedLayer,
+  filterEulerCurves,
   selectedLayers,
   selectJoints,
   keySelection,
@@ -116,6 +117,7 @@ export function App() {
     } else if (action === 'keySelection') keySelection()
     else if (action === 'toggleAnimatedProperties') toggleAnimatedProperties()
     else if (action === 'deleteKeys') deleteKeys()
+    else if (action === 'eulerFilter') filterEulerCurves()
     else if (action === 'togglePlayback') {
       const ui = useUi.getState()
       ui.setPlaying(!ui.playing)

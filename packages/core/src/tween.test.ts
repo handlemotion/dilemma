@@ -1,6 +1,6 @@
-import { expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import type { CurveKey } from './document.ts'
-import { curveTweenBias, tweenCurveKeys, tweenSampledValue } from './tween.ts'
+import { accentCurveKeys, curveTweenBias, tweenCurveKeys, tweenSampledValue } from './tween.ts'
 
 const keys: CurveKey[] = [
   { frame: 0, value: 0, interpolation: 'bezier' },
@@ -49,4 +49,56 @@ it('blends sampled positions and rotations the short way', () => {
   const angle = 2 * Math.acos(Math.abs(rotation[3]!)) * (180 / Math.PI)
   expect(angle).toBeCloseTo(45)
   expect(Math.hypot(...rotation)).toBeCloseTo(1)
+})
+
+function key(frame: number, value: number): CurveKey {
+  return { frame, value, interpolation: 'bezier' }
+}
+
+function values(accented: CurveKey[] | undefined) {
+  return accented?.map(({ frame, value }) => [frame, value])
+}
+
+describe('accentCurveKeys', () => {
+  it('overshoots past the key before, the way the move into it went, and settles back', () => {
+    const poses = [key(0, 0), key(10, 4)]
+    expect(values(accentCurveKeys(poses, 14, 0.25, 0, 40))).toEqual([
+      [0, 0],
+      [10, 4],
+      [14, 5],
+      [18, 4],
+    ])
+    // A pose already after the overshoot is where it settles, so no settle key is added.
+    expect(values(accentCurveKeys([...poses, key(20, 6)], 14, 0.5, 0, 40))).toEqual([
+      [0, 0],
+      [10, 4],
+      [14, 6],
+      [20, 6],
+    ])
+  })
+
+  it('anticipates against the move leaving the key after, winding up from rest', () => {
+    const poses = [key(10, 2), key(20, 6)]
+    expect(values(accentCurveKeys(poses, 6, -0.5, 0, 40))).toEqual([
+      [2, 2],
+      [6, 0],
+      [10, 2],
+      [20, 6],
+    ])
+  })
+
+  it('rewrites an accent already on the frame and keeps settle poses inside the range', () => {
+    const poses = [key(0, 0), key(10, 4), key(14, 5)]
+    expect(values(accentCurveKeys(poses, 14, 0.5, 0, 16))).toEqual([
+      [0, 0],
+      [10, 4],
+      [14, 6],
+    ])
+  })
+
+  it('leaves an axis that does not move, or has no move to accent', () => {
+    expect(accentCurveKeys([key(0, 1), key(10, 1)], 14, 0.5, 0, 40)).toBeUndefined()
+    expect(accentCurveKeys([key(10, 1)], 14, 0.5, 0, 40)).toBeUndefined()
+    expect(accentCurveKeys([key(0, 0), key(10, 4)], 5, -0.5, 0, 40)).toBeUndefined()
+  })
 })

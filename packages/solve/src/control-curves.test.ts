@@ -46,3 +46,45 @@ it('eases a control keyed as curves, and holds axes it has no keys on', () => {
   expect(hipsHeight(keys('bezier'), 5)).toBeCloseTo(0.5)
   expect(hipsHeight(keys('constant'), 9)).toBe(0)
 })
+
+function footClip(controls: Clip['controls']): Clip {
+  return { id: 'c', name: 'c', characterId: 'a', fps: 30, start: 0, end: 10, tracks: [], controls }
+}
+
+it('solves a foot target with a missing axis the same on a fresh or a reused pose', () => {
+  const legs: Skeleton = {
+    joints: [
+      ['root', -1, [0, 0, 0]],
+      ['hips', 0, [0, 1, 0]],
+      ['thigh', 1, [0.1, 0, 0]],
+      ['shin', 2, [0, -0.45, 0]],
+      ['foot', 3, [0, -0.45, 0]],
+    ].map(([name, parent, translation]) => ({
+      id: name as string,
+      name: name as string,
+      parent: parent as number,
+      rest: {
+        translation: translation as [number, number, number],
+        rotation: [0, 0, 0, 1],
+        scale: [1, 1, 1],
+      },
+    })),
+  }
+  const rigged = compileSkeleton(legs, buildRig(legs, { 'spine/hips': 1, 'leg.L/ik': 4 }, true))
+  const partial = compileClip(
+    footClip({
+      'leg.L/ik': { curves: [[{ frame: 0, value: 0.2, interpolation: 'linear' }], [], []] },
+    }),
+    rigged.count,
+  )
+  const fresh = createPose(rigged)
+  solvePose(rigged, partial, 5, fresh)
+  const reused = createPose(rigged)
+  const elsewhere = compileClip(
+    footClip({ 'leg.L/ik': { frames: [0], values: [0.4, 0.6, 0.3] } }),
+    rigged.count,
+  )
+  solvePose(rigged, elsewhere, 5, reused)
+  solvePose(rigged, partial, 5, reused)
+  expect(Array.from(reused.world)).toEqual(Array.from(fresh.world))
+})

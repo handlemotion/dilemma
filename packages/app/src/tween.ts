@@ -251,7 +251,11 @@ type StagedEdit = UiState['unkeyedTransforms'][number]
 /** Whether the tween keys the channel a staged pose edit is on, which makes the edit moot. */
 function tweens(target: TweenTarget, { joint, key }: StagedEdit): boolean {
   if (joint.characterId !== target.character.id) return false
-  if (key.channel === 'control') return target.controls.includes(key.control)
+  if (key.channel === 'control')
+    return (
+      target.controls.includes(key.control) ||
+      target.channels.some((channel) => channel.property === key.control)
+    )
   return target.channels.some(
     (channel) => channel.joint === joint.joint && channel.property === key.channel,
   )

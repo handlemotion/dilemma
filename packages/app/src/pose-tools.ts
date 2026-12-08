@@ -412,7 +412,8 @@ export function holdPose(state = editor.getState()): void {
     ({ joint, key }) =>
       joint.characterId !== target.character.id ||
       (key.channel === 'control'
-        ? !controls.some(({ control }) => control === key.control)
+        ? !controls.some(({ control }) => control === key.control) &&
+          !edits.some((edit) => edit.property === key.control)
         : !held(joint.joint, key.channel)),
   )
   ui.setPlaying(false)

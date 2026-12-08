@@ -143,8 +143,11 @@ function solveControls(
     if (!strength && !edit && !channel && !legacy) continue
     const target = pose.targets[limb]!
     if (edit) target.set(edit)
-    else if (channel) sampleChannel(channel, frame, target, 0, lerp3)
-    else if (legacy) target.set(pose.ik.target)
+    else if (channel) {
+      // An axis with no keys holds where the hand or foot is now, never a value from another solve.
+      if (channel.curves) worldPoint(pose, tip, target, 0)
+      sampleChannel(channel, frame, target, 0, lerp3)
+    } else if (legacy) target.set(pose.ik.target)
     else worldPoint(pose, tip, target, 0)
     if (strength > 0) {
       for (let axis = 0; axis < 3; axis++) {
@@ -178,7 +181,13 @@ function solveControls(
     else worldPoint(pose, tip, target, 0)
 
     if (bendEdit) pole.set(bendEdit)
-    else if (bendChannel) sampleChannel(bendChannel, frame, pole, 0, lerp3)
+    else if (bendChannel) {
+      if (bendChannel.curves) {
+        bendMarker(skeleton, pose, tip, bendIndex * 3)
+        pole.set(controlPositions.subarray(bendIndex * 3, bendIndex * 3 + 3))
+      }
+      sampleChannel(bendChannel, frame, pole, 0, lerp3)
+    }
 
     if (targetWeights[limb] || bendEdit || bendChannel) {
       const solved = applyLimb(

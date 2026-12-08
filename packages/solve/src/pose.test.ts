@@ -314,6 +314,34 @@ describe('solvePose', () => {
     const perSolve = (performance.now() - start) / runs
     expect(perSolve).toBeLessThan(2)
   })
+
+  it('solves a 70-joint humanoid through weighted and additive layers in under 2 ms', () => {
+    const joints = 70
+    const skeleton = compileSkeleton(chain(joints))
+    const layer = (id: string, seed: number) => ({
+      id,
+      name: id,
+      muted: false,
+      tracks: randomClip(joints, seed).tracks,
+    })
+    const clip = compileClip(
+      {
+        ...randomClip(joints, 11),
+        layers: [
+          layer('blocking', 12),
+          { ...layer('mocap', 13), weight: 0.6 },
+          { ...layer('polish', 14), mode: 'additive' as const, weight: 0.4 },
+        ],
+      },
+      joints,
+    )
+    const pose = createPose(skeleton)
+    for (let f = 0; f < 200; f++) solvePose(skeleton, clip, f % 120, pose) // warm up
+    const runs = 1000
+    const start = performance.now()
+    for (let i = 0; i < runs; i++) solvePose(skeleton, clip, (i * 7) % 120, pose)
+    expect((performance.now() - start) / runs).toBeLessThan(2)
+  })
 })
 
 /** Keys every frame on every joint, as an imported clip would have. */

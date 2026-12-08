@@ -41,8 +41,14 @@ export const FK_CONTROLS = [
 ] as const
 export type FkControl = (typeof FK_CONTROLS)[number]
 
-/** The built-in controls, in the order the solver indexes them. Every rig has these slots. */
-export const CONTROL_IDS = [...RIG_ROLES, ...BENDS, ...FK_CONTROLS] as const
+/** Where the head looks. It aims the head joint, so it needs no pick of its own. */
+export const LOOK_CONTROL = 'neck/look'
+
+/**
+ * The built-in controls, in the order the solver indexes them. Every rig has these slots.
+ * New slots go at the end so the indices the solver and stored previews use stay put.
+ */
+export const CONTROL_IDS = [...RIG_ROLES, ...BENDS, ...FK_CONTROLS, LOOK_CONTROL] as const
 export type BuiltinControlId = (typeof CONTROL_IDS)[number]
 /** One FK ring of a chain, numbered from the chain's root: `index.L/1`, `tail/4`. */
 export type ChainControlId = `${string}/${number}`
@@ -74,6 +80,7 @@ export const CONTROL_LABELS: Record<BuiltinControlId, string> = {
   'leg.R/knee': 'Right knee',
   'leg.L/ankle': 'Left ankle',
   'leg.R/ankle': 'Right ankle',
+  'neck/look': 'Look at',
 }
 
 export const COMPONENT_IDS = ['spine', 'neck', ...LIMBS] as const
@@ -148,7 +155,7 @@ export function controlKind(id: ControlId): 'translation' | 'rotation' | 'target
   if (id === 'spine/hips') return 'translation'
   if (id === 'spine/chest' || id === 'neck/head') return 'rotation'
   if (isFkControl(id) || isChainControl(id)) return 'fk'
-  return isEffector(id) ? 'target' : 'bend'
+  return isEffector(id) || id === LOOK_CONTROL ? 'target' : 'bend'
 }
 
 /** The limb component a hand, foot, bend or FK control belongs to. */
@@ -159,7 +166,7 @@ export function controlLimb(id: ControlId): Limb | undefined {
 
 export function controlJoint(_skeleton: Skeleton, rig: Rig | undefined, id: ControlId) {
   if (!rig?.confirmed) return undefined
-  const [component, name] = split(id)
+  const [component, name] = split(id === LOOK_CONTROL ? 'neck/head' : id)
   return rig.components.find((entry) => entry.id === component)?.controls[name]
 }
 

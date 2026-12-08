@@ -9,6 +9,7 @@ import {
   CONTROL_IDS,
   CONTROL_LABELS,
   controlJoint,
+  controlKeyFrames,
   EFFECTORS,
   handEffector,
   type Contact,
@@ -50,7 +51,7 @@ export interface TimelineRow {
   id: TimelineRowId
   name: string
   joint: number | null
-  layer?: { id: string; muted: boolean }
+  layer?: Pick<TransformLayer, 'id' | 'muted' | 'mode' | 'weight'>
   owner?: string
   /** The property row an axis row sits under in the Transform group. */
   group?: TimelineRowId
@@ -122,7 +123,7 @@ export function timelineRows(
   const targetFrames = keyFrames(limb?.targets)
   for (const frame of targetFrames) summary.add(frame)
   const controls = CONTROL_IDS.flatMap((id): TimelineRow[] => {
-    const frames = keyFrames(clip.controls?.[id])
+    const frames = controlKeyFrames(clip, id)
     if (!frames.length) return []
     for (const frame of frames) summary.add(frame)
     return [
@@ -411,7 +412,7 @@ export function keyframeInDirection(
           (ref.control ? ref.control === id : ref.joint === joint),
       )
     )
-      consider(keyFrames(clip.controls?.[id]))
+      consider(controlKeyFrames(clip, id))
   }
   const limb = clip.limb
   if (limb && (joints.size === 0 || joints.has(limb.tip))) consider(keyFrames(limb.targets))

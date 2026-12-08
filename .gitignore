@@ -4,6 +4,7 @@ dist/
 out/
 release/
 fixtures/khronos/
+fixtures/ufbx/
 *.log
 .DS_Store
 .env*

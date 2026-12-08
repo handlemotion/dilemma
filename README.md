@@ -1,10 +1,10 @@
 # Dilemma
 
-Dilemma is an open-source desktop app for professional character animation. It takes a shot from rig setup and blocking through polish and delivery.
+Dilemma is an open-source desktop app for professional character rigging and animation. It covers both steps of the pipeline: building and fitting the rig a character is posed with, then taking shots from blocking through polish and delivery.
 
-The goal is to make those passes faster, especially when a shot comes back with notes. Animators should be able to revise timing, poses, and contacts directly, keep control over the result, and hand off animation that the next artist can keep editing in Maya, Blender, or the studio's existing pipeline.
+The goal is to make that work faster, especially when a rig or a shot comes back with notes. Riggers and animators work on the same character in one place, revise rigs, timing, poses and contacts directly, keep control over the result, and hand off work that the next artist can keep editing in Maya, Blender, or the studio's existing pipeline.
 
-Today Dilemma imports skinned glTF characters, supports FK and full-body IK posing, key and curve editing, and timed contacts. It saves editable projects and exports baked clips as GLB or FBX. FBX export uses a local Blender installation. The app is currently available for macOS.
+Today Dilemma imports skinned characters from glTF and FBX, fits rigs built from components and custom FK chains, and supports FK and full-body IK posing, key and curve editing, and timed contacts. It saves editable projects and exports baked clips as GLB or FBX. FBX export uses a local Blender installation. The app is currently available for macOS.
 
 ## Running it
 
@@ -17,7 +17,9 @@ pnpm dev
 
 The workspace uses its built-in toolbar icons by default. To use Central’s outlined React icons, set `CENTRAL_LICENSE_KEY` before running `pnpm install`, then restart the app. Release builds use the licensed icons.
 
-Run `pnpm run check` for the same checks as CI. Run `pnpm fetch-assets` to download sample characters for import tests.
+Run `pnpm run check` for the same checks as CI. Run `pnpm fetch-assets` to download sample glTF and FBX characters for import tests.
+
+FBX files are read by [ufbx](https://github.com/ufbx/ufbx), compiled to WebAssembly from `packages/io/fbx`. The compiled module is checked in, so building the app needs nothing extra. After changing the C sources, rebuild it with [wasi-sdk](https://github.com/WebAssembly/wasi-sdk): `WASI_SDK_PATH=/path/to/wasi-sdk pnpm --filter @dilemma/io build:fbx`.
 
 ## Releasing
 

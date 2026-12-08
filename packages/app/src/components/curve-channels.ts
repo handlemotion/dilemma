@@ -6,8 +6,11 @@ import {
   clipForLayer,
   CURVE_AXES,
   curveValue,
+  eulerFilter,
   rotationAxes,
   groupCommands,
+  IDENTITY_TRANSFORM,
+  isAdditiveLayer,
   keyChannel,
   setAxisCurves,
   TRANSFORM_CHANNELS,
@@ -204,12 +207,13 @@ export function channelValue(
   const edited = draft.find((edit) => groupKey(edit) === key)
   const keys = edited ? edited.curves[axis] : channelGroups(clip, [channel]).get(key)!.curves[axis]
   const control = propertyControl(property)
+  const unkeyed = isAdditiveLayer(clip, channel.layerId) ? IDENTITY_TRANSFORM : rest
   const fallback = rotationProperty(property)
-    ? rotationAxes(rest.rotation)[axis]
+    ? rotationAxes(unkeyed.rotation)[axis]
     : property === 'scales'
-      ? rest.scale[axis]
+      ? unkeyed.scale[axis]
       : property === 'translations' || control === 'spine/hips'
-        ? rest.translation[axis]
+        ? unkeyed.translation[axis]
         : 0
   return curveValue(keys, frame) ?? fallback
 }
@@ -218,6 +222,27 @@ export function formatChannelValue(property: KeyProperty, value: number): string
   if (rotationProperty(property)) return `${value.toFixed(1)}°`
   if (property === 'scales') return value.toFixed(2)
   return `${value.toFixed(2)} m`
+}
+
+/** Sampled rotations slerp as quaternions and never flip, so only authored curves are filtered. */
+function authoredRotations(clip: Clip, channels: readonly CurveChannel[]): ChannelGroup[] {
+  return [...channelGroups(clip, channels).values()].filter(
+    ({ property, channel }) => property === 'rotations' && channel?.curves,
+  )
+}
+
+export function canEulerFilter(clip: Clip, channels: readonly CurveChannel[]): boolean {
+  return authoredRotations(clip, channels).length > 0
+}
+
+/** The rotation curves among `channels` that the Euler filter changes. */
+export function eulerFilterEdits(clip: Clip, channels: readonly CurveChannel[]): ChannelEdit[] {
+  return authoredRotations(clip, channels).flatMap(({ layerId, joint, property, curves }) => {
+    const filtered = eulerFilter(curves)
+    return JSON.stringify(filtered) === JSON.stringify(curves)
+      ? []
+      : [{ layerId, joint, property, curves: filtered }]
+  })
 }
 
 /** One undo step for edits that may span several properties and layers. */

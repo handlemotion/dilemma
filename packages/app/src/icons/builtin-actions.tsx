@@ -281,6 +281,18 @@ const glyphs = {
       />
     </>
   ),
+  eulerFilter: (
+    <>
+      <path
+        d="M3.75 18.25C9.5 18.25 12.5 7.75 20.25 7.75"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <circle cx="6.5" cy="6.5" r="2" stroke="currentColor" strokeWidth="1.5" />
+    </>
+  ),
   resetTransforms: (
     <>
       <path

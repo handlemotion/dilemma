@@ -8,7 +8,7 @@ import type { Contact } from './contact.ts'
 import type { ParentSpan } from './parent.ts'
 import type { BuiltinControlId, Effector, FkControl, Rig } from './rig.ts'
 
-export const DOCUMENT_VERSION = 16
+export const DOCUMENT_VERSION = 18
 
 export type Vec3 = [number, number, number]
 export type Quat = [number, number, number, number]
@@ -123,7 +123,22 @@ export interface TransformLayer {
   id: string
   name: string
   muted: boolean
+  /** Additive layers offset the pose below them. Absent, the layer overrides the channels it keys. */
+  mode?: 'additive'
+  /** How much of the layer plays, from 0 to 1. Absent means 1. */
+  weight?: number
   tracks: JointTrack[]
+}
+
+/** What an additive layer's unkeyed axes hold: no offset at all. */
+export const IDENTITY_TRANSFORM: Readonly<Transform> = {
+  translation: [0, 0, 0],
+  rotation: [0, 0, 0, 1],
+  scale: [1, 1, 1],
+}
+
+export function isAdditiveLayer(clip: Clip, layerId: string | undefined): boolean {
+  return Boolean(layerId && clip.layers?.find((layer) => layer.id === layerId)?.mode === 'additive')
 }
 
 export interface Clip {
@@ -140,6 +155,11 @@ export interface Clip {
   controls?: Partial<Record<BuiltinControlId, KeyChannel>>
   pins?: Partial<Record<Effector, EffectorPin>>
   contacts?: Contact[]
+  /**
+   * How far the head turns toward the look target, from 0 to 1. A weight is one number, so it
+   * is one curve. Absent means 1 wherever the look target has keys.
+   */
+  lookWeight?: CurveKey[]
   /** On a prop's clip: when it rides on another object's joint, in start order. */
   parents?: ParentSpan[]
 }
@@ -225,6 +245,7 @@ export function layerTransformClips(clips: Clip[]): Clip[] {
         source.controls ||
         source.pins ||
         source.contacts?.length ||
+        source.lookWeight?.length ||
         source.parents?.length,
       )
     const anchor = result.find(

@@ -2,6 +2,8 @@ import { validContacts, type Contact } from './contact.ts'
 import { validParenting, type ParentSpan } from './parent.ts'
 import {
   clipForLayer,
+  isAdditiveLayer,
+  type TransformLayer,
   TRANSFORM_CHANNELS,
   validSceneTiming,
   type CurveKey,
@@ -26,6 +28,7 @@ import {
   CONTROL_LABELS,
   controlJoint,
   controlKind,
+  LOOK_CONTROL,
   validRig,
   type BuiltinControlId,
   type Effector,
@@ -234,6 +237,32 @@ export function setControlKey(target: Clip | string, frame: number, key: Control
             ?.rest.rotation,
         ),
       },
+    }
+  })
+}
+
+/** Key how far the head turns toward its look target, from 0 to 1. */
+export function setLookWeightKey(target: Clip | string, frame: number, weight: number): Command {
+  return editPoseClip(target, 'Set look weight key', (source, character, timing) => {
+    const clip = includeSceneFrames(source, timing, frame)
+    if (controlJoint(character.skeleton, character.rig, LOOK_CONTROL) === undefined) {
+      throw new Error('Confirm the rig with a head before keying where it looks.')
+    }
+    if (!Number.isInteger(frame) || frame < clip.start || frame > clip.end) {
+      throw new Error('The key must be on an integer frame within the clip.')
+    }
+    if (!(weight >= 0 && weight <= 1)) throw new Error('The look weight runs from 0 to 1.')
+    const keys = clip.lookWeight ?? []
+    const existing = keys.find((key) => key.frame === frame)
+    const previous = keys.findLast((key) => key.frame < frame)
+    const key: CurveKey = existing
+      ? { ...existing, value: weight }
+      : { frame, value: weight, interpolation: previous?.interpolation ?? 'linear' }
+    return {
+      ...clip,
+      lookWeight: [...keys.filter((entry) => entry.frame !== frame), key].toSorted(
+        (a, b) => a.frame - b.frame,
+      ),
     }
   })
 }
@@ -451,9 +480,11 @@ export function setClipTiming(
       const frames = keyFrames(channel)
       return frames.length > 0 && (frames[0]! < start || frames[frames.length - 1]! > end)
     }
+    const weights = clip.lookWeight ?? []
     if (
       excludesKeys(clip.limb?.targets) ||
       Object.values(clip.controls ?? {}).some(excludesKeys) ||
+      weights.some(({ frame }) => frame < start || frame > end) ||
       [clip.tracks, ...(clip.layers ?? []).map((layer) => layer.tracks)].some((tracks) =>
         tracks.some((track) => TRANSFORM_CHANNELS.some((channel) => excludesKeys(track[channel]))),
       )
@@ -578,6 +609,9 @@ export function setTransformKeys(
       }
       const tracks = [...clip.tracks]
       const character = doc.characters.find((item) => item.id === clip.characterId)
+      const stack = doc.clips.find((item) => item.id === id) ?? source
+      // An additive layer's unkeyed rotation axes read as no turn, not the rest pose.
+      const additive = isAdditiveLayer(stack, layerId)
       for (const { joint, key } of keys) {
         if (!key.value.every(Number.isFinite)) throw new Error('The key values must be finite.')
         const index = tracks.findIndex((track) => track.joint === joint)
@@ -589,7 +623,7 @@ export function setTransformKeys(
             track?.[key.channel],
             frame,
             key.value,
-            character?.skeleton.joints[joint]?.rest.rotation,
+            additive ? undefined : character?.skeleton.joints[joint]?.rest.rotation,
           ),
         }
       }
@@ -768,6 +802,12 @@ export function deleteClipKeys(
           else delete next.controls[control]
         }
       }
+      // The look weight's keys sit on the look target's row.
+      if (controls.includes(LOOK_CONTROL) && clip.lookWeight) {
+        const kept = clip.lookWeight.filter(({ frame }) => frame < start || frame > end)
+        if (kept.length) next.lookWeight = kept
+        else delete next.lookWeight
+      }
       return next
     },
     undefined,
@@ -855,6 +895,8 @@ export function retimeClipKeys(
         if (jointSet.has(track.joint)) for (const name of channels) note(track[name])
       if (limb) note(source.limb?.targets)
       for (const control of controls) note(source.controls?.[control])
+      const weights = controls.includes(LOOK_CONTROL) ? source.lookWeight : undefined
+      if (weights) note({ curves: [weights, [], []] })
       const clip = first <= last ? includeSceneFrames(source, doc.sceneTiming, first, last) : source
       if (first < clip.start || last > clip.end) throw new Error('Keys must stay inside the scene.')
       const move = <T extends KeyChannel>(channel: T, stride: number) =>
@@ -878,6 +920,7 @@ export function retimeClipKeys(
             next.controls[control] = move(channel, controlKind(control) === 'rotation' ? 4 : 3)
         }
       }
+      if (weights) next.lookWeight = retimeCurveKeys(weights, start, end, retime)
       return next
     },
     undefined,
@@ -1203,6 +1246,42 @@ export function duplicateTransformLayer(clipId: string, id: string, copyId: stri
     for (let n = 2; layers.some((layer) => layer.name === name); n++) name = base + ' ' + n
     layers.splice(index + 1, 0, { ...source, id: copyId, name, base: false })
     return { ...clip, layers }
+  })
+}
+
+export function setLayerMode(clipId: string, id: string, mode: 'override' | 'additive'): Command {
+  return editLayer(
+    clipId,
+    id,
+    mode === 'additive' ? 'Make layer additive' : 'Make layer override',
+    (layer) => {
+      const next = { ...layer }
+      if (mode === 'additive') next.mode = 'additive'
+      else delete next.mode
+      return next
+    },
+  )
+}
+
+export function setLayerWeight(clipId: string, id: string, weight: number): Command {
+  return editLayer(clipId, id, 'Set layer weight', (layer) => {
+    if (!(weight >= 0 && weight <= 1)) throw new Error('A layer weight runs from 0 to 1.')
+    const next: TransformLayer = { ...layer, weight }
+    // Full weight is the default, so a layer dialed back to 1 saves as it did before weights.
+    if (weight === 1) delete next.weight
+    return next
+  })
+}
+
+function editLayer(
+  clipId: string,
+  id: string,
+  label: string,
+  edit: (layer: TransformLayer) => TransformLayer,
+): Command {
+  return editPoseClip(clipId, label, (clip) => {
+    if (!clip.layers?.some((layer) => layer.id === id)) throw new Error('Missing animation layer.')
+    return { ...clip, layers: clip.layers.map((layer) => (layer.id === id ? edit(layer) : layer)) }
   })
 }
 

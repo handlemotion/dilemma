@@ -11,6 +11,7 @@ import {
 } from '../sequence.ts'
 import { useUi } from '../ui-store.ts'
 import {
+  AccentTools,
   KeyTools,
   MotionDisplayTools,
   ParentTools,
@@ -86,6 +87,7 @@ function AnimationTools({ run }: { run(action: MenuAction): void }) {
     <>
       <KeyTools run={run} />
       <TweenTools />
+      <AccentTools />
       <EffectorTools />
       <PoseTools />
       <ParentTools />

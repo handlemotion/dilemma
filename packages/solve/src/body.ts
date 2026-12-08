@@ -7,17 +7,34 @@ import { LOCAL_STRIDE, WORLD_STRIDE, type CompiledSkeleton, type Pose } from './
  * damped coordinate solve distributes correction across the shoulders, spine
  * and pelvis. In-range targets leave the authored body pose alone.
  */
-export function solveBody(
-  skeleton: CompiledSkeleton,
-  pose: Pose,
-  updateWorld: (skeleton: CompiledSkeleton, pose: Pose) => void,
-): void {
+export function solveBody(skeleton: CompiledSkeleton, pose: Pose, updateWorld: UpdateWorld): void {
   const hips = skeleton.controls[0]!
   if (hips < 0 || !pose.targetWeights.some((weight) => weight > 0)) return
-  const { errors, probe, parameters } = pose.body
-  let cost = reachCost(skeleton, pose, errors)
+  const cost = reachCost(skeleton, pose, pose.body.errors)
   if (cost < 1e-14) return
+  descend(skeleton, pose, updateWorld, hips, cost)
+  // Probes only kept the joints the reach cost reads up to date.
+  updateWorld(skeleton, pose)
+}
 
+/** Recompose all world matrices, or only `joints[start..end)`, listed parents first. */
+type UpdateWorld = (
+  skeleton: CompiledSkeleton,
+  pose: Pose,
+  joints?: Int32Array,
+  start?: number,
+  end?: number,
+) => void
+
+function descend(
+  skeleton: CompiledSkeleton,
+  pose: Pose,
+  updateWorld: UpdateWorld,
+  hips: number,
+  cost: number,
+): void {
+  const { errors, probe, parameters } = pose.body
+  const { probeJoints, probeStarts } = skeleton
   parameters.fill(0)
   // The world-space limb lengths set a translation limit for the pelvis.
   let reach = 0
@@ -37,7 +54,10 @@ export function solveBody(
   for (let pass = 0; pass < 7; pass++) {
     const previousCost = cost
     for (let index = 0; index < parameters.length; index++) {
-      const joint = skeleton.bodyJoints[Math.floor(index / 3)] ?? hips
+      const slot = Math.floor(index / 3)
+      const joint = skeleton.bodyJoints[slot] ?? hips
+      const from = probeStarts[slot]!
+      const to = probeStarts[slot + 1]!
       const axis = index % 3
       const basis = hipParent + axis * 4
       const scale =
@@ -50,7 +70,7 @@ export function solveBody(
       const step = (old >= 0 ? -1 : 1) * limit * 0.002
       parameters[index] = old + step
       applyBodyParameter(pose, joint, hips, index)
-      updateWorld(skeleton, pose)
+      updateWorld(skeleton, pose, probeJoints, from, to)
       reachCost(skeleton, pose, probe)
 
       let slope = 0
@@ -68,7 +88,7 @@ export function solveBody(
         if (desired === old) break
         parameters[index] = old + (desired - old) * 0.5 ** retry
         applyBodyParameter(pose, joint, hips, index)
-        updateWorld(skeleton, pose)
+        updateWorld(skeleton, pose, probeJoints, from, to)
         const nextCost = reachCost(skeleton, pose, probe)
         if (nextCost >= cost) continue
         cost = nextCost
@@ -79,7 +99,7 @@ export function solveBody(
       if (!accepted) {
         parameters[index] = old
         applyBodyParameter(pose, joint, hips, index)
-        updateWorld(skeleton, pose)
+        updateWorld(skeleton, pose, probeJoints, from, to)
       }
       if (cost < 1e-14) return
     }

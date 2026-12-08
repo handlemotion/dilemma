@@ -1,6 +1,7 @@
 import {
   controlKind,
   isChainControl,
+  isEffector,
   type ControlId,
   type JointRef,
   type PoseKey,
@@ -113,7 +114,9 @@ export class TransformGizmo {
     this.proxy.position.setFromMatrixPosition(this.world)
     const kind = this.control ? controlKind(this.control) : undefined
     // E turns a hand, foot or the hips on its own rotation track; W moves it again.
-    const turn = this.mode === 'rotate' && (kind === 'target' || kind === 'translation')
+    const turn =
+      this.mode === 'rotate' &&
+      (kind === 'translation' || (!!this.control && isEffector(this.control)))
     this.fk = kind === 'fk' || turn
     this.setEditMode(
       kind === 'rotation' || this.fk
@@ -129,7 +132,7 @@ export class TransformGizmo {
         const index = controlIndex(skeleton, this.control)
         if (
           pose.pinned[index] ||
-          (kind === 'target' && !canSolveLimb(skeleton, pose, joint.joint))
+          (isEffector(this.control) && !canSolveLimb(skeleton, pose, joint.joint))
         ) {
           this.controls.detach()
           return

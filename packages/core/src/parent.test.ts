@@ -121,16 +121,19 @@ it('lets go of a removed object, and undo brings the spans back', () => {
   expect(editor.getState().doc).toEqual(before)
 })
 
-it('loads a version-fifteen scene, whose props ride on nothing, and saves spans as they are', () => {
-  const raw = { ...scene(), version: 15 }
-  const doc = migrate(structuredClone(raw))
-  expect(doc.version).toBe(DOCUMENT_VERSION)
-  expect(doc.clips).toEqual(raw.clips)
-  const editor = new Editor(doc)
-  editor.run(addParentSpan('carry', span('a', 10, 20)))
-  const saved = editor.getState().doc
-  expect(migrate(JSON.parse(JSON.stringify(saved)))).toEqual(saved)
-  const overlapping = structuredClone(saved)
-  overlapping.clips[1]!.parents!.push(span('b', 15, 25))
-  expect(() => migrate(overlapping)).toThrow('invalid')
-})
+it.each([15, 16, 17])(
+  'loads a version-%i scene, whose props ride on nothing, and saves spans as they are',
+  (version) => {
+    const raw = { ...scene(), version }
+    const doc = migrate(structuredClone(raw))
+    expect(doc.version).toBe(DOCUMENT_VERSION)
+    expect(doc.clips).toEqual(raw.clips)
+    const editor = new Editor(doc)
+    editor.run(addParentSpan('carry', span('a', 10, 20)))
+    const saved = editor.getState().doc
+    expect(migrate(JSON.parse(JSON.stringify(saved)))).toEqual(saved)
+    const overlapping = structuredClone(saved)
+    overlapping.clips[1]!.parents!.push(span('b', 15, 25))
+    expect(() => migrate(overlapping)).toThrow('invalid')
+  },
+)

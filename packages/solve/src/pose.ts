@@ -3,12 +3,13 @@ import {
   CONTROL_IDS,
   EFFECTORS,
   FK_CONTROLS,
+  LOOK_CONTROL,
   rotationAxis,
   type PoseKey,
 } from '@dilemma/core'
 import { sampleContact, blendRotation } from './contacts.ts'
 import { solveBody } from './body.ts'
-import { applyLimb, canSolveLimb, multiplyQuaternion } from './limb.ts'
+import { applyLimb, canSolveLimb, multiplyQuaternion, rotate } from './limb.ts'
 import {
   LOCAL_STRIDE,
   WORLD_STRIDE,
@@ -16,6 +17,7 @@ import {
   type CompiledClip,
   type CompiledSkeleton,
   type CompiledChannel,
+  type CompiledTrack,
   type Pose,
 } from './skeleton.ts'
 
@@ -218,17 +220,127 @@ function solveControls(
     if (bendEdit || bendChannel) controlPositions.set(pole, bendIndex * 3)
     else bendMarker(skeleton, pose, tip, bendIndex * 3)
   }
+  solveLook(skeleton, clip, frame, pose, preview)
   for (let i = 0; i < 3; i++) {
     const joint = skeleton.controls[i]!
     if (joint >= 0) worldPoint(pose, joint, controlPositions, i * 3)
   }
   for (let i = FIRST_FK; i < skeleton.controls.length; i++) {
     const joint = skeleton.controls[i]!
-    if (joint >= 0) worldPoint(pose, joint, controlPositions, i * 3)
+    if (joint >= 0 && i !== LOOK) worldPoint(pose, joint, controlPositions, i * 3)
   }
 }
 
 const FIRST_FK = CONTROL_IDS.indexOf(FK_CONTROLS[0])
+const LOOK = CONTROL_IDS.indexOf(LOOK_CONTROL)
+/** The most the head turns from its authored rotation toward the target. */
+const MAX_LOOK = (80 * Math.PI) / 180
+/** Past this angle the turn eases into MAX_LOOK instead of stopping hard. */
+const LOOK_KNEE = MAX_LOOK * 0.6
+/** The unkeyed look target sits this many neck lengths ahead of the face. */
+const LOOK_REACH = 4
+
+/**
+ * Turn the head's forward axis toward the look target, after the body and limbs have solved.
+ * The turn is measured from the authored head, eased to at most MAX_LOOK and scaled by the
+ * weight. Without keys the target rests ahead of the face, so a first drag starts in place.
+ */
+function solveLook(
+  skeleton: CompiledSkeleton,
+  clip: CompiledClip | null,
+  frame: number,
+  pose: Pose,
+  preview?: PosePreview,
+): void {
+  const head = skeleton.controls[LOOK]!
+  const { look } = pose
+  look.weight = 0
+  if (head < 0) return
+  const { target, forward, axis, rotation, parent, swing } = look
+  for (let i = 0; i < 4; i++) look.authored[i] = pose.local[head * LOCAL_STRIDE + 3 + i]!
+  const neck = skeleton.parents[head]!
+  const offset = head * WORLD_STRIDE + 12
+  jointRotation(skeleton, pose, head, rotation)
+  forward.set(skeleton.lookForward)
+  rotate(forward, rotation)
+
+  const edit = preview?.controls[LOOK]
+  const channel = clip?.controls[LOOK]
+  if (edit) target.set(edit)
+  else {
+    let reach = 0
+    if (neck >= 0) {
+      const n = neck * WORLD_STRIDE + 12
+      reach = Math.hypot(
+        pose.world[offset]! - pose.world[n]!,
+        pose.world[offset + 1]! - pose.world[n + 1]!,
+        pose.world[offset + 2]! - pose.world[n + 2]!,
+      )
+    }
+    reach = reach * LOOK_REACH || 0.5
+    for (let i = 0; i < 3; i++) target[i] = pose.world[offset + i]! + forward[i]! * reach
+    // An axis with no keys holds where the head faces, like a hand's unkeyed axis.
+    if (channel) sampleChannel(channel, frame, target, 0, lerp3)
+  }
+  pose.controlPositions.set(target, LOOK * 3)
+  if (!edit && !channel) return
+
+  let weight = 1
+  if (clip?.lookWeight) weight = Math.min(1, Math.max(0, sampleCurve(clip.lookWeight, frame)!))
+  look.weight = weight
+  if (!weight) return
+
+  for (let i = 0; i < 3; i++) axis[i] = target[i]! - pose.world[offset + i]!
+  const distance = Math.hypot(axis[0]!, axis[1]!, axis[2]!)
+  if (!(distance > 1e-9)) return
+  const cos = Math.min(
+    1,
+    Math.max(
+      -1,
+      (forward[0]! * axis[0]! + forward[1]! * axis[1]! + forward[2]! * axis[2]!) / distance,
+    ),
+  )
+  const angle = Math.acos(cos)
+  // The turn axis is forward × aim. A target straight behind turns the head about world up.
+  const ax = forward[1]! * axis[2]! - forward[2]! * axis[1]!
+  const ay = forward[2]! * axis[0]! - forward[0]! * axis[2]!
+  const az = forward[0]! * axis[1]! - forward[1]! * axis[0]!
+  axis[0] = ax
+  axis[1] = ay
+  axis[2] = az
+  if (Math.hypot(ax, ay, az) <= distance * 1e-9) {
+    if (cos > 0) return
+    axis[0] = -forward[1]! * forward[0]!
+    axis[1] = 1 - forward[1]! * forward[1]!
+    axis[2] = -forward[1]! * forward[2]!
+    if (Math.hypot(axis[0], axis[1], axis[2]) < 1e-9) {
+      axis[0] = 1
+      axis[1] = 0
+      axis[2] = 0
+    }
+  }
+  const size = Math.hypot(axis[0]!, axis[1]!, axis[2]!)
+  const span = MAX_LOOK - LOOK_KNEE
+  const turn =
+    weight *
+    (angle <= LOOK_KNEE ? angle : LOOK_KNEE + span * (1 - Math.exp((LOOK_KNEE - angle) / span)))
+  const sin = Math.sin(turn / 2) / size
+  for (let i = 0; i < 3; i++) swing[i] = axis[i]! * sin
+  swing[3] = Math.cos(turn / 2)
+
+  // A world turn W on a head under parent P is the local turn P⁻¹ W P.
+  if (neck >= 0) jointRotation(skeleton, pose, neck, parent)
+  else {
+    parent.fill(0)
+    parent[3] = 1
+  }
+  multiplyQuaternion(swing, 0, swing, 0, parent, 0)
+  for (let i = 0; i < 3; i++) parent[i] = -parent[i]!
+  multiplyQuaternion(swing, 0, parent, 0, swing, 0)
+  const local = head * LOCAL_STRIDE + 3
+  multiplyQuaternion(pose.local, local, swing, 0, pose.local, local)
+  computeWorld(skeleton, pose)
+}
 
 function worldPoint(pose: Pose, joint: number, out: Float64Array, offset: number): void {
   for (let axis = 0; axis < 3; axis++)
@@ -287,13 +399,90 @@ export function jointRotation(
 }
 
 export function sampleClip(clip: CompiledClip, frame: number, local: Float64Array): void {
-  for (const track of clip.tracks) {
+  for (const layer of clip.layers) {
+    if (layer.weight === 0) continue
+    if (layer.additive) addTracks(layer.tracks, frame, local, layer.weight)
+    else if (layer.weight === 1) sampleTracks(layer.tracks, frame, local)
+    else blendTracks(layer.tracks, frame, local, layer.weight)
+  }
+  sampleTracks(clip.tracks, frame, local)
+}
+
+function sampleTracks(tracks: readonly CompiledTrack[], frame: number, local: Float64Array) {
+  for (const track of tracks) {
     const o = track.joint * LOCAL_STRIDE
     if (track.translations) sampleChannel(track.translations, frame, local, o, lerp3)
     if (track.rotations) sampleChannel(track.rotations, frame, local, o + 3, slerp)
     if (track.scales) sampleChannel(track.scales, frame, local, o + 7, lerp3)
   }
 }
+
+/**
+ * Layer scratch: the pose below at 0, the layer's value at 4. Sampling into a copy of the pose
+ * below lets a curve's unkeyed axes keep what is underneath, as they do at full weight.
+ */
+const layerValue = new Float64Array(8)
+
+/** An override layer below full weight: blend each keyed channel from the pose below to its own. */
+function blendTracks(
+  tracks: readonly CompiledTrack[],
+  frame: number,
+  local: Float64Array,
+  weight: number,
+) {
+  for (const track of tracks) {
+    const o = track.joint * LOCAL_STRIDE
+    for (const offset of VECTOR_OFFSETS) {
+      const channel = offset ? track.scales : track.translations
+      if (!channel) continue
+      for (let i = 0; i < 3; i++) layerValue[4 + i] = local[o + offset + i]!
+      sampleChannel(channel, frame, layerValue, 4, lerp3)
+      for (let i = 0; i < 3; i++) {
+        const below = local[o + offset + i]!
+        local[o + offset + i] = below + (layerValue[4 + i]! - below) * weight
+      }
+    }
+    if (!track.rotations) continue
+    for (let i = 0; i < 4; i++) layerValue[i] = layerValue[4 + i] = local[o + 3 + i]!
+    sampleChannel(track.rotations, frame, layerValue, 4, slerp)
+    slerp(layerValue, 0, 1, weight, local, o + 3)
+  }
+}
+
+/**
+ * An additive layer offsets the pose below: translation adds, rotation turns after the rotation
+ * below and scale multiplies. Unkeyed axes hold no offset, and the weight scales the offset.
+ */
+function addTracks(
+  tracks: readonly CompiledTrack[],
+  frame: number,
+  local: Float64Array,
+  weight: number,
+) {
+  for (const track of tracks) {
+    const o = track.joint * LOCAL_STRIDE
+    if (track.translations) {
+      layerValue.fill(0, 4, 7)
+      sampleChannel(track.translations, frame, layerValue, 4, lerp3)
+      for (let i = 0; i < 3; i++) local[o + i] = local[o + i]! + layerValue[4 + i]! * weight
+    }
+    if (track.scales) {
+      layerValue.fill(1, 4, 7)
+      sampleChannel(track.scales, frame, layerValue, 4, lerp3)
+      for (let i = 0; i < 3; i++)
+        local[o + 7 + i] = local[o + 7 + i]! * (1 + (layerValue[4 + i]! - 1) * weight)
+    }
+    if (track.rotations) {
+      layerValue.fill(0)
+      layerValue[3] = layerValue[7] = 1
+      sampleChannel(track.rotations, frame, layerValue, 4, slerp)
+      if (weight !== 1) slerp(layerValue, 0, 1, weight, layerValue, 4)
+      multiplyQuaternion(local, o + 3, local, o + 3, layerValue, 4)
+    }
+  }
+}
+
+const VECTOR_OFFSETS = [0, 7] as const
 
 function sampleChannel(
   channel: CompiledChannel,
@@ -440,11 +629,21 @@ export function slerp(
   out[o + 3] = w / len
 }
 
-/** World matrix per joint = parent world × local TRS. Column-major. */
-export function computeWorld(skeleton: CompiledSkeleton, pose: Pose): void {
+/**
+ * World matrix per joint = parent world × local TRS. Column-major. With
+ * `joints`, recompose only `joints[start..end)`, listed parents first.
+ */
+export function computeWorld(
+  skeleton: CompiledSkeleton,
+  pose: Pose,
+  joints?: Int32Array,
+  start = 0,
+  end = joints ? joints.length : skeleton.count,
+): void {
   const { local, world } = pose
   const parents = skeleton.parents
-  for (let i = 0; i < skeleton.count; i++) {
+  for (let k = start; k < end; k++) {
+    const i = joints ? joints[k]! : k
     const l = i * LOCAL_STRIDE
     const w = i * WORLD_STRIDE
     composeTRS(local, l, world, w)

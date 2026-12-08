@@ -9,7 +9,7 @@ import {
   createPrimitive,
   primitiveAssets,
   exportGlb,
-  loadGltf,
+  loadCharacter,
   type CharacterAssets,
 } from '@dilemma/io'
 import { compileClip, compileSkeleton, createPose, placeOnParent, solvePose } from '@dilemma/solve'
@@ -155,8 +155,8 @@ export function importCharacter(file?: File | OpenedFile): Promise<void> {
               : { url: browserUrl!, name: file.name, path: file.name }
             : await bridge?.openCharacter()
       if (!opened) return
-      const imported = await loadGltf(opened.url, {
-        name: opened.name.replace(/\.(glb|gltf)$/i, ''),
+      const imported = await loadCharacter(opened.url, opened.name, {
+        name: opened.name.replace(/\.(glb|gltf|fbx)$/i, ''),
       })
       imported.character.source.uri = opened.path
       // Assets first, so the viewport has the mesh when the document arrives.
@@ -198,7 +198,7 @@ export function openProject(recovered?: OpenedProject): Promise<void> {
           return character
         }
         const source = sources[i]!
-        const imported = await loadGltf(source.url, {
+        const imported = await loadCharacter(source.url, source.path, {
           id: character.id,
           name: character.name,
           skipAnimations: true,

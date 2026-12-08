@@ -1,6 +1,8 @@
 import { validContacts, type Contact } from './contact.ts'
 import {
   clipForLayer,
+  isAdditiveLayer,
+  type TransformLayer,
   TRANSFORM_CHANNELS,
   validSceneTiming,
   type CurveKey,
@@ -524,6 +526,9 @@ export function setTransformKeys(
       }
       const tracks = [...clip.tracks]
       const character = doc.characters.find((item) => item.id === clip.characterId)
+      const stack = doc.clips.find((item) => item.id === id) ?? source
+      // An additive layer's unkeyed rotation axes read as no turn, not the rest pose.
+      const additive = isAdditiveLayer(stack, layerId)
       for (const { joint, key } of keys) {
         if (!key.value.every(Number.isFinite)) throw new Error('The key values must be finite.')
         const index = tracks.findIndex((track) => track.joint === joint)
@@ -535,7 +540,7 @@ export function setTransformKeys(
             track?.[key.channel],
             frame,
             key.value,
-            character?.skeleton.joints[joint]?.rest.rotation,
+            additive ? undefined : character?.skeleton.joints[joint]?.rest.rotation,
           ),
         }
       }
@@ -1158,6 +1163,42 @@ export function duplicateTransformLayer(clipId: string, id: string, copyId: stri
     for (let n = 2; layers.some((layer) => layer.name === name); n++) name = base + ' ' + n
     layers.splice(index + 1, 0, { ...source, id: copyId, name, base: false })
     return { ...clip, layers }
+  })
+}
+
+export function setLayerMode(clipId: string, id: string, mode: 'override' | 'additive'): Command {
+  return editLayer(
+    clipId,
+    id,
+    mode === 'additive' ? 'Make layer additive' : 'Make layer override',
+    (layer) => {
+      const next = { ...layer }
+      if (mode === 'additive') next.mode = 'additive'
+      else delete next.mode
+      return next
+    },
+  )
+}
+
+export function setLayerWeight(clipId: string, id: string, weight: number): Command {
+  return editLayer(clipId, id, 'Set layer weight', (layer) => {
+    if (!(weight >= 0 && weight <= 1)) throw new Error('A layer weight runs from 0 to 1.')
+    const next: TransformLayer = { ...layer, weight }
+    // Full weight is the default, so a layer dialed back to 1 saves as it did before weights.
+    if (weight === 1) delete next.weight
+    return next
+  })
+}
+
+function editLayer(
+  clipId: string,
+  id: string,
+  label: string,
+  edit: (layer: TransformLayer) => TransformLayer,
+): Command {
+  return editPoseClip(clipId, label, (clip) => {
+    if (!clip.layers?.some((layer) => layer.id === id)) throw new Error('Missing animation layer.')
+    return { ...clip, layers: clip.layers.map((layer) => (layer.id === id ? edit(layer) : layer)) }
   })
 }
 

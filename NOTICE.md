@@ -25,6 +25,7 @@ Runtime dependencies have to be MIT, Apache-2.0, BSD, MPL-2.0, GPL-3.0 or AGPL-3
 | Package          | License    | What we use it for                  |
 | ---------------- | ---------- | ----------------------------------- |
 | three            | MIT        | rendering and glTF import           |
+| ufbx             | MIT        | FBX import                          |
 | camera-controls  | MIT        | the viewport camera                 |
 | three-mesh-bvh   | MIT        | picking joints by clicking the mesh |
 | react, react-dom | MIT        | panels and menus                    |
@@ -42,9 +43,13 @@ The graph widget and tangent evaluation in `packages/app/src/components/curve-gr
 
 The animated tooltip demos run on a subset of the Stageshow React kit (the stage, its script API and the cursor) by Benji Taylor, copyright (c) 2026, under the MIT License. The files are in `packages/app/src/stageshow/`, changed only to satisfy this repo's stricter TypeScript options. The scenes in `packages/app/src/components/tool-demos.tsx` are our own. The [full license](licenses/stageshow.txt) ships with the desktop package.
 
+## FBX import
+
+FBX files are read by [ufbx](https://github.com/ufbx/ufbx) v0.24.0, copyright (c) 2020 Samuli Raivio, under the MIT License (or public domain, at your choice). `packages/io/fbx/ufbx.c` and `ufbx.h` are unchanged. They are compiled to WebAssembly with `packages/io/fbx/convert.c`, which is our own. The [full license](licenses/ufbx.txt) ships with the desktop package.
+
 ## Test characters
 
-The skinned characters the import tests use come from the Khronos glTF Sample Assets and aren't in this repository. `pnpm fetch-assets` downloads them into `fixtures/khronos/`, each with its own LICENSE.md.
+The characters the import tests use aren't in this repository. `pnpm fetch-assets` downloads skinned glTF models from the Khronos glTF Sample Assets into `fixtures/khronos/`, each with its own LICENSE.md, and FBX files from ufbx's test data into `fixtures/ufbx/`, with ufbx's LICENSE.
 
 ## Central Icons
 

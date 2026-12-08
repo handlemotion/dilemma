@@ -49,7 +49,7 @@ export interface TimelineRow {
   id: TimelineRowId
   name: string
   joint: number | null
-  layer?: { id: string; muted: boolean }
+  layer?: Pick<TransformLayer, 'id' | 'muted' | 'mode' | 'weight'>
   owner?: string
   /** The property row an axis row sits under in the Transform group. */
   group?: TimelineRowId

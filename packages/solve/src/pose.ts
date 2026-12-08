@@ -17,6 +17,7 @@ import {
   type CompiledClip,
   type CompiledSkeleton,
   type CompiledChannel,
+  type CompiledTrack,
   type Pose,
 } from './skeleton.ts'
 
@@ -398,13 +399,90 @@ export function jointRotation(
 }
 
 export function sampleClip(clip: CompiledClip, frame: number, local: Float64Array): void {
-  for (const track of clip.tracks) {
+  for (const layer of clip.layers) {
+    if (layer.weight === 0) continue
+    if (layer.additive) addTracks(layer.tracks, frame, local, layer.weight)
+    else if (layer.weight === 1) sampleTracks(layer.tracks, frame, local)
+    else blendTracks(layer.tracks, frame, local, layer.weight)
+  }
+  sampleTracks(clip.tracks, frame, local)
+}
+
+function sampleTracks(tracks: readonly CompiledTrack[], frame: number, local: Float64Array) {
+  for (const track of tracks) {
     const o = track.joint * LOCAL_STRIDE
     if (track.translations) sampleChannel(track.translations, frame, local, o, lerp3)
     if (track.rotations) sampleChannel(track.rotations, frame, local, o + 3, slerp)
     if (track.scales) sampleChannel(track.scales, frame, local, o + 7, lerp3)
   }
 }
+
+/**
+ * Layer scratch: the pose below at 0, the layer's value at 4. Sampling into a copy of the pose
+ * below lets a curve's unkeyed axes keep what is underneath, as they do at full weight.
+ */
+const layerValue = new Float64Array(8)
+
+/** An override layer below full weight: blend each keyed channel from the pose below to its own. */
+function blendTracks(
+  tracks: readonly CompiledTrack[],
+  frame: number,
+  local: Float64Array,
+  weight: number,
+) {
+  for (const track of tracks) {
+    const o = track.joint * LOCAL_STRIDE
+    for (const offset of VECTOR_OFFSETS) {
+      const channel = offset ? track.scales : track.translations
+      if (!channel) continue
+      for (let i = 0; i < 3; i++) layerValue[4 + i] = local[o + offset + i]!
+      sampleChannel(channel, frame, layerValue, 4, lerp3)
+      for (let i = 0; i < 3; i++) {
+        const below = local[o + offset + i]!
+        local[o + offset + i] = below + (layerValue[4 + i]! - below) * weight
+      }
+    }
+    if (!track.rotations) continue
+    for (let i = 0; i < 4; i++) layerValue[i] = layerValue[4 + i] = local[o + 3 + i]!
+    sampleChannel(track.rotations, frame, layerValue, 4, slerp)
+    slerp(layerValue, 0, 1, weight, local, o + 3)
+  }
+}
+
+/**
+ * An additive layer offsets the pose below: translation adds, rotation turns after the rotation
+ * below and scale multiplies. Unkeyed axes hold no offset, and the weight scales the offset.
+ */
+function addTracks(
+  tracks: readonly CompiledTrack[],
+  frame: number,
+  local: Float64Array,
+  weight: number,
+) {
+  for (const track of tracks) {
+    const o = track.joint * LOCAL_STRIDE
+    if (track.translations) {
+      layerValue.fill(0, 4, 7)
+      sampleChannel(track.translations, frame, layerValue, 4, lerp3)
+      for (let i = 0; i < 3; i++) local[o + i] = local[o + i]! + layerValue[4 + i]! * weight
+    }
+    if (track.scales) {
+      layerValue.fill(1, 4, 7)
+      sampleChannel(track.scales, frame, layerValue, 4, lerp3)
+      for (let i = 0; i < 3; i++)
+        local[o + 7 + i] = local[o + 7 + i]! * (1 + (layerValue[4 + i]! - 1) * weight)
+    }
+    if (track.rotations) {
+      layerValue.fill(0)
+      layerValue[3] = layerValue[7] = 1
+      sampleChannel(track.rotations, frame, layerValue, 4, slerp)
+      if (weight !== 1) slerp(layerValue, 0, 1, weight, layerValue, 4)
+      multiplyQuaternion(local, o + 3, local, o + 3, layerValue, 4)
+    }
+  }
+}
+
+const VECTOR_OFFSETS = [0, 7] as const
 
 function sampleChannel(
   channel: CompiledChannel,

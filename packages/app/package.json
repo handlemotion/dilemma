@@ -2,7 +2,7 @@
   "name": "@dilemma/app",
   "version": "2026.0.1",
   "private": true,
-  "description": "Dilemma desktop app",
+  "description": "Dilemma, a desktop app for character rigging and animation",
   "license": "AGPL-3.0-only",
   "author": "Rodrigo Jiménez",
   "type": "module",
@@ -76,6 +76,13 @@
         ],
         "name": "glTF character",
         "role": "Viewer"
+      },
+      {
+        "ext": [
+          "fbx"
+        ],
+        "name": "FBX character",
+        "role": "Viewer"
       }
     ],
     "extraResources": [
@@ -102,6 +109,10 @@
       {
         "from": "../../licenses/stageshow.txt",
         "to": "licenses/stageshow.txt"
+      },
+      {
+        "from": "../../licenses/ufbx.txt",
+        "to": "licenses/ufbx.txt"
       }
     ]
   },

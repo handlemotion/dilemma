@@ -1,9 +1,18 @@
-import type { CurveKey, Quat, SampledKeyChannel, Skeleton, Transform, Vec3 } from './document.ts'
+import type {
+  CurveKey,
+  Quat,
+  SampledKeyChannel,
+  Skeleton,
+  Transform,
+  TransformChannel,
+  Vec3,
+} from './document.ts'
 import type { Rig } from './rig.ts'
 
 /**
  * Pose tools: mirroring across a character's left and right sides, holding the previous key,
- * and matching one transform to another. Plain math on document values, no solver.
+ * matching one transform to another and keying through a layer's weight and mode. Plain math on
+ * document values, no solver.
  */
 
 const SIDES: Record<string, string> = {
@@ -271,6 +280,52 @@ export function holdSampledValue(
 ): number[] | undefined {
   const index = channel.frames.findLastIndex((at) => at < frame)
   return index < 0 ? undefined : channel.values.slice(index * stride, (index + 1) * stride)
+}
+
+/**
+ * The largest turn, in degrees, a layer below full weight keys away from the pose below it. The
+ * solve blends such a layer along the shortest arc, so a stored turn past 180 degrees would blend
+ * the other way round; 179 leaves a clear margin.
+ */
+export const MAX_LAYER_TURN = 179
+
+/**
+ * What a layer keys so a channel shows `shown` over the pose `below` it: the inverse of how the
+ * solve blends an override layer, or adds an additive one, at `weight`. A layer at weight 0 shows
+ * none of its keys, so it keeps the whole value for when it is dialed back in. `clamped` reports
+ * a turn the weighted blend cannot reach, keyed at MAX_LAYER_TURN instead.
+ */
+export function layerKeyValue(
+  mode: 'override' | 'additive',
+  channel: TransformChannel,
+  below: readonly number[],
+  shown: readonly number[],
+  weight: number,
+): { value: Vec3 | Quat; clamped: boolean } {
+  const scale = 1 / (weight || 1)
+  const additive = mode === 'additive'
+  if (!additive && scale === 1) return { value: [...shown] as Vec3 | Quat, clamped: false }
+  if (channel !== 'rotations') {
+    const value = shown.map((target, axis) => {
+      const base = below[axis]!
+      if (!additive) return base + (target - base) * scale
+      if (channel === 'translations') return (target - base) * scale
+      return 1 + ((base ? target / base : 1) - 1) * scale
+    }) as Vec3
+    return { value, clamped: false }
+  }
+  const from = normalize(below as Quat)
+  const turn = normalize(multiply(conjugate(from), shown as Quat))
+  // Take the short way round, then stretch the turn so the weighted slerp lands on it.
+  const [x, y, z, w] = turn[3] < 0 ? (turn.map((value) => -value) as Quat) : turn
+  const sin = Math.hypot(x, y, z)
+  let half = Math.atan2(sin, w) * scale
+  const limit = (MAX_LAYER_TURN * Math.PI) / 360
+  const clamped = scale !== 1 && half > limit
+  if (clamped) half = limit
+  const k = sin < 1e-12 ? 0 : Math.sin(half) / sin
+  const offset: Quat = scale === 1 ? [x, y, z, w] : [x * k, y * k, z * k, Math.cos(half)]
+  return { value: additive ? offset : normalize(multiply(from, offset)), clamped }
 }
 
 /** The sign of a quaternion nearest `reference`, so a key does not spin the long way. */

@@ -33,7 +33,9 @@ import { validShots } from './sequence.ts'
 const channels = ['translations', 'rotations', 'scales'] as const
 
 const migrations: Record<number, (doc: Record<string, unknown>) => Record<string, unknown>> = {
-  // Version 16 adds contact blend lengths, a head look-at control and its weight. Older clips have none.
+  // Version 17 adds contact blend lengths, a head look-at control and its weight. Older clips have none.
+  16: (doc) => doc,
+  // Version 16 adds additive layers and layer weight. Older layers override at full weight.
   15: (doc) => doc,
   // Version 15 lets rig controls hold editable curves. Older control keys stay sampled.
   14: (doc) => doc,
@@ -364,6 +366,10 @@ function validateDocument(doc: Record<string, unknown>): void {
         const layer = object(rawLayer)
         const layerId = string(layer['id'])
         if (layerIds.has(layerId) || typeof layer['muted'] !== 'boolean') invalid()
+        if (layer['mode'] !== undefined && layer['mode'] !== 'additive') invalid()
+        const weight = layer['weight']
+        if (weight !== undefined && !(typeof weight === 'number' && weight >= 0 && weight <= 1))
+          invalid()
         layerIds.add(layerId)
         string(layer['name'])
         trackSets.push(layer['tracks'])

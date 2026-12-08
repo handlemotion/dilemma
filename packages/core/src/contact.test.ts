@@ -59,21 +59,24 @@ it('edits a contact’s blends as one undoable step and saves them', () => {
   expect(e.getState().doc.clips[0]?.contacts).toEqual([plant])
 })
 
-it('loads a version-fifteen scene whose contacts blend over the default length', () => {
-  const raw = {
-    version: 15,
-    sceneTiming: { fps: 30, ...range },
-    characters: [character],
-    clips: [
-      { id: 'c', name: 'c', characterId: 'a', fps: 30, ...range, tracks: [], contacts: [plant] },
-    ],
-    shots: [{ id: 'shot-1', name: 'SH010', ...range }],
-  }
-  const doc = migrate(structuredClone(raw))
-  expect(doc.version).toBe(DOCUMENT_VERSION)
-  expect(doc.clips[0]?.contacts).toEqual([plant])
-  expect(doc.clips[0]?.lookWeight).toBeUndefined()
-  expect(() =>
-    migrate({ ...raw, clips: [{ ...raw.clips[0], contacts: [{ ...plant, blendIn: 40 }] }] }),
-  ).toThrow()
-})
+it.each([15, 16])(
+  'loads a version-%i scene whose contacts blend over the default length',
+  (version) => {
+    const raw = {
+      version,
+      sceneTiming: { fps: 30, ...range },
+      characters: [character],
+      clips: [
+        { id: 'c', name: 'c', characterId: 'a', fps: 30, ...range, tracks: [], contacts: [plant] },
+      ],
+      shots: [{ id: 'shot-1', name: 'SH010', ...range }],
+    }
+    const doc = migrate(structuredClone(raw))
+    expect(doc.version).toBe(DOCUMENT_VERSION)
+    expect(doc.clips[0]?.contacts).toEqual([plant])
+    expect(doc.clips[0]?.lookWeight).toBeUndefined()
+    expect(() =>
+      migrate({ ...raw, clips: [{ ...raw.clips[0], contacts: [{ ...plant, blendIn: 40 }] }] }),
+    ).toThrow()
+  },
+)

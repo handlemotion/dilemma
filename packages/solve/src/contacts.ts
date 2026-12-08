@@ -1,5 +1,4 @@
-import { CONTACT_TRANSITION_FRAMES } from '@dilemma/core'
-import { CONTACT_STRIDE } from './skeleton.ts'
+import { CONTACT_BLEND_IN, CONTACT_BLEND_OUT, CONTACT_STRIDE } from './skeleton.ts'
 
 /** Sample the neighboring holds and return how strongly they constrain the effector. */
 export function sampleContact(track: Float64Array, frame: number, out: Float64Array): number {
@@ -20,8 +19,12 @@ export function sampleContact(track: Float64Array, frame: number, out: Float64Ar
     return 1
   }
 
+  // The previous hold lets go over its blend-out, the next settles over its blend-in.
+  const blendOut = track[previous + CONTACT_BLEND_OUT] ?? 0
+  const blendIn = track[next + CONTACT_BLEND_IN] ?? 0
   const gap = nextStart - previousEnd
-  if (gap <= CONTACT_TRANSITION_FRAMES) {
+  // Holds closer than their blends pass the effector straight from one to the next.
+  if (gap <= (blendIn + blendOut) / 2) {
     const t = ease((frame - previousEnd) / gap)
     for (let axis = 0; axis < 3; axis++) {
       const from = track[previous + 2 + axis]!
@@ -32,13 +35,21 @@ export function sampleContact(track: Float64Array, frame: number, out: Float64Ar
     return 1
   }
 
-  const radius = Math.min(CONTACT_TRANSITION_FRAMES, gap / 2)
+  // Blends that would overlap shrink in proportion, so they meet between the holds.
+  const scale = Math.min(1, gap / (blendIn + blendOut))
+  const release = blendOut * scale
   const sincePrevious = frame - previousEnd
+  if (sincePrevious < release) {
+    copyContact(track, previous, out)
+    return ease(1 - sincePrevious / release)
+  }
+  const settle = blendIn * scale
   const untilNext = nextStart - frame
-  const distance = Math.min(sincePrevious, untilNext)
-  if (distance >= radius) return 0
-  copyContact(track, sincePrevious < untilNext ? previous : next, out)
-  return ease(1 - distance / radius)
+  if (untilNext < settle) {
+    copyContact(track, next, out)
+    return ease(1 - untilNext / settle)
+  }
+  return 0
 }
 
 function copyContact(track: Float64Array, offset: number, out: Float64Array): void {

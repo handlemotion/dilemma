@@ -1,7 +1,8 @@
-import { evaluatedTracks } from '@dilemma/core'
+import { CONTACT_TRANSITION_FRAMES, evaluatedTracks } from '@dilemma/core'
 import { multiplyQuaternion, rotate } from './limb.ts'
 import {
   CONTROL_IDS,
+  LOOK_CONTROL,
   controlJoint,
   rigControls,
   type ControlId,
@@ -32,6 +33,8 @@ export interface CompiledSkeleton {
   /** The joint each control in `controlIds` drives, -1 when the rig leaves it unfitted. */
   controls: Int32Array
   bodyJoints: Int32Array
+  /** The way the head faces, as a unit vector in the head joint's own frame. */
+  lookForward: Float64Array
 }
 
 /** Where a control sits in `controlIds`, `controls` and the pose's control arrays, or -1. */
@@ -58,6 +61,16 @@ export interface Pose {
   /** World-space marker positions indexed like `CompiledSkeleton.controlIds`. */
   controlPositions: Float64Array
   pinned: Uint8Array
+  look: {
+    /** How far the head turned toward the look target this frame, from 0 to 1. */
+    weight: number
+    target: Float64Array
+    forward: Float64Array
+    axis: Float64Array
+    rotation: Float64Array
+    parent: Float64Array
+    swing: Float64Array
+  }
   ik: {
     tip: number
     target: Float64Array
@@ -87,6 +100,8 @@ export interface CompiledClip {
   controls: (CompiledChannel | null)[]
   pins: (Float64Array | null)[]
   contacts: Float64Array[]
+  /** The look weight as a curve, CURVE_STRIDE floats per key. */
+  lookWeight: Float64Array | null
 }
 
 export function compileSkeleton(skeleton: Skeleton, rig?: Rig): CompiledSkeleton {
@@ -119,7 +134,52 @@ export function compileSkeleton(skeleton: Skeleton, rig?: Rig): CompiledSkeleton
       pivots.add(spine)
     }
   }
-  return { count, parents, rest, controlIds, controls, bodyJoints: Int32Array.from(pivots) }
+  const head = controls[CONTROL_IDS.indexOf(LOOK_CONTROL)]!
+  return {
+    count,
+    parents,
+    rest,
+    controlIds,
+    controls,
+    bodyJoints: Int32Array.from(pivots),
+    lookForward: lookForward(parents, rest, head),
+  }
+}
+
+/**
+ * The head faces the character's front, glTF's +Z, with the neck's direction taken out so a
+ * head tipped in the rest pose still looks level. A neck that runs along Z, as in a Z-up rig,
+ * faces -Y instead. The result stays exact rather than snapping to the nearest joint axis, so
+ * a head joint whose axes sit at an angle still looks straight ahead.
+ */
+function lookForward(parents: Int32Array, rest: Float64Array, head: number): Float64Array {
+  const forward = Float64Array.of(0, 0, 1)
+  if (head < 0) return forward
+  const rotation = Float64Array.of(0, 0, 0, 1)
+  const parent = Float64Array.of(0, 0, 0, 1)
+  for (let joint = parents[head]!; joint >= 0; joint = parents[joint]!)
+    multiplyQuaternion(parent, 0, rest, joint * LOCAL_STRIDE + 3, parent, 0)
+  normalizeQuaternion(parent)
+  multiplyQuaternion(rotation, 0, parent, 0, rest, head * LOCAL_STRIDE + 3)
+  normalizeQuaternion(rotation)
+  const up = rest.slice(head * LOCAL_STRIDE, head * LOCAL_STRIDE + 3)
+  rotate(up, parent)
+  const length = Math.hypot(up[0]!, up[1]!, up[2]!)
+  if (parents[head]! >= 0 && length > 0) {
+    for (let axis = 0; axis < 3; axis++) up[axis] = up[axis]! / length
+    if (Math.abs(up[2]!) > 0.9) forward.set([0, -1, 0])
+    const along = forward[0]! * up[0]! + forward[1]! * up[1]! + forward[2]! * up[2]!
+    for (let axis = 0; axis < 3; axis++) forward[axis] = forward[axis]! - along * up[axis]!
+  }
+  rotate(forward, rotation, 0, -1)
+  const size = Math.hypot(forward[0]!, forward[1]!, forward[2]!)
+  for (let axis = 0; axis < 3; axis++) forward[axis] = forward[axis]! / size
+  return forward
+}
+
+function normalizeQuaternion(q: Float64Array): void {
+  const length = Math.hypot(q[0]!, q[1]!, q[2]!, q[3]!) || 1
+  for (let i = 0; i < 4; i++) q[i] = q[i]! / length
 }
 
 export function createPose(skeleton: CompiledSkeleton): Pose {
@@ -141,6 +201,15 @@ export function createPose(skeleton: CompiledSkeleton): Pose {
     },
     controlPositions: new Float64Array(skeleton.controlIds.length * 3),
     pinned: new Uint8Array(skeleton.controlIds.length),
+    look: {
+      weight: 0,
+      target: new Float64Array(3),
+      forward: new Float64Array(3),
+      axis: new Float64Array(3),
+      rotation: new Float64Array(4),
+      parent: new Float64Array(4),
+      swing: new Float64Array(4),
+    },
     ik: {
       tip: -1,
       target: new Float64Array(3),
@@ -170,7 +239,13 @@ function createLimbScratch() {
   }
 }
 
-export const CONTACT_STRIDE = 9
+/**
+ * Floats per contact in a compiled contact track: start and end frames, the world position (3)
+ * and rotation (4) the effector holds, then the blend-in and blend-out lengths in frames.
+ */
+export const CONTACT_STRIDE = 11
+export const CONTACT_BLEND_IN = 9
+export const CONTACT_BLEND_OUT = 10
 
 export function compileClip(clip: Clip, jointCount: number): CompiledClip {
   const tracks = evaluatedTracks(clip).map((track): CompiledTrack => {
@@ -198,9 +273,11 @@ export function compileClip(clip: Clip, jointCount: number): CompiledClip {
     entries.sort((a, b) => a.start - b.start)
     const data = new Float64Array(entries.length * CONTACT_STRIDE)
     let offset = 0
-    for (const { start, end, anchor, prop } of entries) {
+    for (const { start, end, anchor, prop, blendIn, blendOut } of entries) {
       data[offset] = start
       data[offset + 1] = end
+      data[offset + CONTACT_BLEND_IN] = blendIn ?? CONTACT_TRANSITION_FRAMES
+      data[offset + CONTACT_BLEND_OUT] = blendOut ?? CONTACT_TRANSITION_FRAMES
       const point = Float64Array.from(anchor.position)
       if (prop) {
         rotate(point, Float64Array.from(prop.rotation))
@@ -219,7 +296,8 @@ export function compileClip(clip: Clip, jointCount: number): CompiledClip {
     }
     return data
   })
-  return { start: clip.start, end: clip.end, tracks, limb, controls, pins, contacts }
+  const lookWeight = clip.lookWeight?.length ? compileCurve(clip.lookWeight) : null
+  return { start: clip.start, end: clip.end, tracks, limb, controls, pins, contacts, lookWeight }
 }
 
 function compileChannel(channel: KeyChannel | undefined, width: number): CompiledChannel | null {

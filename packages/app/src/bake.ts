@@ -32,8 +32,8 @@ export interface BakedDrag {
  */
 export function bakesToFk(clip: Clip | undefined, control: ControlId): boolean {
   const kind = controlKind(control)
-  if (kind !== 'target' && kind !== 'bend') return false
   const limb = controlLimb(control)
+  if (!limb || (kind !== 'target' && kind !== 'bend')) return false
   return (
     !clip?.controls?.[`${limb}/ik` as BuiltinControlId] &&
     !clip?.controls?.[`${limb}/pole` as BuiltinControlId]

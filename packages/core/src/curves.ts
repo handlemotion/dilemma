@@ -13,7 +13,13 @@ import {
   type TransformChannel,
   type Vec3,
 } from './document.ts'
-import { controlKind, isBuiltinControl, type ControlId } from './rig.ts'
+import {
+  controlKind,
+  isBuiltinControl,
+  LOOK_CONTROL,
+  type BuiltinControlId,
+  type ControlId,
+} from './rig.ts'
 
 /** The control as a curve property, when it keys a channel of its own rather than joint rotations. */
 export function channelControl(id: ControlId): ChannelControlId | undefined {
@@ -49,32 +55,59 @@ export function validAxisCurves(raw: unknown, start: number, end: number): raw i
     Array.isArray(raw) &&
     raw.length === 3 &&
     raw.some((curve) => Array.isArray(curve) && curve.length > 0) &&
-    Array.from(raw).every((curve: unknown) => {
-      if (!Array.isArray(curve)) return false
-      let previous = -Infinity
-      return Array.from(curve).every((key: CurveKey) => {
-        if (
-          !key ||
-          !Number.isInteger(key.frame) ||
-          key.frame < start ||
-          key.frame > end ||
-          key.frame <= previous ||
-          !Number.isFinite(key.value) ||
-          !CURVE_INTERPOLATIONS.includes(key.interpolation)
-        )
-          return false
-        previous = key.frame
-        const tangent = key.tangent
-        return (
-          tangent === undefined ||
-          (!!tangent &&
-            (tangent.mode === 'free' || tangent.mode === 'aligned') &&
-            [tangent.inDx, tangent.inDy, tangent.outDx, tangent.outDy].every(Number.isFinite) &&
-            tangent.inDx <= 0 &&
-            tangent.outDx >= 0)
-        )
-      })
-    })
+    Array.from(raw).every((curve: unknown) => validCurve(curve, start, end))
+  )
+}
+
+/** Keys on whole, increasing frames inside the clip, with finite values and tangents. */
+export function validCurve(raw: unknown, start: number, end: number): raw is CurveKey[] {
+  if (!Array.isArray(raw)) return false
+  let previous = -Infinity
+  return Array.from(raw).every((key: CurveKey) => {
+    if (
+      !key ||
+      !Number.isInteger(key.frame) ||
+      key.frame < start ||
+      key.frame > end ||
+      key.frame <= previous ||
+      !Number.isFinite(key.value) ||
+      !CURVE_INTERPOLATIONS.includes(key.interpolation)
+    )
+      return false
+    previous = key.frame
+    const tangent = key.tangent
+    return (
+      tangent === undefined ||
+      (!!tangent &&
+        (tangent.mode === 'free' || tangent.mode === 'aligned') &&
+        [tangent.inDx, tangent.inDy, tangent.outDx, tangent.outDy].every(Number.isFinite) &&
+        tangent.inDx <= 0 &&
+        tangent.outDx >= 0)
+    )
+  })
+}
+
+/** The look weight is a fraction of the turn toward the target. */
+export function validLookWeight(raw: unknown, start: number, end: number): raw is CurveKey[] {
+  return (
+    validCurve(raw, start, end) &&
+    raw.length > 0 &&
+    raw.every(({ value }) => value >= 0 && value <= 1)
+  )
+}
+
+/** How far the head turns toward its target at `frame`: 1 until the weight has keys. */
+export function lookWeightAt(clip: Pick<Clip, 'lookWeight'> | undefined, frame: number): number {
+  const weight = curveValue(clip?.lookWeight ?? [], frame) ?? 1
+  return Math.min(1, Math.max(0, weight))
+}
+
+/** A control's key frames. The look target's row carries its weight keys too. */
+export function controlKeyFrames(clip: Clip, id: BuiltinControlId): readonly number[] {
+  const frames = keyFrames(clip.controls?.[id])
+  if (id !== LOOK_CONTROL || !clip.lookWeight?.length) return frames
+  return Array.from(new Set([...frames, ...clip.lookWeight.map(({ frame }) => frame)])).toSorted(
+    (a, b) => a - b,
   )
 }
 

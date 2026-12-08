@@ -47,7 +47,7 @@ it('eases a control keyed as curves, and holds axes it has no keys on', () => {
   expect(hipsHeight(keys('constant'), 9)).toBe(0)
 })
 
-function footClip(controls: Clip['controls']): Clip {
+function footClip(controls: NonNullable<Clip['controls']>): Clip {
   return { id: 'c', name: 'c', characterId: 'a', fps: 30, start: 0, end: 10, tracks: [], controls }
 }
 

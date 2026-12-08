@@ -459,6 +459,9 @@ const LENGTH = 2
 const BEZIER = 3
 /** A rotation curve's three angles in degrees, before they become a quaternion. */
 const angles = new Float64Array(3)
+/** A slerp's two chords: the difference and the sum of its quaternions, then their lengths. */
+const chords = new Float64Array(8 + 2)
+const CHORD_LENGTHS = 8
 
 /** An override layer below full weight: blend each keyed channel from the pose below to its own. */
 function blendTracks({ tracks, weight }: CompiledLayer, frame: number, local: Float64Array) {
@@ -665,12 +668,17 @@ function slerpInto(q: Float64Array, a: number, b: number, out: Float64Array, o: 
   // The angle between them from the chord lengths, which stays accurate for nearby rotations
   // where acos loses half its digits. A blend between rotations a few degrees apart is still a
   // true slerp, so a weighted layer keyed to show a pose lands on it exactly.
-  const theta =
-    2 *
-    Math.atan2(
-      Math.hypot(ax - bx, ay - by, az - bz, aw - bw),
-      Math.hypot(ax + bx, ay + by, az + bz, aw + bw),
-    )
+  chords[0] = ax - bx
+  chords[1] = ay - by
+  chords[2] = az - bz
+  chords[3] = aw - bw
+  chords[4] = ax + bx
+  chords[5] = ay + by
+  chords[6] = az + bz
+  chords[7] = aw + bw
+  hypotInto(chords, 0, 4, chords, CHORD_LENGTHS)
+  hypotInto(chords, 4, 4, chords, CHORD_LENGTHS + 1)
+  const theta = 2 * Math.atan2(chords[CHORD_LENGTHS]!, chords[CHORD_LENGTHS + 1]!)
   let wa: number
   let wb: number
   if (theta < 1e-9) {

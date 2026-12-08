@@ -1,6 +1,6 @@
 import { emptyDocument, setAxisCurves, type Character } from '@dilemma/core'
 import { afterEach, expect, it } from 'vitest'
-import { accentTarget, endAccent, previewAccent } from './accent.ts'
+import { accentTarget, cancelAccent, endAccent, previewAccent } from './accent.ts'
 import { selectJoints } from './animation.ts'
 import { editor } from './editor.ts'
 import { useUi } from './ui-store.ts'
@@ -83,4 +83,18 @@ it('anticipates against the move after the playhead, winding up from rest', () =
 it('has nothing to accent inside a single move', () => {
   moving(5)
   expect(accentTarget()).toBeUndefined()
+})
+
+it('takes the preview back when the drag returns to zero', () => {
+  moving(14)
+  const before = editor.getState().history.current
+  previewAccent(0.5)
+  cancelAccent()
+  endAccent()
+  expect(xKeys()).toEqual([
+    [0, 0],
+    [10, 4],
+  ])
+  expect(editor.getState().history.current).toBe(before)
+  expect(editor.redo()).toBe(false)
 })

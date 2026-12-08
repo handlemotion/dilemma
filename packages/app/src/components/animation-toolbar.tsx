@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useRef } from 'react'
 import type { MenuAction } from '../../electron/ipc.ts'
 import { keySelection, resetSelection, resetTarget } from '../animation.ts'
 import { editor, useEditorState } from '../editor.ts'
@@ -15,7 +15,7 @@ import {
   pasteBlocked,
   pastePose,
 } from '../pose-tools.ts'
-import { accentTarget, endAccent, previewAccent } from '../accent.ts'
+import { accentTarget, cancelAccent, endAccent, previewAccent } from '../accent.ts'
 import { endTween, previewTween, tweenTarget } from '../tween.ts'
 import { busyReason, useUi } from '../ui-store.ts'
 import { ToolButton, ToolTip } from './tool-button.tsx'
@@ -268,7 +268,8 @@ export function AccentTools() {
     // The ui fields are listed so the target follows them; accentTarget reads them from the store.
     [state, busy, mode, curveTarget, curveSelection, range, row, layer, animatedOnly],
   )
-  const [drag, setDrag] = useState<number | null>(null)
+  const drag = useUi((s) => s.accentDrag)
+  const setDrag = useUi((s) => s.setAccentDrag)
   const gesture = useRef<{ pointer: number; x: number; rect: DOMRect } | null>(null)
   const blocked =
     target || drag !== null
@@ -282,8 +283,8 @@ export function AccentTools() {
 
   function apply(next: number) {
     setDrag(next)
-    if (next === 0) return
-    previewAccent(next / 100)
+    if (next === 0) cancelAccent()
+    else previewAccent(next / 100)
   }
 
   function release() {

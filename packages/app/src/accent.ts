@@ -107,6 +107,11 @@ export function previewAccent(amount: number): boolean {
   return accent.preview(amount)
 }
 
+/** Back to no accent mid-drag: the drag's preview comes off. */
+export function cancelAccent(): void {
+  accent.cancel()
+}
+
 export function endAccent(): void {
   accent.end()
 }

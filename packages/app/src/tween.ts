@@ -328,6 +328,15 @@ export function liveSlider<T extends LiveTarget>(
       session = { target, step: editor.getState().history.current, staged }
       return true
     },
+    /** Takes the drag's preview back, leaving the clip and staged edits as the drag found them. */
+    cancel(): void {
+      if (session && editor.getState().history.current === session.step) {
+        editor.undo()
+        editor.discardRedo()
+        useUi.getState().setUnkeyedTransforms(session.staged)
+      }
+      session = null
+    },
     /** Ends the drag, so the next change is its own undo step. */
     end(): void {
       session = null

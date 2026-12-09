@@ -168,6 +168,8 @@ describe('the full solve with every feature on at once', () => {
       expect(growth).not.toBeNull()
       expect(growth!).toBeLessThan(32_000)
     },
-    30_000,
+    // Up to 50,000 solves: the warm-up and four windows. At CI runner speed, well under a
+    // millisecond each, that is most of a minute.
+    90_000,
   )
 })

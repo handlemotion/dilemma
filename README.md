@@ -36,7 +36,7 @@ Versions use `vYEAR.MAJOR.BATCH` and roll over on January 1 UTC.
 - The first routine release of the year is `v2026.0.1` and the next is `v2026.0.2`.
 - A major release after `v2026.0.2` is `v2026.1.0`. A major release can also open the year at `v2026.1.0`.
 
-The signing secrets live in Doppler (project `dilemma`, config `ci`), which syncs them to the repository's Actions secrets: `APPLE_CERTIFICATE` (base64 Developer ID Application `.p12`), `APPLE_CERTIFICATE_PASSWORD`, `APPLE_ID`, `APPLE_PASSWORD` (an app-specific password) and `APPLE_TEAM_ID`. Change them in Doppler, not in GitHub. `CENTRAL_LICENSE_KEY` is a repository secret of its own.
+The release secrets live in Doppler (project `dilemma`, config `ci`), which syncs them to the repository's Actions secrets: `APPLE_CERTIFICATE` (base64 Developer ID Application `.p12`), `APPLE_CERTIFICATE_PASSWORD`, `APPLE_ID`, `APPLE_PASSWORD` (an app-specific password), `APPLE_TEAM_ID` and `CENTRAL_LICENSE_KEY` (the Central Icons license, which release builds need). Change them in Doppler, not in GitHub.
 
 ## License
 

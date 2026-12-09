@@ -127,7 +127,7 @@ export function bakeLimbDrag(
     compiled,
     frame,
     replay,
-    compilePosePreview(skeleton.count, [
+    compilePosePreview(skeleton, [
       ...staged,
       ...keys,
       ...controlKeys.map((key) => ({ joint: drag.joint, key })),

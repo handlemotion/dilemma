@@ -476,7 +476,7 @@ function beneathLayer(
         ),
         tracks: [],
       },
-      skeleton.count,
+      skeleton,
     ),
     frame,
     local,

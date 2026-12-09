@@ -1,15 +1,13 @@
 import {
   buildRig,
-  CONTROL_IDS,
   controlJoint,
   controlKind,
-  EFFECTORS,
   emptyDocument,
   handEffector,
+  HUMANOID_LIMBS,
   isEffector,
   rigControls,
   sceneClip,
-  type BuiltinControlId,
   type Character,
   type Clip,
   type Contact,
@@ -22,6 +20,7 @@ import {
   type KeyChannel,
   type PoseKey,
   type Quat,
+  type Rig,
   type Skeleton,
   type TransformLayer,
   type Vec3,
@@ -271,6 +270,18 @@ interface Scene {
   layer: string | undefined
 }
 
+/** The humanoid's hands and feet, and the controls that key channels of their own, in the order
+ * the scenes draw them, so a seed keeps building the same scene. */
+const EFFECTORS = HUMANOID_LIMBS.map((limb) => `${limb}/ik` as const)
+const CHANNEL_CONTROLS: readonly ControlId[] = [
+  'spine/hips',
+  'spine/chest',
+  'neck/head',
+  ...EFFECTORS,
+  ...HUMANOID_LIMBS.map((limb) => `${limb}/pole` as const),
+  'neck/look',
+]
+
 function vec(random: Random, around: ArrayLike<number>, offset: number, spread: number): Vec3 {
   return [0, 1, 2].map((axis) => around[offset + axis]! + random.range(-spread, spread)) as Vec3
 }
@@ -281,7 +292,7 @@ function scene(random: Random): Scene {
   const skeleton = compileSkeleton(hero.skeleton, hero.rig)
   const rest = createPose(skeleton)
   solvePose(skeleton, null, 0, rest)
-  const marker = (control: BuiltinControlId) => controlIndex(skeleton, control) * 3
+  const marker = (control: ControlId) => controlIndex(skeleton, control) * 3
 
   const clip: Clip = { id: 'take', name: 'Take', characterId: 'hero', ...FRAMES, tracks: [] }
   const base = tracks(random, hero, random.int(0, 6))
@@ -304,9 +315,9 @@ function scene(random: Random): Scene {
   } else clip.tracks = base
 
   const controls: Clip['controls'] = {}
-  for (const control of CONTROL_IDS) {
+  for (const control of CHANNEL_CONTROLS) {
     const kind = controlKind(control)
-    if (kind === 'fk' || !random.chance(control === 'neck/look' ? 0.35 : 0.15)) continue
+    if (!random.chance(control === 'neck/look' ? 0.35 : 0.15)) continue
     const joint = controlJoint(hero.skeleton, hero.rig, control)!
     const o = joint * LOCAL_STRIDE
     if (kind === 'translation')
@@ -350,7 +361,7 @@ function scene(random: Random): Scene {
     }
     if (random.chance(0.7)) contact.blendIn = random.int(0, 6)
     if (random.chance(0.7)) contact.blendOut = random.int(0, 6)
-    if (handEffector(effector)) {
+    if (handEffector(hero.rig, effector)) {
       contact.prop = {
         position: vec(random, rest.controlPositions, at, 0.05),
         rotation: turn(random, 20),
@@ -422,7 +433,7 @@ function shown(state: EditorState, staged: readonly Staged[]): Map<string, Solve
     const take = active?.characterId === character.id ? active : sceneClip(state, character.id)
     solved.set(character.id, {
       skeleton,
-      clip: take ? compileClip(take, skeleton.count) : null,
+      clip: take ? compileClip(take, skeleton) : null,
       pose: createPose(skeleton),
     })
   }
@@ -440,7 +451,7 @@ function shown(state: EditorState, staged: readonly Staged[]): Map<string, Solve
       const edits = staged
         .filter(({ joint }) => joint.characterId === id)
         .map(({ joint, key }) => ({ joint: joint.joint, key }))
-      const preview = edits.length ? compilePosePreview(entry.skeleton.count, edits) : undefined
+      const preview = edits.length ? compilePosePreview(entry.skeleton, edits) : undefined
       solvePose(entry.skeleton, entry.clip, frame, entry.pose, preview)
       if (riders) placeOnParent(entry.skeleton, entry.clip, frame, entry.pose, parentPose, preview)
     }
@@ -502,7 +513,7 @@ type Edit =
   | { type: 'scale'; ref: { characterId: string; joint: number }; factor: Vec3 }
   | {
       type: 'control'
-      ref: { characterId: string; joint: number; control: BuiltinControlId }
+      ref: { characterId: string; joint: number; control: ControlId }
       delta: number[]
     }
   | {
@@ -561,10 +572,38 @@ function gizmoKey(edit: Exclude<Edit, { type: 'setKey' }>, solved: Map<string, S
   }
 }
 
+const ARM_RINGS = ['clavicle', 'shoulder', 'elbow', 'wrist']
+const LEG_RINGS = ['hip', 'knee', 'ankle']
+
+/**
+ * The rig's controls in the order the scenes were first drawn from: hips, chest and head, the
+ * hands and feet, their bends, the limb rings by role, the look target, then chain rings. A
+ * seed draws the same edit from it whatever order the rig lists its controls in.
+ */
+function drawOrder(rig: Rig | undefined): ControlId[] {
+  const ring = (limb: string, roles: readonly string[], role: string): ControlId[] => {
+    const joints = rig?.components.find(({ id }) => id === limb)?.joints ?? []
+    const index = joints.length - (roles.length - roles.indexOf(role))
+    return index >= 0 ? [`${limb}/${index + 1}`] : []
+  }
+  const sides = ['L', 'R']
+  const order: ControlId[] = [
+    'spine/hips',
+    'spine/chest',
+    'neck/head',
+    ...EFFECTORS,
+    ...HUMANOID_LIMBS.map((limb) => `${limb}/pole` as const),
+    ...ARM_RINGS.flatMap((role) => sides.flatMap((side) => ring(`arm.${side}`, ARM_RINGS, role))),
+    ...LEG_RINGS.flatMap((role) => sides.flatMap((side) => ring(`leg.${side}`, LEG_RINGS, role))),
+    'neck/look',
+  ]
+  return [...order, ...rigControls(rig).filter((id) => !order.includes(id))]
+}
+
 function pickEdit(random: Random, state: EditorState): Edit {
   const hero = state.doc.characters[0]!
   const hasProp = state.doc.characters.some(({ id }) => id === 'prop')
-  const controls = rigControls(hero.rig).filter(
+  const controls = drawOrder(hero.rig).filter(
     (id) => controlJoint(hero.skeleton, hero.rig, id) !== undefined,
   )
   const ref = (control: ControlId) => ({
@@ -600,10 +639,7 @@ function pickEdit(random: Random, state: EditorState): Edit {
         }
   }
   if (roll < 0.82) {
-    const builtin = controls.filter(
-      (id): id is BuiltinControlId =>
-        (CONTROL_IDS as readonly string[]).includes(id) && controlKind(id) !== 'fk',
-    )
+    const builtin = controls.filter((id) => CHANNEL_CONTROLS.includes(id))
     const control = random.pick(builtin)
     const kind = controlKind(control)
     const delta =
@@ -776,7 +812,7 @@ function carrierAt(doc: DilemmaDocument, frame: number): Float64Array {
   const hero = doc.characters[0]!
   const skeleton = compileSkeleton(hero.skeleton, hero.rig)
   const pose = createPose(skeleton)
-  solvePose(skeleton, compileClip(doc.clips[0]!, skeleton.count), frame, pose)
+  solvePose(skeleton, compileClip(doc.clips[0]!, skeleton), frame, pose)
   return pose.world
 }
 
@@ -802,7 +838,7 @@ let reused: Pose | undefined
 function determinism(state: EditorState): string | undefined {
   const hero = state.doc.characters[0]!
   const skeleton = compileSkeleton(hero.skeleton, hero.rig)
-  const clip = compileClip(state.doc.clips[0]!, skeleton.count)
+  const clip = compileClip(state.doc.clips[0]!, skeleton)
   const frame = state.playhead.frame
   const fresh = createPose(skeleton)
   solvePose(skeleton, clip, frame, fresh)

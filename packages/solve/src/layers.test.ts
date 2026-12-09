@@ -233,6 +233,6 @@ it('blends a weighted layer a few degrees off the pose below by a true slerp, so
   }
   const local = new Float64Array(LOCAL_STRIDE)
   local.set([0, 0, 0, 0, 0, 0, 1, 1, 1, 1])
-  sampleClip(compileClip(clip, 1), 0, local)
+  sampleClip(compileClip(clip, { count: 1, controlIds: [], effectors: [] }), 0, local)
   shown.forEach((component, i) => expect(Math.abs(local[3 + i]! - component)).toBeLessThan(1e-14))
 })

@@ -38,6 +38,12 @@ There are five packages under `packages/`, and a package only imports the ones b
 - Docs and comments describe the product and the code as they are now. Leave out how they got that way: no conversations, no who asked for what, no "we decided this on" a date, no chat, PR or ticket history. Git history already records that.
 - Don't freeze scope. Dilemma is early and still changing, so don't write that a feature will never exist, is out of scope or is locked. State the current behavior and let it change.
 
+## Release notes
+
+- A pull request that changes what people get in the app adds one changeset for that pull request: run `pnpm changeset`, pick `@dilemma/app`, and put `pr: #<number>` on the first line of the summary. Use `minor` for something new and `patch` for an improvement or a fix.
+- Write the entry with the humanizer skill and the other writing skills. Use the simplest words an animator would use, and keep it to one or two lines. Go longer only for a truly large ship.
+- One entry per pull request. Don't group several pull requests into one entry.
+
 ## License and reuse
 
 - A file taken from another AGPL project keeps its copyright line, and the same pull request adds it to `NOTICE.md`.

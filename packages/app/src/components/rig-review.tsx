@@ -79,8 +79,11 @@ export function RigSetupGuide({
   const current = step === null ? null : rigSetupSteps[step]!
   const reviewing = step === reviewStep
   const matched = RIG_ROLES.filter((role) => joints[role] !== undefined).length
+  // A rig needs a humanoid pick or a chain, the same as confirming it does.
   const valid =
-    matched > 0 && validRigPicks(skeleton, joints) && validChains(skeleton, joints, chains)
+    (matched > 0 || chains.length > 0) &&
+    validRigPicks(skeleton, joints) &&
+    validChains(skeleton, joints, chains)
   const jointNames = new Map<string, number>()
   for (const { name } of skeleton.joints) jointNames.set(name, (jointNames.get(name) ?? 0) + 1)
 

@@ -1,4 +1,11 @@
-import { buildRig, type Clip, type Rig, type Skeleton, type Vec3 } from '@dilemma/core'
+import {
+  buildRig,
+  type Clip,
+  type JointTrack,
+  type Rig,
+  type Skeleton,
+  type Vec3,
+} from '@dilemma/core'
 import { describe, expect, it } from 'vitest'
 import {
   compileClip,
@@ -6,7 +13,9 @@ import {
   createPose,
   jointPosition,
   jointRotation,
+  LOCAL_STRIDE,
   solvePose,
+  type CompiledSkeleton,
 } from './index.ts'
 
 const identity = [0, 0, 0, 1] as const
@@ -320,4 +329,92 @@ describe('any number of limbs', () => {
       for (let axis = 0; axis < 3; axis++) expect(foot[axis]).toBeCloseTo(feet[index]![axis]!, 4)
     })
   })
+})
+
+/** Both feet pinned where they rest. */
+const restingFeet: NonNullable<Clip['pins']> = {
+  'leg.L/ik': { position: left, rotation: [...identity] },
+  'leg.R/ik': { position: right, rotation: [...identity] },
+}
+/** The right hand reaching for `reach` with both feet pinned, over keyed body joints. */
+function reaching(skeleton: CompiledSkeleton, reach: Vec3, tracks: JointTrack[] = []) {
+  return compileClip(
+    {
+      ...base,
+      tracks,
+      controls: { 'arm.R/ik': { frames: [0], values: reach } },
+      pins: restingFeet,
+    },
+    skeleton,
+  )
+}
+/** The joints the body solve moves: the hips and the spine and shoulder pivots. */
+const bodyJoints = (skeleton: CompiledSkeleton) => [skeleton.controls[skeleton.hips]!, ...skeleton.bodyJoints]
+const localOf = (values: Float64Array, joint: number) =>
+  values.slice(joint * LOCAL_STRIDE, (joint + 1) * LOCAL_STRIDE)
+function largestDifference(a: Float64Array, b: Float64Array) {
+  let most = 0
+  for (let i = 0; i < a.length; i++) most = Math.max(most, Math.abs(a[i]! - b[i]!))
+  return most
+}
+
+describe('the body solve', () => {
+  it('leaves a body whose targets are all in reach exactly as authored', () => {
+    const skeleton = humanoid(70)
+    const pose = createPose(skeleton)
+    solvePose(skeleton, compileClip(base, skeleton), 0, pose)
+    const hand: Vec3 = [0, 0, 0]
+    jointPosition(pose, 11, hand)
+    // Far first, so a stale correction would show.
+    solvePose(skeleton, reaching(skeleton, [0.77, 1.36, 0.16]), 0, pose)
+    solvePose(skeleton, reaching(skeleton, hand), 0, pose)
+    for (const joint of bodyJoints(skeleton))
+      expect(localOf(pose.local, joint)).toEqual(localOf(pose.controlLocal, joint))
+  })
+
+  it('keeps a body it corrected where it is once that body is keyed', () => {
+    const skeleton = humanoid(70)
+    const reach: Vec3 = [0.77, 1.36, 0.16]
+    const corrected = createPose(skeleton)
+    solvePose(skeleton, reaching(skeleton, reach), 0, corrected)
+    expect(corrected.body.parameters.some((value) => value !== 0)).toBe(true)
+    const tracks = bodyJoints(skeleton).map((joint): JointTrack => {
+      const values = localOf(corrected.local, joint)
+      return {
+        joint,
+        translations: { frames: [0], values: [...values.subarray(0, 3)] },
+        rotations: { frames: [0], values: [...values.subarray(3, 7)] },
+      }
+    })
+    const keyed = createPose(skeleton)
+    solvePose(skeleton, reaching(skeleton, reach, tracks), 0, keyed)
+    // The penalty that picks one answer leaves the hand a few nanometers short, no more.
+    expect(largestDifference(keyed.world, corrected.world)).toBeLessThan(1e-6)
+  })
+
+  it.each([
+    ['leaning for a hand just past the arm', [0.77, 1.36, 0.16], 1e-7],
+    ['reaching for a hand out of every reach', [1.6, 1.3, 0.4], 1e-6],
+    ['reaching for a hand far to the side and low', [0.3, 0.6, 1.4], 1e-6],
+  ] as const)(
+    'answers continuously when %s: 1e-12 m nudges move the pose far less than they show',
+    (_, reach, tolerance) => {
+      const skeleton = humanoid(70)
+      const nudged = (target: Vec3, hips: Vec3) =>
+        reaching(skeleton, target, [{ joint: 0, translations: { frames: [0], values: hips } }])
+      const pose = createPose(skeleton)
+      solvePose(skeleton, nudged([...reach], [0, 1, 0]), 0, pose)
+      expect(pose.body.parameters.some((value) => value !== 0)).toBe(true)
+      const answer = pose.world.slice()
+      let seed = 1
+      const nudge = () => ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5) * 2e-12
+      let most = 0
+      for (let n = 0; n < 50; n++) {
+        const target = reach.map((value) => value + nudge()) as Vec3
+        solvePose(skeleton, nudged(target, [nudge(), 1 + nudge(), nudge()]), 0, pose)
+        most = Math.max(most, largestDifference(pose.world, answer))
+      }
+      expect(most).toBeLessThan(tolerance)
+    },
+  )
 })

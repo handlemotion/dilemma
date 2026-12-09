@@ -1,34 +1,106 @@
 import { hypotInto, limbRoot } from '@dilemma/core'
+
+/** Limb slots in the shared scratch below. */
+const LIMB_SLOTS = 16
 import { multiplyQuaternion, toParentSpace } from './limb.ts'
 import { LOCAL_STRIDE, WORLD_STRIDE, type CompiledSkeleton, type Pose } from './skeleton.ts'
 
 /**
- * Bring the limb roots into reach before the analytic limb pass. A bounded,
- * damped coordinate solve distributes correction across the shoulders, spine
- * and pelvis. In-range targets leave the authored body pose alone.
+ * Bring the limb roots into reach before the analytic limb pass, by moving the hips and turning
+ * the spine and shoulders. A pose whose targets are all in reach keeps its authored body.
+ * Otherwise the body takes the least correction from its authored pose that brings the limb
+ * roots into reach: the minimum of each limb's weighted squared distance out of reach plus a
+ * fixed penalty on each parameter's share of its range. The answer depends only on the
+ * constraints and the authored pose, so a pose that already meets them is a fixed point, and a
+ * tiny change in the input makes a tiny change in the body.
+ *
+ * It takes a fixed number of Gauss-Newton steps on the parameters, each in units of its range.
+ * Each step linearizes every limb's signed distance out of reach, which stays smooth across the
+ * edge of the reach, solves the penalized step exactly, and goes as far along it as a blend of
+ * trial lengths says. Nothing accepts, rejects or stops early on a measured cost, so rounding in
+ * the input never tips a decision.
  */
 export function solveBody(skeleton: CompiledSkeleton, pose: Pose, updateWorld: UpdateWorld): void {
   const hips = skeleton.hips < 0 ? -1 : skeleton.controls[skeleton.hips]!
   if (hips < 0 || !anyWeight(pose.targetWeights)) return
-  reachCost(skeleton, pose, pose.body.errors)
-  if (scalars[COST]! < 1e-14) return
-  descend(skeleton, pose, updateWorld, hips)
+  reachCost(skeleton, pose, pose.body.errors, aims, 1)
+  // Exactly zero, not small: a small error gets a small correction, so the answer stays continuous.
+  if (scalars[COST] === 0) return
+  measureRanges(skeleton, pose, hips)
+  pose.body.parameters.fill(0)
+  pushes.fill(0)
+  for (let iteration = 0; iteration < ITERATIONS; iteration++) {
+    differentiate(skeleton, pose, updateWorld, hips)
+    step(pose)
+    search(skeleton, pose, updateWorld, hips)
+  }
   // Probes only kept the joints the reach cost reads up to date.
   updateWorld(skeleton, pose)
 }
 
+/** Gauss-Newton steps a solve takes, always all of them. */
+const ITERATIONS = 12
+/** The forward-difference step for the Jacobian, as a share of each parameter's range. */
+const PROBE = 1e-6
+/**
+ * What moving a parameter through its whole range costs, against a squared distance out of
+ * reach measured in limb lengths. Small, so a reachable target is met to well under a
+ * micrometer, and still enough to pick one answer among the many ways the redundant joints reach.
+ */
+const STIFFNESS = 1e-8
+/** The hips translation's penalty relative to a spine or shoulder turn's, so the torso leans. */
+const HIPS_STIFFNESS = 100
+/** The step's damping of a limb root's motion per unit of the limb's push back into reach. */
+const DAMPING = 1
+/** The most push the damping counts, so the body still heads straight for a target out of reach. */
+const CAP = 1e-6
+/** The step lengths the search tries, as shares of the full step. */
+const LENGTHS = Float64Array.of(0.125, 0.25, 0.5, 1)
+/** The search's temperature as a share of the predicted decrease. */
+const SOFTNESS = 0.01
+/** The objective at each trial length. */
+const trials = new Float64Array(LENGTHS.length)
+/** The furthest a spine or shoulder joint turns about each axis, in radians. */
+const TURN_RANGE = 0.28
+/** The furthest the hips move along each axis, as a share of the longest held limb. */
+const HIPS_RANGE = 0.55
+
 /**
  * Numbers the body solve's helpers hand each other through memory rather than as arguments or
  * results. V8 boxes a double argument or result on the heap for a call it doesn't inline, and
- * the descent calls these hundreds of times a solve.
+ * the solve calls these hundreds of times.
  */
-const scalars = new Float64Array(3)
+const scalars = new Float64Array(5)
 /** The weighted reach cost `reachCost` last measured. */
 const COST = 0
 /** A length `hypotInto` worked out. */
 const LENGTH = 1
+/** The objective, reach cost plus penalty, at the parameters, then at a trial step. */
+const OBJECTIVE = 2
+/** How much the step's model expects the full step to lower the objective. */
+const PREDICTED = 3
+/** How far along the step `moveAlong` goes, as a share of it. */
+const ALONG = 4
 /** A difference of two points, for its length. */
 const difference = new Float64Array(3)
+/**
+ * Per limb, the vector from its root to its target in its parent's space and in limb lengths, at
+ * the pose and at a probe.
+ */
+const aims = new Float64Array(LIMB_SLOTS * 3)
+const probeAims = new Float64Array(LIMB_SLOTS * 3)
+/** Per limb, 1 when its target is measured against the far end of its reach, -1 the near end. */
+const sides = new Float64Array(LIMB_SLOTS)
+/** The targeted limbs, in order, and how many there are. */
+const targeted = new Int32Array(LIMB_SLOTS)
+/** The step's complementarity problem over the targeted limbs: its matrix, right side and answers. */
+const coupling = new Float64Array(LIMB_SLOTS * LIMB_SLOTS)
+const linearized = new Float64Array(LIMB_SLOTS)
+const force = new Float64Array(LIMB_SLOTS)
+const best = new Float64Array(LIMB_SLOTS)
+/** Each limb's push back into reach in the last step, the damping's estimate of it at the answer. */
+const pushes = new Float64Array(LIMB_SLOTS)
+const small = new Float64Array(LIMB_SLOTS * LIMB_SLOTS)
 
 /** Whether any limb has a target to reach. A loop, since a callback would allocate per solve. */
 export function anyWeight(weights: Float64Array): boolean {
@@ -45,17 +117,12 @@ type UpdateWorld = (
   end?: number,
 ) => void
 
-function descend(
-  skeleton: CompiledSkeleton,
-  pose: Pose,
-  updateWorld: UpdateWorld,
-  hips: number,
-): void {
-  const { errors, probe, parameters } = pose.body
-  let cost = scalars[COST]!
-  const { probeJoints, probeStarts } = skeleton
-  parameters.fill(0)
-  // The world-space limb lengths set a translation limit for the pelvis.
+/**
+ * Each parameter's range, 0 for one that can't move. The hips move in their parent's space, so
+ * their range is the longest held limb scaled into it.
+ */
+function measureRanges(skeleton: CompiledSkeleton, pose: Pose, hips: number): void {
+  const { errors, limits } = pose.body
   let reach = 0
   for (let limb = 0; limb < errors.length; limb++) {
     if (!pose.targetWeights[limb]) continue
@@ -69,59 +136,356 @@ function descend(
     reach = Math.max(reach, upper + scalars[LENGTH]!)
   }
   const hipParent = skeleton.parents[hips]! * WORLD_STRIDE
+  for (let index = 0; index < limits.length; index++) {
+    const joint = skeleton.bodyJoints[Math.floor(index / 3)] ?? hips
+    if (joint !== hips) {
+      limits[index] = TURN_RANGE
+      continue
+    }
+    if (hipParent >= 0) hypotInto(pose.world, hipParent + (index % 3) * 4, 3, scalars, LENGTH)
+    const scale = hipParent < 0 ? 1 : scalars[LENGTH]!
+    limits[index] = scale > 1e-12 ? (HIPS_RANGE * reach) / scale : 0
+  }
+}
 
-  for (let pass = 0; pass < 7; pass++) {
-    const previousCost = cost
-    for (let index = 0; index < parameters.length; index++) {
-      const slot = Math.floor(index / 3)
-      const joint = skeleton.bodyJoints[slot] ?? hips
-      const from = probeStarts[slot]!
-      const to = probeStarts[slot + 1]!
-      const axis = index % 3
-      const basis = hipParent + axis * 4
-      if (hipParent >= 0) hypotInto(pose.world, basis, 3, scalars, LENGTH)
-      const scale = hipParent < 0 ? 1 : scalars[LENGTH]!
-      const limit = joint === hips ? (scale > 1e-12 ? (0.55 * reach) / scale : 0) : 0.28
-      if (!limit) continue
+/**
+ * The derivatives of each limb's signed distance out of reach by each parameter, per unit of its
+ * range, by forward differences at a fixed step. A probe recomposes only the joints the reach
+ * cost reads below the joint it moves.
+ */
+function differentiate(
+  skeleton: CompiledSkeleton,
+  pose: Pose,
+  updateWorld: UpdateWorld,
+  hips: number,
+): void {
+  const { errors, probe, parameters, limits, jacobian, aimJacobian } = pose.body
+  const { probeJoints, probeStarts } = skeleton
+  const count = parameters.length
+  for (let slot = 0; slot * 3 < count; slot++) {
+    const joint = skeleton.bodyJoints[slot] ?? hips
+    const from = probeStarts[slot]!
+    const to = probeStarts[slot + 1]!
+    for (let axis = 0; axis < 3; axis++) {
+      const index = slot * 3 + axis
+      const limit = limits[index]!
+      if (!limit) {
+        for (let limb = 0; limb < errors.length; limb++) {
+          jacobian[limb * count + index] = 0
+          for (let k = 0; k < 3; k++) aimJacobian[(limb * 3 + k) * count + index] = 0
+        }
+        continue
+      }
       const old = parameters[index]!
-      const step = (old >= 0 ? -1 : 1) * limit * 0.002
-      parameters[index] = old + step
+      parameters[index] = old + PROBE * limit
       applyBodyParameter(pose, joint, hips, index)
       updateWorld(skeleton, pose, probeJoints, from, to)
-      reachCost(skeleton, pose, probe)
-
-      let slope = 0
-      let curvature = 0
+      reachCost(skeleton, pose, probe, probeAims, 0)
       for (let limb = 0; limb < errors.length; limb++) {
-        const derivative = (probe[limb]! - errors[limb]!) / step
-        const weight = pose.targetWeights[limb]!
-        slope += weight * derivative * errors[limb]!
-        curvature += weight * derivative * derivative
+        jacobian[limb * count + index] = (probe[limb]! - errors[limb]!) / PROBE
+        for (let k = 0; k < 3; k++) {
+          const at = limb * 3 + k
+          aimJacobian[at * count + index] = (probeAims[at]! - aims[at]!) / PROBE
+        }
       }
-      const delta = -slope / (curvature + 1e-5)
-      const desired = Math.max(-limit, Math.min(limit, old + delta))
-      let accepted = false
-      for (let retry = 0; retry < 5; retry++) {
-        if (desired === old) break
-        parameters[index] = old + (desired - old) * 0.5 ** retry
-        applyBodyParameter(pose, joint, hips, index)
-        updateWorld(skeleton, pose, probeJoints, from, to)
-        reachCost(skeleton, pose, probe)
-        const nextCost = scalars[COST]!
-        if (nextCost >= cost) continue
-        cost = nextCost
-        errors.set(probe)
-        accepted = true
-        break
-      }
-      if (!accepted) {
-        parameters[index] = old
-        applyBodyParameter(pose, joint, hips, index)
-        updateWorld(skeleton, pose, probeJoints, from, to)
-      }
-      if (cost < 1e-14) return
+      parameters[index] = old
+      applyBodyParameter(pose, joint, hips, index)
     }
-    if (previousCost - cost < Math.max(1e-14, cost * 1e-5)) return
+    updateWorld(skeleton, pose, probeJoints, from, to)
+  }
+}
+
+/**
+ * One Gauss-Newton step, in units of each parameter's range q. With c + G(x - q) each limb's
+ * linearized distance out of reach, it moves q to the x that minimizes
+ * Σ w·max(0, c + G(x - q))² + Σ λ·x² + (x - q)ᵀS(x - q), exactly.
+ *
+ * S damps each limb root's motion by the limb's push back into reach in the last step. The push
+ * times the curvature of the limb's reach is the part of the objective's curvature Gauss-Newton
+ * leaves out, and without it a large correction swings back and forth between steps. Near the
+ * answer the push is as small as the penalty λ makes it, so S slows a step no more than λ does,
+ * and it is capped, so a target out of every reach still pulls the body at full speed.
+ *
+ * A parameter that lands past its range is held at the end of it while the others solve again,
+ * which changes nothing for one that lands right at the end, so the step stays continuous.
+ */
+function step(pose: Pose): void {
+  const { errors, parameters, limits, aimJacobian, damping, free, delta } = pose.body
+  const count = parameters.length
+  damping.fill(0)
+  for (let limb = 0; limb < errors.length; limb++) {
+    if (!(pushes[limb]! > 0)) continue
+    const damp = DAMPING * Math.min(pushes[limb]!, CAP)
+    for (let i = 0; i < count; i++) {
+      for (let j = 0; j <= i; j++) {
+        let sum = 0
+        for (let k = 0; k < 3; k++) {
+          const row = (limb * 3 + k) * count
+          sum += aimJacobian[row + i]! * aimJacobian[row + j]!
+        }
+        damping[i * count + j] = damping[i * count + j]! + damp * sum
+        damping[j * count + i] = damping[i * count + j]!
+      }
+    }
+  }
+  for (let i = 0; i < count; i++) {
+    free[i] = limits[i] ? 1 : 0
+    delta[i] = 0
+  }
+  hinge(pose)
+  let clamped = false
+  for (let i = 0; i < count; i++) {
+    if (!free[i] || Math.abs(delta[i]!) <= 1) continue
+    delta[i] = delta[i]! > 0 ? 1 : -1
+    free[i] = 0
+    clamped = true
+  }
+  if (clamped) hinge(pose)
+  for (let i = 0; i < count; i++) delta[i] = limits[i] ? Math.max(-1, Math.min(1, delta[i]!)) : 0
+  // How much the model expects the full step to lower the objective, to scale the search by.
+  const weights = pose.targetWeights
+  const everything = count - 3
+  let before = 0
+  let after = 0
+  for (let limb = 0; limb < errors.length; limb++) {
+    if (!weights[limb]) continue
+    let out = errors[limb]!
+    if (out > 0) before += weights[limb]! * out ** 2
+    for (let i = 0; i < count; i++)
+      if (limits[i])
+        out += pose.body.jacobian[limb * count + i]! * (delta[i]! - parameters[i]! / limits[i]!)
+    if (out > 0) after += weights[limb]! * out ** 2
+  }
+  for (let i = 0; i < count; i++) {
+    if (!limits[i]) continue
+    const stiffness = i >= everything ? STIFFNESS * HIPS_STIFFNESS : STIFFNESS
+    before += stiffness * (parameters[i]! / limits[i]!) ** 2
+    after += stiffness * delta[i]! ** 2
+  }
+  scalars[OBJECTIVE] = before
+  scalars[PREDICTED] = Math.max(0, before - after)
+}
+
+/**
+ * Solve the step's penalized least squares for the parameters marked in `free`, with the others
+ * held at their values in `delta`, and leave the answer in `delta`. With D = Λ + S over the
+ * free parameters, x = D⁻¹(S·q) - D⁻¹Gᵀy, where y is each limb's push back into reach. The
+ * pushes solve a complementarity problem over the targeted limbs, at most four, so every set of
+ * limbs left out of reach is tried and the consistent one kept. Near a tie the candidates
+ * agree, so which one wins doesn't move the answer.
+ */
+function hinge(pose: Pose): void {
+  const { errors, parameters, limits, jacobian, damping, free, delta, normal, gradient, columns } =
+    pose.body
+  const weights = pose.targetWeights
+  const count = parameters.length
+  const everything = count - 3
+  for (let i = 0; i < count; i++) {
+    for (let j = 0; j <= i; j++)
+      normal[i * count + j] = free[i] && free[j] ? damping[i * count + j]! : 0
+    if (!free[i]) {
+      normal[i * count + i] = 1
+      gradient[i] = delta[i]!
+      continue
+    }
+    normal[i * count + i] =
+      normal[i * count + i]! + (i >= everything ? STIFFNESS * HIPS_STIFFNESS : STIFFNESS)
+    let sum = 0
+    for (let j = 0; j < count; j++) {
+      if (!limits[j]) continue
+      sum += damping[i * count + j]! * (parameters[j]! / limits[j]! - (free[j] ? 0 : delta[j]!))
+    }
+    gradient[i] = sum
+  }
+  cholesky(normal, count)
+  solve(normal, count, gradient, delta, 0)
+  let limbs = 0
+  for (let limb = 0; limb < errors.length; limb++) if (weights[limb]! > 0) targeted[limbs++] = limb
+  for (let a = 0; a < limbs; a++) {
+    const row = targeted[a]! * count
+    for (let i = 0; i < count; i++) gradient[i] = free[i] ? jacobian[row + i]! : 0
+    solve(normal, count, gradient, columns, a * count)
+    // The limb's linearized distance out of reach with no limb pushing.
+    let at = errors[targeted[a]!]!
+    for (let i = 0; i < count; i++)
+      if (limits[i]) at += jacobian[row + i]! * (delta[i]! - parameters[i]! / limits[i]!)
+    linearized[a] = at
+  }
+  for (let a = 0; a < limbs; a++) {
+    const row = targeted[a]! * count
+    for (let b = 0; b <= a; b++) {
+      let sum = 0
+      for (let i = 0; i < count; i++)
+        if (free[i]) sum += jacobian[row + i]! * columns[b * count + i]!
+      coupling[a * limbs + b] = sum
+      coupling[b * limbs + a] = sum
+    }
+  }
+  let least = Infinity
+  best.fill(0)
+  for (let mask = 0; mask < 1 << limbs; mask++) {
+    subset(mask, limbs, weights)
+    // How far this set's answer is from consistent, in limb lengths: a limb pushed the wrong
+    // way, or a limb left out though its linearized distance is still out of reach.
+    let violation = 0
+    for (let a = 0; a < limbs; a++) {
+      let slack = -linearized[a]!
+      for (let b = 0; b < limbs; b++) slack += coupling[a * limbs + b]! * force[b]!
+      if (mask & (1 << a)) slack = force[a]! / weights[targeted[a]!]!
+      violation = Math.max(violation, -slack)
+    }
+    if (violation < least) {
+      least = violation
+      best.set(force)
+    }
+  }
+  pushes.fill(0)
+  for (let a = 0; a < limbs; a++) {
+    pushes[targeted[a]!] = best[a]!
+    for (let i = 0; i < count; i++) delta[i] = delta[i]! - best[a]! * columns[a * count + i]!
+  }
+}
+
+/**
+ * Move the parameters along the step toward `delta` by a length blended from trial lengths by
+ * how low each takes the objective: a softmin whose temperature is a share of the decrease the
+ * step's model predicts. A step that would make things worse is never taken in full, so a target
+ * out of every reach can't send the body swinging between steps, and near the answer the full
+ * step wins outright, so the solve keeps converging at Gauss-Newton's pace. The blend has no
+ * branch on a measured cost, so it stays continuous.
+ */
+function search(
+  skeleton: CompiledSkeleton,
+  pose: Pose,
+  updateWorld: UpdateWorld,
+  hips: number,
+): void {
+  const { parameters, start } = pose.body
+  const count = parameters.length
+  for (let i = 0; i < count; i++) start[i] = parameters[i]!
+  const temperature = SOFTNESS * scalars[PREDICTED]! + Number.MIN_VALUE
+  const now = scalars[OBJECTIVE]!
+  let least = now
+  for (let trial = 0; trial < LENGTHS.length; trial++) {
+    scalars[ALONG] = LENGTHS[trial]!
+    moveAlong(skeleton, pose, updateWorld, hips)
+    trials[trial] = scalars[OBJECTIVE]!
+    least = Math.min(least, trials[trial]!)
+  }
+  // Staying put, a step of length 0, is a candidate too.
+  let total = Math.exp((least - now) / temperature)
+  let length = 0
+  for (let trial = 0; trial < LENGTHS.length; trial++) {
+    const share = Math.exp((least - trials[trial]!) / temperature)
+    total += share
+    length += share * LENGTHS[trial]!
+  }
+  scalars[ALONG] = length / total
+  moveAlong(skeleton, pose, updateWorld, hips)
+}
+
+/**
+ * Set the parameters `scalars[ALONG]` of the way from `start` to `delta`, recompose the joints
+ * the reach cost reads, and measure the reach errors and the objective into `scalars[OBJECTIVE]`.
+ */
+function moveAlong(
+  skeleton: CompiledSkeleton,
+  pose: Pose,
+  updateWorld: UpdateWorld,
+  hips: number,
+): void {
+  const { parameters, limits, delta, start } = pose.body
+  const count = parameters.length
+  const everything = count - 3
+  const length = scalars[ALONG]!
+  let penalty = 0
+  for (let i = 0; i < count; i++) {
+    const limit = limits[i]!
+    if (!limit) continue
+    const share = start[i]! / limit + length * (delta[i]! - start[i]! / limit)
+    parameters[i] = share * limit
+    penalty += (i >= everything ? STIFFNESS * HIPS_STIFFNESS : STIFFNESS) * share ** 2
+  }
+  const slots = skeleton.bodyJoints.length
+  for (let slot = 0; slot <= slots; slot++) {
+    const joint = skeleton.bodyJoints[slot] ?? hips
+    if (joint !== hips) applyBodyParameter(pose, joint, hips, slot * 3)
+    else for (let axis = 0; axis < 3; axis++) applyBodyParameter(pose, joint, hips, slot * 3 + axis)
+  }
+  updateWorld(
+    skeleton,
+    pose,
+    skeleton.probeJoints,
+    skeleton.probeStarts[slots],
+    skeleton.probeStarts[slots + 1],
+  )
+  reachCost(skeleton, pose, pose.body.errors, aims, 1)
+  scalars[OBJECTIVE] = scalars[COST]! + penalty
+}
+
+/** Factor the symmetric positive definite matrix in `matrix`'s lower triangle in place, as L Lᵀ. */
+function cholesky(matrix: Float64Array, count: number): void {
+  for (let j = 0; j < count; j++) {
+    let diagonal = matrix[j * count + j]!
+    for (let k = 0; k < j; k++) diagonal -= matrix[j * count + k]! ** 2
+    const root = Math.sqrt(diagonal)
+    matrix[j * count + j] = root
+    for (let i = j + 1; i < count; i++) {
+      let sum = matrix[i * count + j]!
+      for (let k = 0; k < j; k++) sum -= matrix[i * count + k]! * matrix[j * count + k]!
+      matrix[i * count + j] = sum / root
+    }
+  }
+}
+
+/** Solve L Lᵀ x = b with the factor from `cholesky`, writing x to `out` from `at`. */
+function solve(
+  factor: Float64Array,
+  count: number,
+  b: Float64Array,
+  out: Float64Array,
+  at: number,
+): void {
+  for (let i = 0; i < count; i++) {
+    let sum = b[i]!
+    for (let j = 0; j < i; j++) sum -= factor[i * count + j]! * out[at + j]!
+    out[at + i] = sum / factor[i * count + i]!
+  }
+  for (let i = count - 1; i >= 0; i--) {
+    let sum = out[at + i]!
+    for (let j = i + 1; j < count; j++) sum -= factor[j * count + i]! * out[at + j]!
+    out[at + i] = sum / factor[i * count + i]!
+  }
+}
+
+/**
+ * The pushes `force` for the limbs in `mask` when exactly those are out of reach: solve
+ * (W⁻¹ + G D⁻¹ Gᵀ) y = `linearized` over them by Cholesky, with zero for the others.
+ */
+function subset(mask: number, limbs: number, weights: Float64Array): void {
+  force.fill(0)
+  for (let a = 0; a < limbs; a++) {
+    if (!(mask & (1 << a))) continue
+    for (let b = 0; b <= a; b++) {
+      if (!(mask & (1 << b))) continue
+      let sum = coupling[a * limbs + b]! + (a === b ? 1 / weights[targeted[a]!]! : 0)
+      for (let k = 0; k < b; k++)
+        if (mask & (1 << k)) sum -= small[a * limbs + k]! * small[b * limbs + k]!
+      small[a * limbs + b] = a === b ? Math.sqrt(sum) : sum / small[b * limbs + b]!
+    }
+  }
+  for (let a = 0; a < limbs; a++) {
+    if (!(mask & (1 << a))) continue
+    let sum = linearized[a]!
+    for (let k = 0; k < a; k++) if (mask & (1 << k)) sum -= small[a * limbs + k]! * force[k]!
+    force[a] = sum / small[a * limbs + a]!
+  }
+  for (let a = limbs - 1; a >= 0; a--) {
+    if (!(mask & (1 << a))) continue
+    let sum = force[a]!
+    for (let k = a + 1; k < limbs; k++)
+      if (mask & (1 << k)) sum -= small[k * limbs + a]! * force[k]!
+    force[a] = sum / small[a * limbs + a]!
   }
 }
 
@@ -156,8 +520,19 @@ function applyBodyParameter(pose: Pose, joint: number, hips: number, index: numb
   multiplyQuaternion(local, offset + 3, controlLocal, offset + 3, rotation, 0)
 }
 
-/** Write each limb's normalized reach error to `errors` and their weighted sum to `scalars[COST]`. */
-function reachCost(skeleton: CompiledSkeleton, pose: Pose, errors: Float64Array): void {
+/**
+ * Write each limb's signed distance out of reach, in limb lengths, to `errors`, and the
+ * weighted sum of the squared positive ones to `scalars[COST]`. A limb is measured against the
+ * end of its reach nearer its target, chosen afresh when `choose` is 1 and kept when it is 0,
+ * so a probe measures the same distance as the pose it nudges.
+ */
+function reachCost(
+  skeleton: CompiledSkeleton,
+  pose: Pose,
+  errors: Float64Array,
+  aim: Float64Array,
+  choose: number,
+): void {
   const { parents, limbTips } = skeleton
   const {
     local,
@@ -167,6 +542,7 @@ function reachCost(skeleton: CompiledSkeleton, pose: Pose, errors: Float64Array)
   let cost = 0
   for (let limb = 0; limb < errors.length; limb++) {
     errors[limb] = 0
+    for (let i = 0; i < 3; i++) aim[limb * 3 + i] = 0
     const weight = pose.targetWeights[limb]!
     if (!weight) continue
     const tip = limbTips[limb]!
@@ -181,16 +557,20 @@ function reachCost(skeleton: CompiledSkeleton, pose: Pose, errors: Float64Array)
     for (let i = 0; i < 3; i++) difference[i] = point[i]! - local[r + i]!
     hypotInto(difference, 0, 3, scalars, LENGTH)
     const distance = scalars[LENGTH]!
+    for (let i = 0; i < 3; i++) aim[limb * 3 + i] = difference[i]!
     const scale = local[r + 7]!
     hypotInto(local, m, 3, scalars, LENGTH)
     const upper = scale * scalars[LENGTH]!
     for (let i = 0; i < 3; i++) difference[i] = local[t + i]! * local[m + 7 + i]!
     hypotInto(difference, 0, 3, scalars, LENGTH)
     const lower = scale * scalars[LENGTH]!
-    const error = distance - Math.max(Math.abs(upper - lower), Math.min(distance, upper + lower))
+    const near = Math.abs(upper - lower)
+    const far = upper + lower
+    for (let i = 0; i < 3; i++) aim[limb * 3 + i] = aim[limb * 3 + i]! / far
+    if (choose) sides[limb] = distance + distance >= near + far ? 1 : -1
     // Normalize each constraint to its own limb length, including scaled rigs.
-    errors[limb] = error / (upper + lower)
-    cost += weight * errors[limb]! ** 2
+    errors[limb] = (sides[limb]! > 0 ? distance - far : near - distance) / far
+    if (errors[limb]! > 0) cost += weight * errors[limb]! ** 2
   }
   scalars[COST] = cost
 }

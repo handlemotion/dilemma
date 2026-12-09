@@ -779,18 +779,6 @@ function roundTrip(seed: number): Outcome | undefined {
       notice: String(notice),
     }
   }
-  // The body solve that brings held limbs into reach is a damped coordinate descent over
-  // redundant joints, and its accept and stop decisions turn rounding-level input differences
-  // (a key stored as Euler degrees or a layer offset) into differences up to about 1e-4 m.
-  // Measure that response at this very pose by turning the hips or spine 1e-15 rad, and excuse a
-  // mismatch only within it. Each excused scene is listed, so the solver's sensitivity stays seen.
-  const response = sensitivity(random, after)
-  if (worst.error <= Math.max(TOLERANCE, 2 * response)) {
-    sensitive.push(
-      seed + ' (' + worst.error.toExponential(1) + ' within ' + response.toExponential(1) + ')',
-    )
-    return undefined
-  }
   return {
     seed,
     scene: summary,
@@ -854,27 +842,6 @@ function determinism(state: EditorState): string | undefined {
   return undefined
 }
 
-/** The largest change a 1e-15 rad turn of the hips or spine makes to the pose on screen. */
-function sensitivity(random: Random, solved: Map<string, Solved>): number {
-  const staged = useUi.getState().unkeyedTransforms
-  let most = 0
-  for (let i = 0; i < 6; i++) {
-    const joint = i % 2
-    const o = joint * LOCAL_STRIDE + 3
-    const value = normalize(
-      multiply(solved.get('hero')!.pose.authored.subarray(o, o + 4), turn(random, 1e-13)),
-    )
-    const moved = shown(editor.getState(), [
-      ...staged,
-      { joint: { characterId: 'hero', joint }, key: { channel: 'rotations', value } },
-    ])
-    most = Math.max(most, worldDifference(solved, moved, 'prop').error)
-  }
-  return most
-}
-
-const sensitive: string[] = []
-
 function describeScene(state: EditorState, frame: number, layer: string | undefined): string {
   const clip = state.doc.clips.find(({ id }) => id === 'take')!
   const parts = ['frame ' + frame]
@@ -901,15 +868,6 @@ function describeScene(state: EditorState, frame: number, layer: string | undefi
   return parts.join(', ')
 }
 
-/**
- * Scenes past the default count where the body solve lands somewhere else after the key though
- * the shown pose still meets every constraint: keying a hand or foot handle makes that limb a
- * reach target (4633, 7306, 9595), or rounding in a stored key tips the solve's accept and stop
- * decisions (1541). Its correction isn't unique, so the result depends on where it starts. They
- * stay listed so a solver change that fixes them shows up here.
- */
-const BODY_SOLVE_KNOWN = new Set([1541, 4633, 7306, 9595])
-
 const SCENES = Number(process.env.KEY_ROUNDTRIP_SCENES ?? 300)
 const ONLY = process.env.KEY_ROUNDTRIP_SEED
 
@@ -920,12 +878,10 @@ it(
     const failures: Outcome[] = []
     for (const seed of seeds) {
       const outcome = roundTrip(seed)
-      if (outcome && !BODY_SOLVE_KNOWN.has(seed)) failures.push(outcome)
+      if (outcome) failures.push(outcome)
       editor.load(emptyDocument())
       useUi.setState(useUi.getInitialState())
     }
-    if (sensitive.length)
-      console.info("Within the body solve's rounding response: seeds " + sensitive.join(', '))
     expect(
       failures.map(
         (f) =>
@@ -957,6 +913,11 @@ it.each([
   [387, 'an edit in a lower layer keys through the additive layer above it'],
   [670, 'an edit in a lower layer keys through the weighted additive layer above it'],
   [2820, 'an edit in a lower layer keys through the weighted override above it'],
+  [
+    7306,
+    'Set Key on a hand handle makes it a target without moving a body that already reaches it',
+  ],
+  [1541, 'a spine key stored in another form plays back the body the viewport showed'],
 ])('seed %i: %s', (seed) => {
   expect(roundTrip(seed)).toBeUndefined()
   expect(lastNotice).toBeUndefined()

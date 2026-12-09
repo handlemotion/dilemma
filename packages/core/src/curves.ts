@@ -1,5 +1,6 @@
 // Tangent and Bézier evaluation adapted from real-timeline-editor, MIT.
 // Copyright (c) 2026 Illia Komsa. See NOTICE.md and licenses/real-timeline-editor.txt.
+import { hypotInto } from './hypot.ts'
 import {
   CURVE_INTERPOLATIONS,
   TRANSFORM_CHANNELS,
@@ -242,23 +243,51 @@ export function eulerFilter(curves: AxisCurves): AxisCurves {
 const flipAngle = (angle: number, axis: CurveAxis) => (axis === 1 ? 180 - angle : angle + 180)
 
 export function rotationAxis(x: number, y: number, z: number, w: number, axis: CurveAxis): number {
-  const length = Math.hypot(x, y, z, w) || 1
-  x /= length
-  y /= length
-  z /= length
-  w /= length
+  wrapped[0] = x
+  wrapped[1] = y
+  wrapped[2] = z
+  wrapped[3] = w
+  rotationAxisInto(wrapped, 0, axis, wrapped, 4)
+  return wrapped[4]!
+}
+
+/** The arguments and result of `rotationAxis` and `bezierValue`, which wrap the array forms. */
+const wrapped = new Float64Array(8)
+/** A length the array forms work out, kept in memory so no call boxes it on the heap. */
+const length = new Float64Array(1)
+
+/**
+ * `rotationAxis` of the quaternion at `q[o]`, written to `out[at]`. Numbers go in and out
+ * through the arrays, so a per-frame solve can call it without boxing a double on the heap.
+ */
+export function rotationAxisInto(
+  q: Float64Array,
+  o: number,
+  axis: CurveAxis,
+  out: Float64Array,
+  at: number,
+): void {
+  hypotInto(q, o, 4, length, 0)
+  const size = length[0]! || 1
+  const x = q[o]! / size
+  const y = q[o + 1]! / size
+  const z = q[o + 2]! / size
+  const w = q[o + 3]! / size
   const sinY = Math.max(-1, Math.min(1, 2 * (x * z + y * w)))
-  if (axis === 1) return Math.asin(sinY) * degrees
+  if (axis === 1) {
+    out[at] = Math.asin(sinY) * degrees
+    return
+  }
   const regular = Math.abs(sinY) < 1 - 1e-12
   if (axis === 2) {
-    return regular ? Math.atan2(2 * (z * w - x * y), 1 - 2 * (y * y + z * z)) * degrees : 0
+    out[at] = regular ? Math.atan2(2 * (z * w - x * y), 1 - 2 * (y * y + z * z)) * degrees : 0
+    return
   }
-  return (
+  out[at] =
     Math.atan2(
       regular ? 2 * (x * w - y * z) : 2 * (x * w + y * z),
       1 - 2 * (x * x + (regular ? y * y : z * z)),
     ) * degrees
-  )
 }
 
 export interface CurveHandles {
@@ -293,37 +322,6 @@ export function curveHandles(keys: readonly CurveKey[], index: number): CurveHan
   }
 }
 
-function cubic(p0: number, p1: number, p2: number, p3: number, t: number): number {
-  const u = 1 - t
-  return u * u * u * p0 + 3 * u * u * t * p1 + 3 * u * t * t * p2 + t * t * t * p3
-}
-
-/**
- * The curve parameter whose time is `fraction`, on a time curve from 0 to 1 with inner
- * control points `x1` and `x2` in [0, 1]. Newton steps inside a shrinking bracket, as in
- * WebKit's UnitBezier: usually four steps, and a halving wherever Newton would leave the
- * bracket, so flat spots (x1 = 1, x2 = 0) still converge.
- */
-function bezierParameter(fraction: number, x1: number, x2: number): number {
-  const a = 3 * x1 - 3 * x2 + 1
-  const b = 3 * x2 - 6 * x1
-  const c = 3 * x1
-  let lo = 0
-  let hi = 1
-  let t = fraction
-  for (let i = 0; i < 40; i++) {
-    const error = ((a * t + b) * t + c) * t - fraction
-    if (Math.abs(error) < 1e-12) break
-    if (error < 0) lo = t
-    else hi = t
-    if (hi - lo < 1e-15) break
-    const slope = (3 * a * t + 2 * b) * t + c
-    const next = slope > 0 ? t - error / slope : lo
-    t = next > lo && next < hi ? next : (lo + hi) / 2
-  }
-  return t
-}
-
 /** The handle time offsets are divided by the segment length before sampling. */
 export function bezierValue(
   fraction: number,
@@ -334,13 +332,51 @@ export function bezierValue(
   inValue: number,
   end: number,
 ): number {
-  const x1 = Math.max(0, Math.min(1, outTime))
-  const x2 = 1 + Math.min(0, Math.max(-1, inTime))
-  const t =
-    Math.abs(x1 - 1 / 3) > 1e-12 || Math.abs(x2 - 2 / 3) > 1e-12
-      ? bezierParameter(fraction, x1, x2)
-      : fraction
-  return cubic(start, start + outValue, end + inValue, end, t)
+  wrapped[0] = fraction
+  wrapped[1] = outTime
+  wrapped[2] = inTime
+  wrapped[3] = start
+  wrapped[4] = outValue
+  wrapped[5] = inValue
+  wrapped[6] = end
+  bezierInto(wrapped, 0, wrapped, 7)
+  return wrapped[7]!
+}
+
+/**
+ * `bezierValue` of the seven arguments at `args[o]`, written to `out[at]`, without boxing a
+ * number on the heap, for the solve. The curve parameter whose time is the fraction comes from
+ * Newton steps inside a shrinking bracket, as in WebKit's UnitBezier: usually four steps, and a
+ * halving wherever Newton would leave the bracket, so flat spots (x1 = 1, x2 = 0) still converge.
+ */
+export function bezierInto(args: Float64Array, o: number, out: Float64Array, at: number): void {
+  const fraction = args[o]!
+  const start = args[o + 3]!
+  const end = args[o + 6]!
+  const x1 = Math.max(0, Math.min(1, args[o + 1]!))
+  const x2 = 1 + Math.min(0, Math.max(-1, args[o + 2]!))
+  let t = fraction
+  if (Math.abs(x1 - 1 / 3) > 1e-12 || Math.abs(x2 - 2 / 3) > 1e-12) {
+    const a = 3 * x1 - 3 * x2 + 1
+    const b = 3 * x2 - 6 * x1
+    const c = 3 * x1
+    let lo = 0
+    let hi = 1
+    for (let i = 0; i < 40; i++) {
+      const error = ((a * t + b) * t + c) * t - fraction
+      if (Math.abs(error) < 1e-12) break
+      if (error < 0) lo = t
+      else hi = t
+      if (hi - lo < 1e-15) break
+      const slope = (3 * a * t + 2 * b) * t + c
+      const next = slope > 0 ? t - error / slope : lo
+      t = next > lo && next < hi ? next : (lo + hi) / 2
+    }
+  }
+  const p1 = start + args[o + 4]!
+  const p2 = end + args[o + 5]!
+  const u = 1 - t
+  out[at] = u * u * u * start + 3 * u * u * t * p1 + 3 * u * t * t * p2 + t * t * t * end
 }
 
 export function curveValue(keys: readonly CurveKey[], frame: number): number | undefined {

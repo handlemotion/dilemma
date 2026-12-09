@@ -1,6 +1,12 @@
-import { bezierValue, rotationAxis, type PoseKey } from '@dilemma/core'
+import {
+  bezierInto,
+  hypotInto,
+  rotationAxisInto,
+  type CurveAxis,
+  type PoseKey,
+} from '@dilemma/core'
 import { sampleContact, blendRotation } from './contacts.ts'
-import { solveBody } from './body.ts'
+import { anyWeight, solveBody } from './body.ts'
 import { applyLimb, canSolveLimb, multiplyQuaternion, rotate } from './limb.ts'
 import {
   CONTROL_KINDS,
@@ -10,6 +16,7 @@ import {
   type CompiledClip,
   type CompiledSkeleton,
   type CompiledChannel,
+  type CompiledLayer,
   type CompiledTrack,
   type Pose,
 } from './skeleton.ts'
@@ -73,7 +80,7 @@ export function solvePose(
     pose.ik.tip = clip.limb.tip
     const o = pose.ik.tip * WORLD_STRIDE + 12
     for (let i = 0; i < 3; i++) pose.ik.target[i] = pose.world[o + i]!
-    sampleChannel(clip.limb.targets, frame, pose.ik.target, 0, lerp3)
+    sampleChannel(clip.limb.targets, frame, pose.ik.target, 0, false)
   }
   const legacyLimb = pose.ik.tip < 0 ? -1 : skeleton.limbTips.indexOf(pose.ik.tip)
   const legacyTarget = skeleton.limbTargets[legacyLimb] ?? -1
@@ -107,7 +114,7 @@ function bodyControl(
   const edit = preview?.controls[index]
   const channel = clip?.controls[index]
   if (edit) pose.local.set(edit, offset)
-  else if (channel) sampleChannel(channel, frame, pose.local, offset, translation ? lerp3 : slerp)
+  else if (channel) sampleChannel(channel, frame, pose.local, offset, !translation)
 }
 
 function solveControls(
@@ -133,13 +140,14 @@ function solveControls(
     const pin = clip?.pins[limb]
     const contactTrack = clip?.contacts[limb]
     const pinTransform = pinTransforms[limb]!
-    const weight = contactTrack?.length ? sampleContact(contactTrack, frame, pinTransform) : 0
+    if (contactTrack?.length) sampleContact(contactTrack, frame, pinTransform, pinWeights, limb)
+    const weight = pinWeights[limb]!
     if (pin && weight < 1) {
       if (!weight) pinTransform.set(pin)
       else {
         for (let axis = 0; axis < 3; axis++)
           pinTransform[axis] = pin[axis]! + weight * (pinTransform[axis]! - pin[axis]!)
-        blendRotation(pinTransform, 3, pin, 3, pinTransform, 3, weight)
+        blendRotation(pinTransform, 3, pin, 3, pinTransform, 3, pinWeights, limb)
       }
     }
     const strength = pin ? 1 : weight
@@ -154,7 +162,7 @@ function solveControls(
     else if (channel) {
       // An axis with no keys holds where the hand or foot is now, never a value from another solve.
       if (channel.curves) worldPoint(pose, tip, target, 0)
-      sampleChannel(channel, frame, target, 0, lerp3)
+      sampleChannel(channel, frame, target, 0, false)
     } else if (legacy) target.set(pose.ik.target)
     else worldPoint(pose, tip, target, 0)
     if (strength > 0) {
@@ -167,7 +175,7 @@ function solveControls(
     }
     targetWeights[limb] = 1 + 9_999 * strength ** 2
   }
-  if (pose.ik.applied && targetWeights.some((weight) => weight > 0)) {
+  if (pose.ik.applied && anyWeight(targetWeights)) {
     const limb = skeleton.limbTips.indexOf(pose.ik.tip)
     if (limb >= 0 && !targetWeights[limb]) {
       pose.targets[limb]!.set(pose.ik.target)
@@ -191,9 +199,9 @@ function solveControls(
     else if (bendChannel) {
       if (bendChannel.curves) {
         bendMarker(skeleton, pose, tip, bendIndex * 3)
-        pole.set(controlPositions.subarray(bendIndex * 3, bendIndex * 3 + 3))
+        for (let axis = 0; axis < 3; axis++) pole[axis] = controlPositions[bendIndex * 3 + axis]!
       }
-      sampleChannel(bendChannel, frame, pole, 0, lerp3)
+      sampleChannel(bendChannel, frame, pole, 0, false)
     }
 
     if (targetWeights[limb] || bendEdit || bendChannel) {
@@ -216,7 +224,8 @@ function solveControls(
           localRotation,
           scratch.swing,
           0,
-          strength,
+          pinWeights,
+          limb,
         )
       }
       if (solved || strength > 0) computeWorld(skeleton, pose)
@@ -274,27 +283,27 @@ function solveLook(
     let reach = 0
     if (neck >= 0) {
       const n = neck * WORLD_STRIDE + 12
-      reach = Math.hypot(
-        pose.world[offset]! - pose.world[n]!,
-        pose.world[offset + 1]! - pose.world[n + 1]!,
-        pose.world[offset + 2]! - pose.world[n + 2]!,
-      )
+      for (let i = 0; i < 3; i++) axis[i] = pose.world[offset + i]! - pose.world[n + i]!
+      hypotInto(axis, 0, 3, scalars, LENGTH)
+      reach = scalars[LENGTH]!
     }
     reach = reach * LOOK_REACH || 0.5
     for (let i = 0; i < 3; i++) target[i] = pose.world[offset + i]! + forward[i]! * reach
     // An axis with no keys holds where the head faces, like a hand's unkeyed axis.
-    if (channel) sampleChannel(channel, frame, target, 0, lerp3)
+    if (channel) sampleChannel(channel, frame, target, 0, false)
   }
   pose.controlPositions.set(target, skeleton.look * 3)
   if (!edit && !channel) return
 
   let weight = 1
-  if (clip?.lookWeight) weight = Math.min(1, Math.max(0, sampleCurve(clip.lookWeight, frame)!))
+  if (clip?.lookWeight && sampleCurve(clip.lookWeight, frame))
+    weight = Math.min(1, Math.max(0, scalars[VALUE]!))
   look.weight = weight
   if (!weight) return
 
   for (let i = 0; i < 3; i++) axis[i] = target[i]! - pose.world[offset + i]!
-  const distance = Math.hypot(axis[0]!, axis[1]!, axis[2]!)
+  hypotInto(axis, 0, 3, scalars, LENGTH)
+  const distance = scalars[LENGTH]!
   if (!(distance > 1e-9)) return
   const cos = Math.min(
     1,
@@ -311,18 +320,21 @@ function solveLook(
   axis[0] = ax
   axis[1] = ay
   axis[2] = az
-  if (Math.hypot(ax, ay, az) <= distance * 1e-9) {
+  hypotInto(axis, 0, 3, scalars, LENGTH)
+  if (scalars[LENGTH]! <= distance * 1e-9) {
     if (cos > 0) return
     axis[0] = -forward[1]! * forward[0]!
     axis[1] = 1 - forward[1]! * forward[1]!
     axis[2] = -forward[1]! * forward[2]!
-    if (Math.hypot(axis[0], axis[1], axis[2]) < 1e-9) {
+    hypotInto(axis, 0, 3, scalars, LENGTH)
+    if (scalars[LENGTH]! < 1e-9) {
       axis[0] = 1
       axis[1] = 0
       axis[2] = 0
     }
   }
-  const size = Math.hypot(axis[0]!, axis[1]!, axis[2]!)
+  hypotInto(axis, 0, 3, scalars, LENGTH)
+  const size = scalars[LENGTH]!
   const span = MAX_LOOK - LOOK_KNEE
   const turn =
     weight *
@@ -363,20 +375,24 @@ function bendMarker(skeleton: CompiledSkeleton, pose: Pose, tip: number, offset:
   worldPoint(pose, root, upper, 0)
   worldPoint(pose, tip, aim, 0)
   for (let i = 0; i < 3; i++) aim[i] = aim[i]! - upper[i]!
-  const length = Math.hypot(aim[0]!, aim[1]!, aim[2]!)
+  hypotInto(aim, 0, 3, scalars, LENGTH)
+  const length = scalars[LENGTH]!
   if (length > 0) {
     for (let i = 0; i < 3; i++) aim[i] = aim[i]! / length
   }
   worldPoint(pose, middle, controlPositions, offset)
   for (let i = 0; i < 3; i++) upper[i] = controlPositions[offset + i]! - upper[i]!
   const projection = upper[0]! * aim[0]! + upper[1]! * aim[1]! + upper[2]! * aim[2]!
-  const upperLength = Math.hypot(upper[0]!, upper[1]!, upper[2]!)
+  hypotInto(upper, 0, 3, scalars, LENGTH)
+  const upperLength = scalars[LENGTH]!
   for (let i = 0; i < 3; i++) upper[i] = upper[i]! - aim[i]! * projection
-  let bend = Math.hypot(upper[0]!, upper[1]!, upper[2]!)
+  hypotInto(upper, 0, 3, scalars, LENGTH)
+  let bend = scalars[LENGTH]!
   if (bend <= upperLength * 1e-6) {
     const axis = Math.abs(aim[2]!) > 0.9 ? 1 : 2
     for (let i = 0; i < 3; i++) upper[i] = Number(i === axis) - aim[i]! * aim[axis]!
-    bend = Math.hypot(upper[0]!, upper[1]!, upper[2]!)
+    hypotInto(upper, 0, 3, scalars, LENGTH)
+    bend = scalars[LENGTH]!
   }
   if (bend > 0) {
     for (let i = 0; i < 3; i++) {
@@ -397,26 +413,27 @@ export function jointRotation(
   for (let i = joint; i >= 0; i = skeleton.parents[i]!) {
     multiplyQuaternion(out, 0, pose.local, i * LOCAL_STRIDE + 3, out, 0)
   }
-  const length = Math.hypot(out[0]!, out[1]!, out[2]!, out[3]!) || 1
-  for (let i = 0; i < 4; i++) out[i] = out[i]! / length
+  normalizeQuaternion(out, 0)
 }
 
 export function sampleClip(clip: CompiledClip, frame: number, local: Float64Array): void {
-  for (const layer of clip.layers) {
+  for (let l = 0; l < clip.layers.length; l++) {
+    const layer = clip.layers[l]!
     if (layer.weight === 0) continue
-    if (layer.additive) addTracks(layer.tracks, frame, local, layer.weight)
+    if (layer.additive) addTracks(layer, frame, local)
     else if (layer.weight === 1) sampleTracks(layer.tracks, frame, local)
-    else blendTracks(layer.tracks, frame, local, layer.weight)
+    else blendTracks(layer, frame, local)
   }
   sampleTracks(clip.tracks, frame, local)
 }
 
 function sampleTracks(tracks: readonly CompiledTrack[], frame: number, local: Float64Array) {
-  for (const track of tracks) {
+  for (let k = 0; k < tracks.length; k++) {
+    const track = tracks[k]!
     const o = track.joint * LOCAL_STRIDE
-    if (track.translations) sampleChannel(track.translations, frame, local, o, lerp3)
-    if (track.rotations) sampleChannel(track.rotations, frame, local, o + 3, slerp)
-    if (track.scales) sampleChannel(track.scales, frame, local, o + 7, lerp3)
+    if (track.translations) sampleChannel(track.translations, frame, local, o, false)
+    if (track.rotations) sampleChannel(track.rotations, frame, local, o + 3, true)
+    if (track.scales) sampleChannel(track.scales, frame, local, o + 7, false)
   }
 }
 
@@ -426,20 +443,37 @@ function sampleTracks(tracks: readonly CompiledTrack[], frame: number, local: Fl
  */
 const layerValue = new Float64Array(8)
 
+/**
+ * Numbers the sampling helpers hand each other through memory rather than as arguments or
+ * results. V8 boxes a double argument or result on the heap for a call it doesn't inline, and
+ * which calls it inlines is up to its budget, so this keeps every sample allocation-free.
+ */
+const scalars = new Float64Array(3 + 7)
+/** A slerp's fraction. */
+const FRACTION = 0
+/** The value `sampleCurve` found. */
+const VALUE = 1
+/** A quaternion's length. */
+const LENGTH = 2
+/** `bezierInto`'s seven inputs. */
+const BEZIER = 3
+/** A rotation curve's three angles in degrees, before they become a quaternion. */
+const angles = new Float64Array(3)
+/** A slerp's two chords: the difference and the sum of its quaternions, then their lengths. */
+const chords = new Float64Array(8 + 2)
+const CHORD_LENGTHS = 8
+
 /** An override layer below full weight: blend each keyed channel from the pose below to its own. */
-function blendTracks(
-  tracks: readonly CompiledTrack[],
-  frame: number,
-  local: Float64Array,
-  weight: number,
-) {
-  for (const track of tracks) {
+function blendTracks({ tracks, weight }: CompiledLayer, frame: number, local: Float64Array) {
+  for (let k = 0; k < tracks.length; k++) {
+    const track = tracks[k]!
     const o = track.joint * LOCAL_STRIDE
-    for (const offset of VECTOR_OFFSETS) {
+    for (let v = 0; v < VECTOR_OFFSETS.length; v++) {
+      const offset = VECTOR_OFFSETS[v]!
       const channel = offset ? track.scales : track.translations
       if (!channel) continue
       for (let i = 0; i < 3; i++) layerValue[4 + i] = local[o + offset + i]!
-      sampleChannel(channel, frame, layerValue, 4, lerp3)
+      sampleChannel(channel, frame, layerValue, 4, false)
       for (let i = 0; i < 3; i++) {
         const below = local[o + offset + i]!
         local[o + offset + i] = below + (layerValue[4 + i]! - below) * weight
@@ -447,8 +481,9 @@ function blendTracks(
     }
     if (!track.rotations) continue
     for (let i = 0; i < 4; i++) layerValue[i] = layerValue[4 + i] = local[o + 3 + i]!
-    sampleChannel(track.rotations, frame, layerValue, 4, slerp)
-    slerp(layerValue, 0, 1, weight, local, o + 3)
+    sampleChannel(track.rotations, frame, layerValue, 4, true)
+    scalars[FRACTION] = weight
+    slerpInto(layerValue, 0, 1, local, o + 3)
   }
 }
 
@@ -456,30 +491,29 @@ function blendTracks(
  * An additive layer offsets the pose below: translation adds, rotation turns after the rotation
  * below and scale multiplies. Unkeyed axes hold no offset, and the weight scales the offset.
  */
-function addTracks(
-  tracks: readonly CompiledTrack[],
-  frame: number,
-  local: Float64Array,
-  weight: number,
-) {
-  for (const track of tracks) {
+function addTracks({ tracks, weight }: CompiledLayer, frame: number, local: Float64Array) {
+  for (let k = 0; k < tracks.length; k++) {
+    const track = tracks[k]!
     const o = track.joint * LOCAL_STRIDE
     if (track.translations) {
       layerValue.fill(0, 4, 7)
-      sampleChannel(track.translations, frame, layerValue, 4, lerp3)
+      sampleChannel(track.translations, frame, layerValue, 4, false)
       for (let i = 0; i < 3; i++) local[o + i] = local[o + i]! + layerValue[4 + i]! * weight
     }
     if (track.scales) {
       layerValue.fill(1, 4, 7)
-      sampleChannel(track.scales, frame, layerValue, 4, lerp3)
+      sampleChannel(track.scales, frame, layerValue, 4, false)
       for (let i = 0; i < 3; i++)
         local[o + 7 + i] = local[o + 7 + i]! * (1 + (layerValue[4 + i]! - 1) * weight)
     }
     if (track.rotations) {
       layerValue.fill(0)
       layerValue[3] = layerValue[7] = 1
-      sampleChannel(track.rotations, frame, layerValue, 4, slerp)
-      if (weight !== 1) slerp(layerValue, 0, 1, weight, layerValue, 4)
+      sampleChannel(track.rotations, frame, layerValue, 4, true)
+      if (weight !== 1) {
+        scalars[FRACTION] = weight
+        slerpInto(layerValue, 0, 1, layerValue, 4)
+      }
       multiplyQuaternion(local, o + 3, local, o + 3, layerValue, 4)
     }
   }
@@ -487,38 +521,39 @@ function addTracks(
 
 const VECTOR_OFFSETS = [0, 7] as const
 
+/** Sample a vector channel, or with `rotation` a quaternion one, into `out` at `offset`. */
 function sampleChannel(
   channel: CompiledChannel,
   frame: number,
-  local: Float64Array,
+  out: Float64Array,
   offset: number,
-  interpolate: typeof lerp3,
+  rotation: boolean,
 ): void {
-  if (channel.curves) {
-    const [x, y, z] = channel.curves
-    if (interpolate === slerp) {
-      const qx = local[offset]!
-      const qy = local[offset + 1]!
-      const qz = local[offset + 2]!
-      const qw = local[offset + 3]!
+  const { curves } = channel
+  if (curves) {
+    if (rotation) {
+      // An axis with no keys keeps its angle from the rotation underneath.
+      for (let axis = 0; axis < 3; axis++) {
+        if (sampleCurve(curves[axis]!, frame)) angles[axis] = scalars[VALUE]!
+        else rotationAxisInto(out, offset, axis as CurveAxis, angles, axis)
+      }
       const halfRadians = Math.PI / 360
-      const ax = (sampleCurve(x, frame) ?? rotationAxis(qx, qy, qz, qw, 0)) * halfRadians
-      const ay = (sampleCurve(y, frame) ?? rotationAxis(qx, qy, qz, qw, 1)) * halfRadians
-      const az = (sampleCurve(z, frame) ?? rotationAxis(qx, qy, qz, qw, 2)) * halfRadians
+      const ax = angles[0]! * halfRadians
+      const ay = angles[1]! * halfRadians
+      const az = angles[2]! * halfRadians
       const sx = Math.sin(ax)
       const sy = Math.sin(ay)
       const sz = Math.sin(az)
       const cx = Math.cos(ax)
       const cy = Math.cos(ay)
       const cz = Math.cos(az)
-      local[offset] = sx * cy * cz + cx * sy * sz
-      local[offset + 1] = cx * sy * cz - sx * cy * sz
-      local[offset + 2] = cx * cy * sz + sx * sy * cz
-      local[offset + 3] = cx * cy * cz - sx * sy * sz
+      out[offset] = sx * cy * cz + cx * sy * sz
+      out[offset + 1] = cx * sy * cz - sx * cy * sz
+      out[offset + 2] = cx * cy * sz + sx * sy * cz
+      out[offset + 3] = cx * cy * cz - sx * sy * sz
     } else {
-      local[offset] = sampleCurve(x, frame) ?? local[offset]!
-      local[offset + 1] = sampleCurve(y, frame) ?? local[offset + 1]!
-      local[offset + 2] = sampleCurve(z, frame) ?? local[offset + 2]!
+      for (let axis = 0; axis < 3; axis++)
+        if (sampleCurve(curves[axis]!, frame)) out[offset + axis] = scalars[VALUE]!
     }
     return
   }
@@ -545,11 +580,24 @@ function sampleChannel(
     b = hi
     t = (frame - frames[a]!) / (frames[b]! - frames[a]!)
   }
-  interpolate(values, a, b, t, local, offset)
+  if (rotation) {
+    scalars[FRACTION] = t
+    slerpInto(values, a, b, out, offset)
+    return
+  }
+  const ia = a * 3
+  const ib = b * 3
+  for (let i = 0; i < 3; i++)
+    out[offset + i] = values[ia + i]! + (values[ib + i]! - values[ia + i]!) * t
 }
 
-function sampleCurve(data: Float64Array, frame: number): number | undefined {
-  if (!data.length || frame <= data[0]!) return data[1]
+/** Write a curve's value at `frame` to `scalars[VALUE]`, or return false when it has no keys. */
+function sampleCurve(data: Float64Array, frame: number): boolean {
+  if (!data.length) return false
+  if (frame <= data[0]!) {
+    scalars[VALUE] = data[1]!
+    return true
+  }
   let lo = 0
   let hi = data.length / CURVE_STRIDE
   while (hi - lo > 1) {
@@ -561,26 +609,26 @@ function sampleCurve(data: Float64Array, frame: number): number | undefined {
   const b = hi * CURVE_STRIDE
   const start = data[a + 1]!
   const mode = data[a + 2]!
-  if (b === data.length || frame === data[a] || mode === 0) return start
+  if (b === data.length || frame === data[a] || mode === 0) {
+    scalars[VALUE] = start
+    return true
+  }
   const end = data[b + 1]!
   const span = data[b]! - data[a]!
   const t = (frame - data[a]!) / span
-  if (mode === 1) return start + (end - start) * t
-  return bezierValue(
-    t,
-    data[a + 5]! / span,
-    data[b + 3]! / span,
-    start,
-    data[a + 6]!,
-    data[b + 4]!,
-    end,
-  )
-}
-
-function lerp3(v: Float64Array, a: number, b: number, t: number, out: Float64Array, o: number) {
-  const ia = a * 3
-  const ib = b * 3
-  for (let i = 0; i < 3; i++) out[o + i] = v[ia + i]! + (v[ib + i]! - v[ia + i]!) * t
+  if (mode === 1) {
+    scalars[VALUE] = start + (end - start) * t
+    return true
+  }
+  scalars[BEZIER] = t
+  scalars[BEZIER + 1] = data[a + 5]! / span
+  scalars[BEZIER + 2] = data[b + 3]! / span
+  scalars[BEZIER + 3] = start
+  scalars[BEZIER + 4] = data[a + 6]!
+  scalars[BEZIER + 5] = data[b + 4]!
+  scalars[BEZIER + 6] = end
+  bezierInto(scalars, BEZIER, scalars, VALUE)
+  return true
 }
 
 /** Shortest-arc quaternion slerp, normalized. */
@@ -592,6 +640,13 @@ export function slerp(
   out: Float64Array,
   o: number,
 ): void {
+  scalars[FRACTION] = t
+  slerpInto(q, a, b, out, o)
+}
+
+/** `slerp` by the fraction in `scalars[FRACTION]`. `out` may overlap `q`. */
+function slerpInto(q: Float64Array, a: number, b: number, out: Float64Array, o: number): void {
+  const t = scalars[FRACTION]!
   const ia = a * 4
   const ib = b * 4
   const ax = q[ia]!
@@ -613,12 +668,17 @@ export function slerp(
   // The angle between them from the chord lengths, which stays accurate for nearby rotations
   // where acos loses half its digits. A blend between rotations a few degrees apart is still a
   // true slerp, so a weighted layer keyed to show a pose lands on it exactly.
-  const theta =
-    2 *
-    Math.atan2(
-      Math.hypot(ax - bx, ay - by, az - bz, aw - bw),
-      Math.hypot(ax + bx, ay + by, az + bz, aw + bw),
-    )
+  chords[0] = ax - bx
+  chords[1] = ay - by
+  chords[2] = az - bz
+  chords[3] = aw - bw
+  chords[4] = ax + bx
+  chords[5] = ay + by
+  chords[6] = az + bz
+  chords[7] = aw + bw
+  hypotInto(chords, 0, 4, chords, CHORD_LENGTHS)
+  hypotInto(chords, 4, 4, chords, CHORD_LENGTHS + 1)
+  const theta = 2 * Math.atan2(chords[CHORD_LENGTHS]!, chords[CHORD_LENGTHS + 1]!)
   let wa: number
   let wb: number
   if (theta < 1e-9) {
@@ -629,15 +689,18 @@ export function slerp(
     wa = Math.sin((1 - t) * theta) / sin
     wb = Math.sin(t * theta) / sin
   }
-  const x = ax * wa + bx * wb
-  const y = ay * wa + by * wb
-  const z = az * wa + bz * wb
-  const w = aw * wa + bw * wb
-  const len = Math.hypot(x, y, z, w) || 1
-  out[o] = x / len
-  out[o + 1] = y / len
-  out[o + 2] = z / len
-  out[o + 3] = w / len
+  out[o] = ax * wa + bx * wb
+  out[o + 1] = ay * wa + by * wb
+  out[o + 2] = az * wa + bz * wb
+  out[o + 3] = aw * wa + bw * wb
+  normalizeQuaternion(out, o)
+}
+
+/** Scale the quaternion at `q[o]` to unit length, leaving a zero quaternion as it is. */
+function normalizeQuaternion(q: Float64Array, o: number): void {
+  hypotInto(q, o, 4, scalars, LENGTH)
+  const length = scalars[LENGTH]! || 1
+  for (let i = 0; i < 4; i++) q[o + i] = q[o + i]! / length
 }
 
 /**

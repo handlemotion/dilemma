@@ -1,7 +1,16 @@
 import { CONTACT_BLEND_IN, CONTACT_BLEND_OUT, CONTACT_STRIDE } from './skeleton.ts'
 
-/** Sample the neighboring holds and return how strongly they constrain the effector. */
-export function sampleContact(track: Float64Array, frame: number, out: Float64Array): number {
+/**
+ * Sample the neighboring holds into `out` and write how strongly they constrain the effector,
+ * from 0 to 1, to `weights[at]`. Numbers go out through arrays, so sampling allocates nothing.
+ */
+export function sampleContact(
+  track: Float64Array,
+  frame: number,
+  out: Float64Array,
+  weights: Float64Array,
+  at: number,
+): void {
   let lo = 0
   let hi = track.length / CONTACT_STRIDE
   while (lo < hi) {
@@ -14,9 +23,10 @@ export function sampleContact(track: Float64Array, frame: number, out: Float64Ar
   const previous = next - CONTACT_STRIDE
   const nextStart = track[next] ?? Infinity
   const previousEnd = track[previous + 1] ?? -Infinity
+  weights[at] = 1
   if (frame >= nextStart) {
     copyContact(track, next, out)
-    return 1
+    return
   }
 
   // The previous hold lets go over its blend-out, the next settles over its blend-in.
@@ -31,8 +41,9 @@ export function sampleContact(track: Float64Array, frame: number, out: Float64Ar
       const to = track[next + 2 + axis]!
       out[axis] = from + (to - from) * t
     }
-    blendRotation(out, 3, track, previous + 5, track, next + 5, t)
-    return 1
+    fraction[0] = t
+    blendRotation(out, 3, track, previous + 5, track, next + 5, fraction, 0)
+    return
   }
 
   // Blends that would overlap shrink in proportion, so they meet between the holds.
@@ -41,16 +52,21 @@ export function sampleContact(track: Float64Array, frame: number, out: Float64Ar
   const sincePrevious = frame - previousEnd
   if (sincePrevious < release) {
     copyContact(track, previous, out)
-    return ease(1 - sincePrevious / release)
+    weights[at] = ease(1 - sincePrevious / release)
+    return
   }
   const settle = blendIn * scale
   const untilNext = nextStart - frame
   if (untilNext < settle) {
     copyContact(track, next, out)
-    return ease(1 - untilNext / settle)
+    weights[at] = ease(1 - untilNext / settle)
+    return
   }
-  return 0
+  weights[at] = 0
 }
+
+/** The fraction a contact blends its rotation by, handed to `blendRotation` in memory. */
+const fraction = new Float64Array(1)
 
 function copyContact(track: Float64Array, offset: number, out: Float64Array): void {
   for (let i = 0; i < out.length; i++) out[i] = track[offset + 2 + i]!
@@ -60,6 +76,11 @@ function ease(t: number): number {
   return t * t * (3 - 2 * t)
 }
 
+/**
+ * Blend the rotation at `from[a]` toward `to[b]` by the fraction at `fractions[f]`, the short
+ * way round, into `out[offset]`. The fraction is read from memory: V8 would box a double
+ * argument on the heap for a call it doesn't inline.
+ */
 export function blendRotation(
   out: Float64Array,
   offset: number,
@@ -67,8 +88,10 @@ export function blendRotation(
   a: number,
   to: Float64Array,
   b: number,
-  t: number,
+  fractions: Float64Array,
+  f: number,
 ): void {
+  const t = fractions[f]!
   let dot = 0
   for (let i = 0; i < 4; i++) dot += from[a + i]! * to[b + i]!
   const weight = dot < 0 ? -t : t

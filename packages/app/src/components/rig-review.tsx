@@ -3,9 +3,12 @@ import {
   chainJoints,
   controlLabel,
   RIG_ROLES,
+  MAX_LIMB_JOINTS,
+  MIN_LIMB_JOINTS,
   validChains,
   validRigPicks,
   type Character,
+  type RigChain,
   type RigRole,
 } from '@dilemma/core'
 import { Fragment, useEffect, useId, useRef, type Ref } from 'react'
@@ -21,6 +24,7 @@ import {
   openRigSetup,
   removeRigChain,
   reviewStep,
+  setRigChainEnd,
   rigSetupSteps,
   skipRigSetup,
   toggleChainPick,
@@ -75,8 +79,11 @@ export function RigSetupGuide({
   const current = step === null ? null : rigSetupSteps[step]!
   const reviewing = step === reviewStep
   const matched = RIG_ROLES.filter((role) => joints[role] !== undefined).length
+  // A rig needs a humanoid pick or a chain, the same as confirming it does.
   const valid =
-    matched > 0 && validRigPicks(skeleton, joints) && validChains(skeleton, joints, chains)
+    (matched > 0 || chains.length > 0) &&
+    validRigPicks(skeleton, joints) &&
+    validChains(skeleton, joints, chains)
   const jointNames = new Map<string, number>()
   for (const { name } of skeleton.joints) jointNames.set(name, (jointNames.get(name) ?? 0) + 1)
 
@@ -280,6 +287,16 @@ function RigJointField({
   )
 }
 
+/** A chain turns ring by ring, or solves as an IK limb when it has two bones and at most one joint above them. */
+function chainKinds(joints: number): InspectorSelectItem<'fk' | NonNullable<RigChain['end']>>[] {
+  const limb = joints >= MIN_LIMB_JOINTS && joints <= MAX_LIMB_JOINTS
+  return [
+    { value: 'fk', label: 'FK rings' },
+    { value: 'foot', label: 'IK foot', disabled: !limb },
+    { value: 'hand', label: 'IK hand', disabled: !limb },
+  ]
+}
+
 function RigChainList({ character, setup }: { character: Character; setup: RigSetupDraft }) {
   const { skeleton } = character
   const { chains, chainPick, error } = setup
@@ -292,7 +309,7 @@ function RigChainList({ character, setup }: { character: Character; setup: RigSe
             ? chainPick.root === null
               ? 'Click the first joint of the chain.'
               : `From ${jointName(chainPick.root)}. Click the last joint.`
-            : 'Fingers, toes, a tail: one FK ring per joint.'}
+            : 'Fingers, toes, a tail or an extra leg. Two or three bones can solve as IK.'}
         </p>
         <button
           type="button"
@@ -330,6 +347,14 @@ function RigChainList({ character, setup }: { character: Character; setup: RigSe
                   <p className="truncate text-[11px] text-muted" title={span}>
                     {joints.length} {joints.length === 1 ? 'joint' : 'joints'} · {span}
                   </p>
+                </div>
+                <div className="grid w-28 shrink-0">
+                  <InspectorSelect
+                    label={`How ${chain.name} solves`}
+                    items={chainKinds(joints.length)}
+                    value={chain.end ?? 'fk'}
+                    onChange={(kind) => setRigChainEnd(chain.id, kind === 'fk' ? undefined : kind)}
+                  />
                 </div>
                 <button
                   type="button"

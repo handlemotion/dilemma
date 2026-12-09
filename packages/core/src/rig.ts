@@ -293,6 +293,8 @@ export interface RigChain {
   /** The first and last joints. The root is an ancestor of the tip, or the tip itself. */
   root: number
   tip: number
+  /** Set, the chain fits as an IK limb ending in a hand or a foot, such as a quadruped's leg. */
+  end?: LimbEnd
 }
 
 const LIMB_NAMES: Record<(typeof HUMANOID_LIMBS)[number], string> = {
@@ -368,17 +370,24 @@ export function buildRig(
       joints.unshift(clavicle)
     components.push({ id, type: 'limb', name: LIMB_NAMES[id], joints, end: arm ? 'hand' : 'foot' })
   }
-  for (const { id, name, root, tip } of chains) {
-    components.push({ id, type: 'chain', name, joints: chain(skeleton, root, tip) ?? [tip] })
+  for (const { id, name, root, tip, end } of chains) {
+    const joints = chain(skeleton, root, tip) ?? [tip]
+    components.push(
+      end ? { id, type: 'limb', name, joints, end } : { id, type: 'chain', name, joints },
+    )
   }
   return { confirmed, components }
 }
 
-/** The chains a rig was fitted with, read back from its components. */
+/** The chains a rig was fitted with, read back from its components, with limbs past the humanoid's. */
 export function rigChains(rig: Rig): RigChain[] {
-  return rig.components.flatMap(({ id, type, name, joints }) =>
-    type !== 'chain' || !joints.length ? [] : [{ id, name, root: joints[0]!, tip: joints.at(-1)! }],
-  )
+  return rig.components.flatMap(({ id, type, name, joints, end }): RigChain[] => {
+    if (!joints.length) return []
+    const span = { id, name, root: joints[0]!, tip: joints.at(-1)! }
+    if (type === 'chain') return [span]
+    const humanoid = HUMANOID_LIMBS.some((limb) => limb === id)
+    return type === 'limb' && !humanoid && end ? [{ ...span, end }] : []
+  })
 }
 
 /** The joint picked for each role, read back from a rig. */
@@ -400,7 +409,11 @@ export function chainProblem(
   candidate: RigChain,
 ): string | undefined {
   const { id, name, root, tip } = candidate
-  if (!ID.test(id) || buildRig(skeleton, picks).components.some((entry) => entry.id === id))
+  if (
+    !ID.test(id) ||
+    HUMANOID_LIMBS.some((limb) => limb === id) ||
+    buildRig(skeleton, picks).components.some((entry) => entry.id === id)
+  )
     return 'The chain needs its own id.'
   if (typeof name !== 'string' || !name.trim()) return 'The chain needs a name.'
   if (chains.some((other) => other !== candidate && other.id === id))
@@ -408,6 +421,9 @@ export function chainProblem(
   const joints = chainJoints(skeleton, root, tip)
   if (!joints) return 'The first joint must sit above the last one in the hierarchy.'
   if (joints.length > MAX_CHAIN_JOINTS) return `A chain holds at most ${MAX_CHAIN_JOINTS} joints.`
+  const { end } = candidate
+  const limb = end && componentProblem(skeleton, { id, type: 'limb', name, joints, end })
+  if (limb) return limb
   const owned = new Set(
     buildRig(skeleton, picks).components.flatMap((component) =>
       componentControls(component).map(([, joint]) => joint),

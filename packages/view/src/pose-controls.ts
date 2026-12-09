@@ -444,13 +444,17 @@ export class PoseControls {
   /** The hips ring spans the legs, the chest ring the shoulders, the head ring the skull. */
   private bodyRadius(pose: Pose, id: ControlId, center: Vector3): number {
     if (id === 'neck/head') return this.unit * 0.62
-    // The hips ring reaches the hips of the legs, the chest ring the shoulders of the arms.
-    const { limbTips, hands, parents } = this.skeleton
-    const hand = Number(id !== 'spine/hips')
+    // The chest ring reaches the limbs that hang from the chest, arms or front legs, and the
+    // hips ring the rest.
+    const { limbTips, parents } = this.skeleton
+    const chest = this.controlJoint('spine/chest')
     let radius = 0
     for (let limb = 0; limb < limbTips.length; limb++) {
-      if (hands[limb] !== hand) continue
       const root = parents[parents[limbTips[limb]!]!]!
+      let underChest = false
+      for (let joint = root; joint >= 0 && !underChest; joint = parents[joint]!)
+        underChest = joint === chest
+      if (underChest !== (id === 'spine/chest')) continue
       if (root >= 0) radius = Math.max(radius, this.position(this.a, pose, root).distanceTo(center))
     }
     return radius > 0 ? radius * (id === 'spine/hips' ? 2.4 : 1.05) : this.unit * 0.8

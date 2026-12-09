@@ -204,6 +204,24 @@ function setChains(chains: readonly RigChain[], patch: Partial<RigSetupDraft> = 
   })
 }
 
+/** Fits a chain as FK rings, or as an IK limb ending in a hand or a foot. */
+export function setRigChainEnd(id: string, end: RigChain['end']): void {
+  const setup = setupCharacter()
+  if (!setup) return
+  const { rigSetup, character } = setup
+  const chains = rigSetup.chains.map((chain) => {
+    if (chain.id !== id) return chain
+    const next = { ...chain }
+    if (end) next.end = end
+    else delete next.end
+    return next
+  })
+  const edited = chains.find((chain) => chain.id === id)
+  const problem = edited && chainProblem(character.skeleton, rigSetup.joints, chains, edited)
+  if (problem) updateRigSetup({ error: problem })
+  else setChains(chains)
+}
+
 export function removeRigChain(id: string): void {
   const chains = setupCharacter()?.rigSetup.chains
   if (chains) setChains(chains.filter((chain) => chain.id !== id))
@@ -277,7 +295,7 @@ export function finishRigSetup(): void {
   const { joints, chains } = rigSetup
   const first = RIG_ROLES.find((role) => joints[role] !== undefined)
   if (
-    !first ||
+    (!first && !chains.length) ||
     !validRigPicks(character.skeleton, joints) ||
     !validChains(character.skeleton, joints, chains)
   )
@@ -285,5 +303,9 @@ export function finishRigSetup(): void {
   const rig = buildRig(character.skeleton, joints, true, chains)
   if (JSON.stringify(rig) !== JSON.stringify(character.rig)) editor.run(setRig(character.id, rig))
   closeRigSetup()
-  selectJoints([{ characterId: character.id, joint: joints[first]!, control: first }])
+  selectJoints([
+    first
+      ? { characterId: character.id, joint: joints[first]!, control: first }
+      : { characterId: character.id, joint: chains[0]!.root },
+  ])
 }

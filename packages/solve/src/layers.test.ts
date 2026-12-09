@@ -205,3 +205,34 @@ describe('layer modes and weights', () => {
     }
   })
 })
+
+it('blends a weighted layer a few degrees off the pose below by a true slerp, so its key lands', () => {
+  // A 0.9 degree turn at weight 0.3 keys a 3 degree offset. Blending it back must land on the
+  // 0.9 degrees exactly, which a normalized lerp misses.
+  const half = (0.45 * Math.PI) / 180
+  const shown = [Math.sin(half), 0, 0, Math.cos(half)]
+  const below = [0, 0, 0, 1]
+  const { value } = layerKeyValue('override', 'rotations', below, shown, 0.3)
+  const clip: Clip = {
+    id: 'c',
+    name: 'C',
+    characterId: 'r',
+    fps: 30,
+    start: 0,
+    end: 0,
+    tracks: [],
+    layers: [
+      {
+        id: 'top',
+        name: 'Top',
+        muted: false,
+        weight: 0.3,
+        tracks: [{ joint: 0, rotations: { frames: [0], values: [...value] } }],
+      },
+    ],
+  }
+  const local = new Float64Array(LOCAL_STRIDE)
+  local.set([0, 0, 0, 0, 0, 0, 1, 1, 1, 1])
+  sampleClip(compileClip(clip, { count: 1, controlIds: [], effectors: [] }), 0, local)
+  shown.forEach((component, i) => expect(Math.abs(local[3 + i]! - component)).toBeLessThan(1e-14))
+})

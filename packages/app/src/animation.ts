@@ -361,10 +361,20 @@ function keysAsShown(layer: TransformLayer): boolean {
   return layer.mode !== 'additive' && (layer.weight ?? 1) === 1
 }
 
+/** The layers above `layer` that play: they blend over whatever it keys. */
+export function layersAbove(clip: Clip, layer: TransformLayer): TransformLayer[] {
+  const layers = clip.layers ?? []
+  return layers
+    .slice(layers.indexOf(layer) + 1)
+    .filter((upper) => !upper.muted && (upper.weight ?? 1) !== 0)
+}
+
 /**
- * The keys that make a layer show an edit's pose. An additive layer keys offsets from the pose
- * below it, and a weighted layer keys past its target so its blend lands there. `warn` tells
- * the user when a turn is more than the layer's weight can show.
+ * The keys that make a layer show an edit's pose. The layers above blend over it, so the value
+ * the edit shows is first taken back through them, top down. Then an additive layer keys offsets
+ * from the pose below it, and a weighted layer keys past its target so its blend lands there.
+ * `warn` tells the user when a turn is more than the layer's weight can show, or when a layer
+ * above hides the edit.
  */
 export function layerKeys(
   clip: Clip,
@@ -375,25 +385,148 @@ export function layerKeys(
 ): readonly JointKey[] {
   const layer = clip.layers?.find((entry) => entry.id === layerId)
   const character = findCharacter(editor.getState().doc, clip.characterId)
-  if (!layer || keysAsShown(layer) || !character || !keys.length) return keys
+  if (!layer || !character || !keys.length) return keys
+  // A muted layer or one at weight 0 plays none of its keys, so the edit can't show until it's
+  // dialed back in. Key the whole value for then, and say why the pose doesn't hold.
+  if (warn && layer.muted) notify(`${layer.name} is muted, so its keys don't play`)
+  else if (warn && layer.weight === 0) notify(`${layer.name} at weight 0 plays none of its keys`)
+  const above = layer.muted || layer.weight === 0 ? [] : layersAbove(clip, layer)
+  const covered = (joint: number, channel: TransformChannel) =>
+    above.some((upper) => upper.tracks.some((track) => track.joint === joint && track[channel]))
+  if (keysAsShown(layer) && !keys.some(({ joint, key }) => covered(joint, key.channel))) return keys
   const skeleton = compileSkeleton(character.skeleton)
   const below = skeleton.rest.slice()
   sampleClip(compileClip({ ...clipForLayer(clip, layer.id), tracks: [] }, skeleton), frame, below)
   const mode = layer.mode ?? 'override'
   const weight = layer.weight ?? 1
   let clamped = false
+  let hidden: TransformLayer | undefined
   const converted = keys.map(({ joint, key }) => {
-    const o = joint * LOCAL_STRIDE + { translations: 0, rotations: 3, scales: 7 }[key.channel]
+    let shown: readonly number[] = key.value
+    for (const upper of above.toReversed()) {
+      if (!covered(joint, key.channel)) break
+      const through = beneathLayer(upper, skeleton, frame, joint, key.channel, shown)
+      if (!through) {
+        hidden ??= upper
+        break
+      }
+      shown = through
+    }
+    if (keysAsShown(layer))
+      return { joint, key: { channel: key.channel, value: [...shown] } as TransformKey }
+    const o = joint * LOCAL_STRIDE + CHANNEL_OFFSETS[key.channel]
     const base = [...below.subarray(o, o + key.value.length)]
-    const result = layerKeyValue(mode, key.channel, base, key.value, weight)
+    const result = layerKeyValue(mode, key.channel, base, shown, weight)
     clamped ||= result.clamped
     return { joint, key: { channel: key.channel, value: result.value } as TransformKey }
   })
-  if (clamped && warn) {
+  if (hidden && warn)
+    notify(`${hidden.name} overrides this joint, so ${layer.name} can't show the edit`)
+  else if (clamped && warn) {
     const most = Math.round(MAX_LAYER_TURN * weight * 10) / 10
     notify(`${layer.name} at weight ${weight} turns a joint at most ${most}° from the layers below`)
   }
   return converted
+}
+
+const CHANNEL_OFFSETS = { translations: 0, rotations: 3, scales: 7 } as const
+
+/**
+ * The value under `upper` that it blends into `shown`, or undefined when nothing under it can:
+ * a full-weight override keys the channel itself, and a weighted override of only some rotation
+ * axes mixes them with the pose below in a way no single rotation undoes.
+ */
+function beneathLayer(
+  upper: TransformLayer,
+  skeleton: ReturnType<typeof compileSkeleton>,
+  frame: number,
+  joint: number,
+  channel: TransformChannel,
+  shown: readonly number[],
+): number[] | undefined {
+  const track = upper.tracks.find((entry) => entry.joint === joint)
+  const keys = track?.[channel]
+  if (!track || !keys) return [...shown]
+  const additive = upper.mode === 'additive'
+  const weight = upper.weight ?? 1
+  // Sample the layer alone, as the solve plays it: an override at full weight, so its own value
+  // lands, and an additive layer at its weight from no offset, so its weighted offset lands.
+  const o = joint * LOCAL_STRIDE + CHANNEL_OFFSETS[channel]
+  const size = channel === 'rotations' ? 4 : 3
+  const local = skeleton.rest.slice()
+  if (channel === 'rotations') local.set([0, 0, 0, 1], o)
+  else local.fill(additive ? (channel === 'scales' ? 1 : 0) : NaN, o, o + size)
+  const alone: TransformLayer = { ...upper, muted: false, tracks: [{ joint, [channel]: keys }] }
+  if (!additive) alone.weight = 1
+  sampleClip(
+    compileClip(
+      {
+        ...clipForLayer(
+          {
+            id: '',
+            name: '',
+            characterId: '',
+            fps: 30,
+            start: 0,
+            end: 0,
+            tracks: [],
+            layers: [alone],
+          },
+          undefined,
+        ),
+        tracks: [],
+      },
+      skeleton,
+    ),
+    frame,
+    local,
+  )
+  const value = [...local.subarray(o, o + size)]
+  if (channel !== 'rotations') {
+    const result: number[] = []
+    for (let axis = 0; axis < 3; axis++) {
+      const target = shown[axis]!
+      const own = value[axis]!
+      if (additive) result.push(channel === 'scales' ? target / own : target - own)
+      else if (Number.isNaN(own)) result.push(target)
+      else if (weight === 1) return undefined
+      else result.push((target - own * weight) / (1 - weight))
+    }
+    return result.every(Number.isFinite) ? result : undefined
+  }
+  if (additive) return multiplyQuat(shown, conjugateQuat(value))
+  if (weight === 1 || keys.curves?.some((axis) => !axis.length)) return undefined
+  return extendTurn(value, shown, 1 / (1 - weight))
+}
+
+function multiplyQuat(a: readonly number[], b: readonly number[]): number[] {
+  const [ax, ay, az, aw] = a as Quat
+  const [bx, by, bz, bw] = b as Quat
+  return [
+    aw * bx + ax * bw + ay * bz - az * by,
+    aw * by - ax * bz + ay * bw + az * bx,
+    aw * bz + ax * by - ay * bx + az * bw,
+    aw * bw - ax * bx - ay * by - az * bz,
+  ]
+}
+
+function conjugateQuat([x, y, z, w]: readonly number[]): number[] {
+  return [-x!, -y!, -z!, w!]
+}
+
+/**
+ * The rotation `scale` times as far from `from` as `to` is, along the short way: what a weighted
+ * override at weight 1 - 1 / scale blends from to land on `to`. Past half a turn the blend would
+ * go the other way round, so that has no answer.
+ */
+function extendTurn(from: readonly number[], to: readonly number[], scale: number) {
+  let turn = multiplyQuat(conjugateQuat(from), to)
+  if (turn[3]! < 0) turn = turn.map((value) => -value)
+  const sin = Math.hypot(turn[0]!, turn[1]!, turn[2]!)
+  const half = Math.atan2(sin, turn[3]!) * scale
+  if (half >= Math.PI / 2) return undefined
+  const k = sin < 1e-15 ? scale : Math.sin(half) / sin
+  return multiplyQuat(from, [turn[0]! * k, turn[1]! * k, turn[2]! * k, Math.cos(half)])
 }
 
 /** The joints whose rotations an FK ring or a baked limb control owns. */
@@ -957,8 +1090,10 @@ export function keySelection(): void {
       const keys = staged.length
         ? staged
         : joints.map((joint): JointKey => {
+            // The rotation the joint's own track feeds the solve. A pin, contact or IK handle
+            // turns the limb from there, and keying its result would move what they solve from.
             const o = joint * LOCAL_STRIDE + 3
-            const q = pose.local
+            const q = pose.authored
             return {
               joint,
               key: { channel: 'rotations', value: [q[o]!, q[o + 1]!, q[o + 2]!, q[o + 3]!] },
@@ -989,11 +1124,14 @@ export function keySelection(): void {
   const local = skeleton.rest.slice()
   if (compiled) sampleClip(compiled, frame, local)
   // A prop keys where it is drawn, on a joint or where it was dropped.
+  let dropped = false
   if (compiled?.parents) {
     const pose = createPose(skeleton)
     solvePose(skeleton, compiled, frame, pose)
-    if (placeOnParent(skeleton, compiled, frame, pose, parentPoses(editor.getState())))
+    if (placeOnParent(skeleton, compiled, frame, pose, parentPoses(editor.getState()))) {
       local.set(pose.local.subarray(0, LOCAL_STRIDE))
+      dropped = !parentSpanAt(clip, frame)
+    }
   }
   const keys = selection.joints
     .filter(({ characterId }) => characterId === character.id)
@@ -1005,6 +1143,20 @@ export function keySelection(): void {
       )
       if (edits.length) return edits
       const o = joint * LOCAL_STRIDE
+      const position: TransformKey = {
+        channel: 'translations',
+        value: [local[o]!, local[o + 1]!, local[o + 2]!],
+      }
+      const turned: TransformKey = {
+        channel: 'rotations',
+        value: [local[o + 3]!, local[o + 4]!, local[o + 5]!, local[o + 6]!],
+      }
+      // A position or rotation key ends a drop's hold on both, so a dropped prop keys both.
+      if (dropped && joint === 0 && ui.transformMode !== 'scale')
+        return [
+          { joint, key: position },
+          { joint, key: turned },
+        ]
       const key: TransformKey =
         ui.transformMode === 'translate'
           ? { channel: 'translations', value: [local[o]!, local[o + 1]!, local[o + 2]!] }
@@ -1294,6 +1446,8 @@ export function beginTransform(joint: JointRef) {
         field &&
         layer &&
         keysAsShown(layer) &&
+        !layer.muted &&
+        !layersAbove(clip!, layer).length &&
         clip?.characterId === joint.characterId &&
         (forceKey || keysEdit(joint.characterId, joint.joint, key)) &&
         key.channel !== 'control' &&

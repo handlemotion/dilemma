@@ -610,13 +610,21 @@ export function slerp(
     bz = -bz
     bw = -bw
   }
+  // The angle between them from the chord lengths, which stays accurate for nearby rotations
+  // where acos loses half its digits. A blend between rotations a few degrees apart is still a
+  // true slerp, so a weighted layer keyed to show a pose lands on it exactly.
+  const theta =
+    2 *
+    Math.atan2(
+      Math.hypot(ax - bx, ay - by, az - bz, aw - bw),
+      Math.hypot(ax + bx, ay + by, az + bz, aw + bw),
+    )
   let wa: number
   let wb: number
-  if (cos > 0.9995) {
+  if (theta < 1e-9) {
     wa = 1 - t
     wb = t
   } else {
-    const theta = Math.acos(cos)
     const sin = Math.sin(theta)
     wa = Math.sin((1 - t) * theta) / sin
     wb = Math.sin(t * theta) / sin

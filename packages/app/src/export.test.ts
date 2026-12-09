@@ -352,7 +352,7 @@ function viewportFrame(frame: number): Map<string, Pose> {
     return {
       id: character.id,
       skeleton,
-      clip: clip ? compileClip(clip, skeleton.count) : null,
+      clip: clip ? compileClip(clip, skeleton) : null,
       pose: createPose(skeleton),
     }
   })
@@ -493,7 +493,7 @@ it.each(['hero', 'crate', 'camera'])(
     )
     // And the clip the importer bakes from the file, solved the way the app plays it.
     const skeleton = compileSkeleton(back.character.skeleton)
-    const compiled = compileClip(backClip, skeleton.count)
+    const compiled = compileClip(backClip, skeleton)
     const pose = createPose(skeleton)
     const file = { position: 0, axes: 0 }
     const imported = { position: 0, axes: 0 }

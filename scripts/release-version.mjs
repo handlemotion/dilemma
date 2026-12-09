@@ -34,6 +34,14 @@ if (version !== after) {
   const app = read()
   app.version = version
   writeFileSync(manifest, JSON.stringify(app, null, 2) + '\n')
-  writeFileSync(changelog, readFileSync(changelog, 'utf8').replace(`## ${after}`, `## ${version}`))
 }
+// Plain headings for people who use the app, not package bump names.
+writeFileSync(
+  changelog,
+  readFileSync(changelog, 'utf8')
+    .replace(`## ${after}`, `## ${version}`)
+    .replaceAll('### Major Changes', '### New')
+    .replaceAll('### Minor Changes', '### New')
+    .replaceAll('### Patch Changes', '### Improved and fixed'),
+)
 console.log(`Dilemma ${version}`)

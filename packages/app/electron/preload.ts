@@ -1,5 +1,11 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
-import { Channels, type DilemmaBridge, type MenuAction, type OpenedFile } from './ipc.ts'
+import {
+  Channels,
+  type DilemmaBridge,
+  type MenuAction,
+  type OpenedFile,
+  type OpenedProject,
+} from './ipc.ts'
 
 const bridge: DilemmaBridge = {
   platform: process.platform,
@@ -19,6 +25,7 @@ const bridge: DilemmaBridge = {
   },
   autosave: (document, path) => ipcRenderer.send(Channels.autosave, document, path),
   setDirty: (dirty) => ipcRenderer.send(Channels.dirty, dirty),
+  setProjectPath: (path) => ipcRenderer.send(Channels.projectPath, path),
   recover: () => ipcRenderer.invoke(Channels.recover),
   recovered: (loaded) => ipcRenderer.invoke(Channels.recovered, loaded),
   discardRecovery: () => ipcRenderer.send(Channels.discardRecovery),
@@ -35,6 +42,11 @@ const bridge: DilemmaBridge = {
     const handler = (_event: IpcRendererEvent, file: OpenedFile) => listener(file)
     ipcRenderer.on(Channels.openFile, handler)
     return () => ipcRenderer.removeListener(Channels.openFile, handler)
+  },
+  onOpenProject(listener) {
+    const handler = (_event: IpcRendererEvent, project: OpenedProject) => listener(project)
+    ipcRenderer.on(Channels.openProjectFile, handler)
+    return () => ipcRenderer.removeListener(Channels.openProjectFile, handler)
   },
 }
 

@@ -533,11 +533,13 @@ function useShortcuts(run: (action: MenuAction) => void): void {
     window.addEventListener('keydown', onKey)
     const offMenu = bridge?.onMenu(run)
     const offOpen = bridge?.onOpenFile((file) => void importCharacter(file))
+    const offProject = bridge?.onOpenProject((project) => void openProject(project))
     return () => {
       window.removeEventListener('keydown', onSpace, true)
       window.removeEventListener('keydown', onKey)
       offMenu?.()
       offOpen?.()
+      offProject?.()
     }
   }, [run])
 }

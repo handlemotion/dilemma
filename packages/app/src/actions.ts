@@ -39,6 +39,7 @@ const unsubscribeProject = editor.subscribe(({ doc }) => {
   else autosave?.saved()
 })
 const unsubscribeDirty = useUi.subscribe((ui, before) => {
+  if (ui.projectPath !== before.projectPath) bridge?.setProjectPath(ui.projectPath)
   if (ui.projectDirty === before.projectDirty) return
   bridge?.setDirty(ui.projectDirty)
   // Back to what was saved, by undo or by opening another project: nothing is left to recover.
@@ -65,7 +66,7 @@ export async function protectWork(): Promise<void> {
   try {
     const recovered = await desktop.recover()
     if (recovered) {
-      await openProject(recovered)
+      await openProject(recovered, { recovered: true })
       const loaded = useUi.getState().projectDirty
       const aside = await desktop.recovered(loaded)
       if (aside) {
@@ -184,10 +185,16 @@ export function saveProject(saveAs = false): Promise<void> {
   })
 }
 
-/** Open a project file, or `recovered` work, which stays unsaved until the user saves it. */
-export function openProject(recovered?: OpenedProject): Promise<void> {
+/**
+ * Open a project: `given`, or one the user picks. Recovered work stays unsaved until the user
+ * saves it.
+ */
+export function openProject(
+  given?: OpenedProject,
+  { recovered = false }: { recovered?: boolean } = {},
+): Promise<void> {
   return fileOperation('Opening project…', async () => {
-    const opened = recovered ?? (await bridge?.openProject())
+    const opened = given ?? (await bridge?.openProject())
     if (!opened) return
     const { doc, sources } = opened
     const assets = new Map<string, CharacterAssets>()

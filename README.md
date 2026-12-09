@@ -38,6 +38,8 @@ Versions use `vYEAR.MAJOR.BATCH` and roll over on January 1 UTC.
 
 The signing secrets live in Doppler (project `dilemma`, config `ci`), which syncs them to the repository's Actions secrets: `APPLE_CERTIFICATE` (base64 Developer ID Application `.p12`), `APPLE_CERTIFICATE_PASSWORD`, `APPLE_ID`, `APPLE_PASSWORD` (an app-specific password) and `APPLE_TEAM_ID`. Change them in Doppler, not in GitHub. `CENTRAL_LICENSE_KEY` is a repository secret of its own.
 
+Each release also publishes the zipped apps and an update feed per architecture (`update-mac-arm64.json`, `update-mac-x64.json`). The installed app follows every published release, alpha ones included. It checks for a newer one 30 seconds after launch, every four hours after that, and when you choose **Dilemma > Check for Updates…**. A copy in the Applications folder downloads the update in the background with macOS's Squirrel updater, which only accepts an app signed by the same team, and installs it when you quit. **Restart to Update…** in the same menu asks to save as quitting does, installs the update, and opens Dilemma again with the project that was open. A copy that is signed ad hoc, such as a test build, or that runs from outside Applications, can't replace itself, so it points to the release page instead.
+
 ## License
 
 Dilemma is AGPL-3.0-only. See [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md).

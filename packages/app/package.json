@@ -1,6 +1,6 @@
 {
   "name": "@dilemma/app",
-  "version": "2026.0.1",
+  "version": "2026.1.0",
   "private": true,
   "description": "Dilemma, a desktop app for character rigging and animation",
   "license": "AGPL-3.0-only",

@@ -16,3 +16,18 @@ if (typeof globalThis.ProgressEvent === 'undefined') {
   }
   Object.assign(globalThis, { ProgressEvent })
 }
+
+// three's GLTFExporter reads its blobs back with FileReader, which Node lacks.
+if (typeof globalThis.FileReader === 'undefined') {
+  class FileReader {
+    result: ArrayBuffer | null = null
+    onloadend: (() => void) | null = null
+    readAsArrayBuffer(blob: Blob): void {
+      void blob.arrayBuffer().then((buffer) => {
+        this.result = buffer
+        this.onloadend?.()
+      })
+    }
+  }
+  Object.assign(globalThis, { FileReader })
+}

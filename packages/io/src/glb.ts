@@ -87,6 +87,9 @@ export async function exportGlb(
       ]
     }),
   )
+  // glTF times are seconds. The rate goes in the animation's extras so the importer reads the
+  // keys back on the frames they were baked on, at rates it can't tell from the times alone.
+  animation.userData = { fps: clip.fps }
   const bytes = await new GLTFExporter().parseAsync(root, {
     animations: [animation],
     binary: true,

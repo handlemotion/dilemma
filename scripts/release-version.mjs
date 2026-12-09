@@ -1,38 +1,39 @@
+// Applies the pending changesets, then gives the app its calendar version, vYEAR.MAJOR.BATCH.
+// A patch changeset is a routine release and bumps BATCH, a minor one bumps MAJOR and resets BATCH, and
+// the first release of a new UTC year opens it at YEAR.0.1, or YEAR.1.0 when the release is a major one.
 import { execFileSync } from 'node:child_process'
+import { readFileSync, writeFileSync } from 'node:fs'
 
-const releaseType = process.argv[2]
-if (releaseType !== 'routine' && releaseType !== 'major') {
-  throw new Error('Choose a routine or major release.')
+const manifest = new URL('../packages/app/package.json', import.meta.url)
+const changelog = new URL('../packages/app/CHANGELOG.md', import.meta.url)
+const read = () => JSON.parse(readFileSync(manifest, 'utf8'))
+const parse = (version) => {
+  const match = /^(\d{4})\.(\d+)\.(\d+)$/.exec(version)
+  if (!match) throw new Error(`${version} is not a YEAR.MAJOR.BATCH version.`)
+  return match.slice(1).map(Number)
 }
 
-const releaseTag = /^v(\d{4})\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
-const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
-const previousTag = git('tag', '--list', '--sort=-version:refname')
-  .split('\n')
-  .find((tag) => releaseTag.test(tag))
+const before = read().version
+// The bin directly: `pnpm exec` would first check the workspace against the version this edits.
+execFileSync(new URL('../node_modules/.bin/changeset', import.meta.url).pathname, ['version'], {
+  stdio: 'inherit',
+})
+const after = read().version
+if (after === before) process.exit(0)
 
-const year = new Date().getUTCFullYear()
-let major = 0
-let batch = 1
+const [year, major] = parse(before)
+const [nextYear, nextMajor] = parse(after)
+if (nextYear !== year)
+  throw new Error('Dilemma changesets are patch or minor. The year changes on its own.')
+const today = new Date().getUTCFullYear()
+if (year > today) throw new Error(`${before} is dated after ${today}.`)
+const version =
+  year < today ? `${today}.${nextMajor > major ? 1 : 0}.${nextMajor > major ? 0 : 1}` : after
 
-if (previousTag) {
-  const [previousYear, previousMajor, previousBatch] = previousTag.slice(1).split('.').map(Number)
-  if (previousYear > year) throw new Error(`Release ${previousTag} is dated after ${year}.`)
-  if (git('rev-parse', `${previousTag}^{commit}`) === git('rev-parse', 'HEAD')) {
-    throw new Error(`${previousTag} already releases this commit.`)
-  }
-  git('merge-base', '--is-ancestor', previousTag, 'HEAD')
-
-  if (previousYear === year) {
-    major = previousMajor
-    batch = previousBatch + 1
-  }
+if (version !== after) {
+  const app = read()
+  app.version = version
+  writeFileSync(manifest, JSON.stringify(app, null, 2) + '\n')
+  writeFileSync(changelog, readFileSync(changelog, 'utf8').replace(`## ${after}`, `## ${version}`))
 }
-
-if (releaseType === 'major') {
-  major += 1
-  batch = 0
-}
-
-console.log(`version=${year}.${major}.${batch}`)
-console.log(`previous_tag=${previousTag ?? ''}`)
+console.log(`Dilemma ${version}`)

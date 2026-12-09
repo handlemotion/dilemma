@@ -23,14 +23,20 @@ FBX files are read by [ufbx](https://github.com/ufbx/ufbx), compiled to WebAssem
 
 ## Releasing
 
-Run **Release macOS** from GitHub Actions on `main`. The workflow runs CI, builds Apple Silicon and Intel DMGs, and publishes both with generated release notes for the tagged commit.
+Releases are signed with a Developer ID certificate and notarized by Apple, so they open without a Gatekeeper prompt.
 
-Versions use `vYEAR.MAJOR.BATCH` and roll over on January 1 UTC. Choose `routine` to ship a batch of minor features and fixes. Choose `major` to bump the middle number and reset the last one to zero.
+1. **A pull request that changes what people get in the app adds a changeset.** Run `pnpm changeset`, pick `@dilemma/app` and write one or two sentences for the release notes. Choose `patch` for a routine release or `minor` for a major one. Internal changes such as CI, docs and refactors need none.
+2. **Merge pull requests as usual.** On every push to `main`, the **Release macOS** workflow keeps one pull request open, **Release Dilemma**, that applies the pending changesets: the new version in `packages/app/package.json` and its notes in `packages/app/CHANGELOG.md`.
+3. **Merge the release pull request to ship.** `main` then has a version with no GitHub release, so the workflow runs CI, builds the Apple silicon and Intel disk images, signs and notarizes them, checks them the way Gatekeeper does, and publishes `v<version>` with the changelog section as its notes. A failed run leaves at most a draft, which the next run replaces.
+
+Run **Release macOS** by hand to retry the current version, or with `unsigned` for an ad hoc signed test build in a draft pre-release.
+
+Versions use `vYEAR.MAJOR.BATCH` and roll over on January 1 UTC.
 
 - The first routine release of the year is `v2026.0.1` and the next is `v2026.0.2`.
 - A major release after `v2026.0.2` is `v2026.1.0`. A major release can also open the year at `v2026.1.0`.
 
-To enable Developer ID signing and Apple notarization, set the GitHub Actions secrets `CSC_LINK` (base64 Developer ID Application `.p12`), `CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, and `APPLE_TEAM_ID`. With no signing secrets, CI signs the app ad hoc. macOS may require you to approve opening the downloaded app in Privacy & Security. [Apple’s instructions](https://support.apple.com/en-us/102445)
+The signing secrets live in Doppler (project `dilemma`, config `ci`), which syncs them to the repository's Actions secrets: `APPLE_CERTIFICATE` (base64 Developer ID Application `.p12`), `APPLE_CERTIFICATE_PASSWORD`, `APPLE_ID`, `APPLE_PASSWORD` (an app-specific password) and `APPLE_TEAM_ID`. Change them in Doppler, not in GitHub. `CENTRAL_LICENSE_KEY` is a repository secret of its own.
 
 ## License
 

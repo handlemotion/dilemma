@@ -98,6 +98,8 @@ export interface Pose {
     delta: Float64Array
     /** The parameters where a step starts. */
     start: Float64Array
+    /** The step's answer so far, inside every parameter's range, in units of its range. */
+    feasible: Float64Array
     /** The step's regularized matrix, then its Cholesky factor. */
     normal: Float64Array
     gradient: Float64Array
@@ -316,6 +318,7 @@ export function createPose(skeleton: CompiledSkeleton): Pose {
       free: new Float64Array(parameters),
       delta: new Float64Array(parameters),
       start: new Float64Array(parameters),
+      feasible: new Float64Array(parameters),
       normal: new Float64Array(parameters * parameters),
       gradient: new Float64Array(parameters),
       columns: new Float64Array(skeleton.effectors.length * parameters),

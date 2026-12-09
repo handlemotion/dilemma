@@ -16,9 +16,9 @@ import { LOCAL_STRIDE, WORLD_STRIDE, type CompiledSkeleton, type Pose } from './
  *
  * It takes a fixed number of Gauss-Newton steps on the parameters, each in units of its range.
  * Each step linearizes every limb's signed distance out of reach, which stays smooth across the
- * edge of the reach, solves the penalized step exactly, and goes as far along it as a blend of
- * trial lengths says. Nothing accepts, rejects or stops early on a measured cost, so rounding in
- * the input never tips a decision.
+ * edge of the reach, solves the penalized step exactly within every parameter's range, and goes
+ * as far along it as a blend of trial lengths says. Nothing accepts, rejects or stops early on a
+ * measured cost, so rounding in the input never tips a decision.
  */
 export function solveBody(skeleton: CompiledSkeleton, pose: Pose, updateWorld: UpdateWorld): void {
   const hips = skeleton.hips < 0 ? -1 : skeleton.controls[skeleton.hips]!
@@ -31,6 +31,12 @@ export function solveBody(skeleton: CompiledSkeleton, pose: Pose, updateWorld: U
   pushes.fill(0)
   for (let iteration = 0; iteration < ITERATIONS; iteration++) {
     differentiate(skeleton, pose, updateWorld, hips)
+    // The first step has no last step's pushes to damp by. It solves undamped, then damped by a
+    // share of each answer's pushes in turn, so the pushes it ends with hardly depend on the first.
+    for (let pass = iteration ? FIRST_PASSES : 0; pass < FIRST_PASSES; pass++) {
+      step(pose)
+      for (let limb = 0; limb < pushes.length; limb++) pushes[limb] = pushes[limb]! * FIRST_PUSH
+    }
     step(pose)
     search(skeleton, pose, updateWorld, hips)
   }
@@ -38,8 +44,10 @@ export function solveBody(skeleton: CompiledSkeleton, pose: Pose, updateWorld: U
   updateWorld(skeleton, pose)
 }
 
+/** The most passes a step's box-constrained solve takes, per parameter. */
+const PASSES_PER_PARAMETER = 4
 /** Gauss-Newton steps a solve takes, always all of them. */
-const ITERATIONS = 12
+const ITERATIONS = 16
 /** The forward-difference step for the Jacobian, as a share of each parameter's range. */
 const PROBE = 1e-6
 /**
@@ -47,13 +55,27 @@ const PROBE = 1e-6
  * reach measured in limb lengths. Small, so a reachable target is met to well under a
  * micrometer, and still enough to pick one answer among the many ways the redundant joints reach.
  */
-const STIFFNESS = 1e-8
+const STIFFNESS = 1e-10
 /** The hips translation's penalty relative to a spine or shoulder turn's, so the torso leans. */
 const HIPS_STIFFNESS = 100
-/** The step's damping of a limb root's motion per unit of the limb's push back into reach. */
+/** The step's damping of a limb root's motion across its aim, per unit of the curvature it adds. */
 const DAMPING = 1
-/** The most push the damping counts, so the body still heads straight for a target out of reach. */
-const CAP = 1e-6
+/**
+ * The share of its own last answer's pushes the first step damps by. Enough to keep a parameter
+ * that barely moves any limb from swinging on rounding in its derivative when a target stays out
+ * of reach, and little enough that the first step still heads straight for the target.
+ */
+const FIRST_PUSH = 0.1
+/** The answers the first step solves for its pushes before the one it takes. */
+const FIRST_PASSES = 2
+/**
+ * The step's damping of every parameter's move, per unit of the limbs' summed push. While a
+ * target stays out of reach its push is large, and a parameter that moves no limb root across its
+ * aim is otherwise held only by the penalty, so rounding in its derivative would swing it by the
+ * push over the penalty. Near the answer of a reachable target the pushes are as small as the
+ * penalty makes them, so this slows a step no more than the penalty does.
+ */
+const PROXIMAL = 3e-2
 /** The step lengths the search tries, as shares of the full step. */
 const LENGTHS = Float64Array.of(0.125, 0.25, 0.5, 1)
 /** The search's temperature as a share of the predicted decrease. */
@@ -70,7 +92,7 @@ const HIPS_RANGE = 0.55
  * results. V8 boxes a double argument or result on the heap for a call it doesn't inline, and
  * the solve calls these hundreds of times.
  */
-const scalars = new Float64Array(5)
+const scalars = new Float64Array(6)
 /** The weighted reach cost `reachCost` last measured. */
 const COST = 0
 /** A length `hypotInto` worked out. */
@@ -81,6 +103,8 @@ const OBJECTIVE = 2
 const PREDICTED = 3
 /** How far along the step `moveAlong` goes, as a share of it. */
 const ALONG = 4
+/** The step's damping of every parameter's move, μ. */
+const PROXIMITY = 5
 /** A difference of two points, for its length. */
 const difference = new Float64Array(3)
 /**
@@ -198,31 +222,57 @@ function differentiate(
 /**
  * One Gauss-Newton step, in units of each parameter's range q. With c + G(x - q) each limb's
  * linearized distance out of reach, it moves q to the x that minimizes
- * Σ w·max(0, c + G(x - q))² + Σ λ·x² + (x - q)ᵀS(x - q), exactly.
+ * Σ w·max(0, c + G(x - q))² + Σ λ·x² + (x - q)ᵀ(S + μI)(x - q), exactly.
  *
- * S damps each limb root's motion by the limb's push back into reach in the last step. The push
- * times the curvature of the limb's reach is the part of the objective's curvature Gauss-Newton
- * leaves out, and without it a large correction swings back and forth between steps. Near the
- * answer the push is as small as the penalty λ makes it, so S slows a step no more than λ does,
- * and it is capped, so a target out of every reach still pulls the body at full speed.
+ * S is the curvature Gauss-Newton leaves out: each limb's push back into reach in the last step
+ * times the curvature of its distance to the target, which damps the limb root's motion across
+ * its aim and not along it. Without it a large correction swings back and forth between steps,
+ * and a parameter that barely moves any limb swings on rounding in its derivative while a target
+ * stays out of reach. Near the answer the push is as small as the penalty λ makes it, so S slows
+ * a step no more than λ does, and since it leaves motion along the aim alone, a target out of
+ * every reach still pulls the body at full speed. A limb measured against the near end of its
+ * reach curves the other way and adds nothing. μ damps every parameter by a share of the summed
+ * pushes, for the parameters that move no limb root across its aim.
  *
- * A parameter that lands past its range is held at the end of it while the others solve again,
- * which changes nothing for one that lands right at the end, so the step stays continuous.
+ * Every x stays within its range, |x| ≤ 1, by a primal active set: each pass solves for the free
+ * parameters with the held ones fixed at the end of their range. If that answer leaves a range,
+ * the step moves from its last answer toward it until the first parameter reaches the end, and
+ * holds it there. Otherwise it releases the held parameter whose derivative pulls back into its
+ * range the most, or stops when none does. The objective is strictly convex, so each pass lowers
+ * it, no held set comes back, and the passes end at the one minimum within the ranges, well
+ * inside the fixed cap on passes. A
+ * parameter at the end of its range with no pull either way gives the same answer held or free,
+ * so the step stays continuous.
  */
 function step(pose: Pose): void {
-  const { errors, parameters, limits, aimJacobian, damping, free, delta } = pose.body
+  const { errors, parameters, limits, aimJacobian, damping, free, delta, feasible } = pose.body
   const count = parameters.length
+  const everything = count - 3
   damping.fill(0)
+  let pushed = 0
+  for (let limb = 0; limb < errors.length; limb++) pushed += pushes[limb]!
+  scalars[PROXIMITY] = PROXIMAL * pushed
   for (let limb = 0; limb < errors.length; limb++) {
-    if (!(pushes[limb]! > 0)) continue
-    const damp = DAMPING * Math.min(pushes[limb]!, CAP)
+    if (!(pushes[limb]! > 0) || sides[limb]! < 0) continue
+    hypotInto(aims, limb * 3, 3, scalars, LENGTH)
+    const reach = scalars[LENGTH]!
+    if (!(reach > 0)) continue
+    // The Hessian of the distance |a| is (I - n nᵀ)/|a| with n = a/|a|, so the damping is the
+    // push over |a| times the aim's derivatives with their part along n taken out.
+    const damp = (DAMPING * pushes[limb]!) / reach
     for (let i = 0; i < count; i++) {
+      let radialI = 0
+      for (let k = 0; k < 3; k++)
+        radialI += aims[limb * 3 + k]! * aimJacobian[(limb * 3 + k) * count + i]!
       for (let j = 0; j <= i; j++) {
         let sum = 0
+        let radialJ = 0
         for (let k = 0; k < 3; k++) {
           const row = (limb * 3 + k) * count
           sum += aimJacobian[row + i]! * aimJacobian[row + j]!
+          radialJ += aims[limb * 3 + k]! * aimJacobian[row + j]!
         }
+        sum -= (radialI * radialJ) / (reach * reach)
         damping[i * count + j] = damping[i * count + j]! + damp * sum
         damping[j * count + i] = damping[i * count + j]!
       }
@@ -231,20 +281,58 @@ function step(pose: Pose): void {
   for (let i = 0; i < count; i++) {
     free[i] = limits[i] ? 1 : 0
     delta[i] = 0
+    feasible[i] = limits[i] ? parameters[i]! / limits[i]! : 0
   }
-  hinge(pose)
-  let clamped = false
-  for (let i = 0; i < count; i++) {
-    if (!free[i] || Math.abs(delta[i]!) <= 1) continue
-    delta[i] = delta[i]! > 0 ? 1 : -1
-    free[i] = 0
-    clamped = true
+  const passes = count * PASSES_PER_PARAMETER
+  for (let pass = 0; pass < passes; pass++) {
+    hinge(pose)
+    // How far toward the free answer the step gets before a parameter reaches the end of its range.
+    let reached = 1
+    let blocking = -1
+    for (let i = 0; i < count; i++) {
+      if (!free[i] || Math.abs(delta[i]!) <= 1) continue
+      const end = delta[i]! > 0 ? 1 : -1
+      const share = (end - feasible[i]!) / (delta[i]! - feasible[i]!)
+      if (share < reached) {
+        reached = share
+        blocking = i
+      }
+    }
+    if (blocking >= 0) {
+      for (let i = 0; i < count; i++) {
+        const moved = feasible[i]! + reached * (delta[i]! - feasible[i]!)
+        if (free[i]) feasible[i] = Math.max(-1, Math.min(1, moved))
+        delta[i] = feasible[i]!
+      }
+      feasible[blocking] = delta[blocking] = delta[blocking]! > 0 ? 1 : -1
+      free[blocking] = 0
+      continue
+    }
+    for (let i = 0; i < count; i++) feasible[i] = delta[i]!
+    let most = 0
+    let release = -1
+    for (let i = 0; i < count; i++) {
+      if (free[i] || !limits[i]) continue
+      // The objective's derivative by the held parameter: penalty, damping and the limbs' pushes.
+      let slope = (i >= everything ? STIFFNESS * HIPS_STIFFNESS : STIFFNESS) * feasible[i]!
+      slope += scalars[PROXIMITY]! * (feasible[i]! - parameters[i]! / limits[i]!)
+      for (let j = 0; j < count; j++)
+        if (limits[j])
+          slope += damping[i * count + j]! * (feasible[j]! - parameters[j]! / limits[j]!)
+      for (let limb = 0; limb < errors.length; limb++)
+        slope += pose.body.jacobian[limb * count + i]! * pushes[limb]!
+      const inward = feasible[i]! > 0 ? slope : -slope
+      if (inward > most) {
+        most = inward
+        release = i
+      }
+    }
+    if (release < 0) break
+    free[release] = 1
   }
-  if (clamped) hinge(pose)
-  for (let i = 0; i < count; i++) delta[i] = limits[i] ? Math.max(-1, Math.min(1, delta[i]!)) : 0
+  for (let i = 0; i < count; i++) delta[i] = limits[i] ? Math.max(-1, Math.min(1, feasible[i]!)) : 0
   // How much the model expects the full step to lower the objective, to scale the search by.
   const weights = pose.targetWeights
-  const everything = count - 3
   let before = 0
   let after = 0
   for (let limb = 0; limb < errors.length; limb++) {
@@ -268,8 +356,8 @@ function step(pose: Pose): void {
 
 /**
  * Solve the step's penalized least squares for the parameters marked in `free`, with the others
- * held at their values in `delta`, and leave the answer in `delta`. With D = Λ + S over the
- * free parameters, x = D⁻¹(S·q) - D⁻¹Gᵀy, where y is each limb's push back into reach. The
+ * held at their values in `delta`, and leave the answer in `delta`. With D = Λ + S + μI over the
+ * free parameters, x = D⁻¹((S + μI)q) - D⁻¹Gᵀy, where y is each limb's push back into reach. The
  * pushes solve a complementarity problem over the targeted limbs, at most four, so every set of
  * limbs left out of reach is tried and the consistent one kept. Near a tie the candidates
  * agree, so which one wins doesn't move the answer.
@@ -289,8 +377,10 @@ function hinge(pose: Pose): void {
       continue
     }
     normal[i * count + i] =
-      normal[i * count + i]! + (i >= everything ? STIFFNESS * HIPS_STIFFNESS : STIFFNESS)
-    let sum = 0
+      normal[i * count + i]! +
+      (i >= everything ? STIFFNESS * HIPS_STIFFNESS : STIFFNESS) +
+      scalars[PROXIMITY]!
+    let sum = scalars[PROXIMITY]! * (parameters[i]! / limits[i]!)
     for (let j = 0; j < count; j++) {
       if (!limits[j]) continue
       sum += damping[i * count + j]! * (parameters[j]! / limits[j]! - (free[j] ? 0 : delta[j]!))

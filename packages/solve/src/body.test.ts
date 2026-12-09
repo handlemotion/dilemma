@@ -392,6 +392,88 @@ describe('the body solve', () => {
     expect(largestDifference(keyed.world, corrected.world)).toBeLessThan(1e-6)
   })
 
+  it('reaches a low hand to the side with both feet pinned while several turns sit at the end of their range', () => {
+    const skeleton = humanoid(70)
+    const reach: Vec3 = [0.8, 0.35, 0.75]
+    const pose = createPose(skeleton)
+    solvePose(skeleton, reaching(skeleton, reach), 0, pose)
+    const { parameters, limits } = pose.body
+    expect(parameters.some((value, i) => limits[i]! > 0 && Math.abs(value) === limits[i])).toBe(
+      true,
+    )
+    const hand: Vec3 = [0, 0, 0]
+    jointPosition(pose, 11, hand)
+    expect(Math.hypot(hand[0] - reach[0], hand[1] - reach[1], hand[2] - reach[2])).toBeLessThan(
+      1e-6,
+    )
+    for (const [joint, anchor] of [
+      [3, left],
+      [6, right],
+    ] as const) {
+      jointPosition(pose, joint, hand)
+      expect(
+        Math.hypot(hand[0] - anchor[0], hand[1] - anchor[1], hand[2] - anchor[2]),
+      ).toBeLessThan(1e-6)
+    }
+  })
+
+  it('lets a turn held at the end of its range go again when pulling it back brings the hand closer', () => {
+    const skeleton = humanoid(70)
+    const reach: Vec3 = [-0.2, 1.2, 1]
+    const pose = createPose(skeleton)
+    solvePose(
+      skeleton,
+      compileClip(
+        { ...base, controls: { 'arm.R/ik': { frames: [0], values: reach } } },
+        skeleton.count,
+      ),
+      0,
+      pose,
+    )
+    const { parameters, limits } = pose.body
+    // The lower spine's turn about Z reaches the end of its range on the way and comes back off it.
+    const turn = skeleton.bodyJoints.indexOf(7) * 3 + 2
+    expect(Math.abs(parameters[turn]! / limits[turn]!)).toBeLessThan(0.5)
+    expect(parameters.filter((value, i) => Math.abs(value) === limits[i]).length).toBeGreaterThan(3)
+    const hand: Vec3 = [0, 0, 0]
+    jointPosition(pose, 11, hand)
+    // Held at the end of its range, the turn leaves the hand 12 mm away.
+    expect(Math.hypot(hand[0] - reach[0], hand[1] - reach[1], hand[2] - reach[2])).toBeLessThan(
+      0.0065,
+    )
+  })
+
+  it.each([
+    [[1.6, 1.3, 0.4], 0.534],
+    [[0.3, 0.6, 1.4], 0.526],
+    [[1.4, 1.0, 0.0], 0.351],
+    [[0.0, 1.3, 1.5], 0.504],
+    [[1.2, 2.2, 0.3], 0.274],
+    [[-0.9, 1.3, 0.8], 0.198],
+    [[1.5, 0.3, 0.5], 0.724],
+    [[1.1, 1.4, 0.6], 0.079],
+  ] as const)(
+    'brings an unpinned hand reaching for %j out of every reach within %f m of it',
+    (reach, distance) => {
+      const skeleton = humanoid(70)
+      const pose = createPose(skeleton)
+      solvePose(
+        skeleton,
+        compileClip(
+          { ...base, controls: { 'arm.R/ik': { frames: [0], values: [...reach] } } },
+          skeleton.count,
+        ),
+        0,
+        pose,
+      )
+      const hand: Vec3 = [0, 0, 0]
+      jointPosition(pose, 11, hand)
+      expect(Math.hypot(hand[0] - reach[0], hand[1] - reach[1], hand[2] - reach[2])).toBeLessThan(
+        distance,
+      )
+    },
+  )
+
   it.each([
     ['leaning for a hand just past the arm', [0.77, 1.36, 0.16], 1e-7],
     ['reaching for a hand out of every reach', [1.6, 1.3, 0.4], 1e-6],

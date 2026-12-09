@@ -6,11 +6,11 @@ import {
   type CurveAxis,
   evaluatedTracks,
   type TransformChannel,
-  CONTROL_IDS,
-  CONTROL_LABELS,
+  controlLabel,
+  rigControls,
+  rigEffectors,
   controlJoint,
   controlKeyFrames,
-  EFFECTORS,
   handEffector,
   type Contact,
   type Effector,
@@ -122,14 +122,14 @@ export function timelineRows(
   const tip = limb && joints[limb.tip]
   const targetFrames = keyFrames(limb?.targets)
   for (const frame of targetFrames) summary.add(frame)
-  const controls = CONTROL_IDS.flatMap((id): TimelineRow[] => {
+  const controls = rigControls(character.rig).flatMap((id): TimelineRow[] => {
     const frames = controlKeyFrames(clip, id)
     if (!frames.length) return []
     for (const frame of frames) summary.add(frame)
     return [
       {
         id: `control:${id}`,
-        name: CONTROL_LABELS[id],
+        name: controlLabel(character.rig, id),
         control: id,
         depth: 1,
         frames,
@@ -137,13 +137,13 @@ export function timelineRows(
       },
     ]
   })
-  const contacts = EFFECTORS.flatMap((effector): TimelineRow[] => {
+  const contacts = rigEffectors(character.rig).flatMap((effector): TimelineRow[] => {
     const entries = clip.contacts?.filter((contact) => contact.effector === effector)
     if (!entries?.length) return []
     return [
       {
         id: `contact:${effector}`,
-        name: `${CONTROL_LABELS[effector]} ${handEffector(effector) ? 'grips' : 'plants'}`,
+        name: `${controlLabel(character.rig, effector)} ${handEffector(character.rig, effector) ? 'grips' : 'plants'}`,
         control: effector,
         joint: controlJoint(character.skeleton, character.rig, effector) ?? null,
         depth: 1,
@@ -402,7 +402,7 @@ export function keyframeInDirection(
     if (candidate !== undefined && (nearest === undefined || (candidate - nearest) * direction < 0))
       nearest = candidate
   }
-  for (const id of CONTROL_IDS) {
+  for (const id of rigControls(character?.rig)) {
     const joint = character ? controlJoint(character.skeleton, character.rig, id) : undefined
     if (
       joints.size === 0 ||

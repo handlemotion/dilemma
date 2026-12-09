@@ -1,16 +1,9 @@
-import {
-  bezierValue,
-  CONTROL_IDS,
-  EFFECTORS,
-  FK_CONTROLS,
-  LOOK_CONTROL,
-  rotationAxis,
-  type PoseKey,
-} from '@dilemma/core'
+import { bezierValue, rotationAxis, type PoseKey } from '@dilemma/core'
 import { sampleContact, blendRotation } from './contacts.ts'
 import { solveBody } from './body.ts'
 import { applyLimb, canSolveLimb, multiplyQuaternion, rotate } from './limb.ts'
 import {
+  CONTROL_KINDS,
   LOCAL_STRIDE,
   WORLD_STRIDE,
   CURVE_STRIDE,
@@ -28,16 +21,16 @@ export interface PosePreview {
 }
 
 export function compilePosePreview(
-  jointCount: number,
+  skeleton: Pick<CompiledSkeleton, 'count' | 'controlIds'>,
   edits: readonly { joint: number; key: PoseKey }[],
 ): PosePreview {
-  const local = new Float64Array(jointCount * LOCAL_STRIDE).fill(NaN)
+  const local = new Float64Array(skeleton.count * LOCAL_STRIDE).fill(NaN)
   let ik: PosePreview['ik'] = null
   const controls: PosePreview['controls'] = []
   for (const { joint, key } of edits) {
     if (key.channel === 'ikTarget') ik = { tip: joint, target: Float64Array.from(key.value) }
     else if (key.channel === 'control')
-      controls[CONTROL_IDS.indexOf(key.control)] = Float64Array.from(key.value)
+      controls[skeleton.controlIds.indexOf(key.control)] = Float64Array.from(key.value)
     else local.set(key.value, joint * LOCAL_STRIDE + localOffsets[key.channel])
   }
   return { local, ik, controls }
@@ -67,15 +60,9 @@ export function solvePose(
     }
   }
   pose.authored.set(pose.local)
-  for (let i = 0; i < 3; i++) {
-    const joint = skeleton.controls[i]!
-    if (joint < 0) continue
-    const offset = joint * LOCAL_STRIDE + (i === 0 ? 0 : 3)
-    const edit = preview?.controls[i]
-    const channel = clip?.controls[i]
-    if (edit) pose.local.set(edit, offset)
-    else if (channel) sampleChannel(channel, frame, pose.local, offset, i === 0 ? lerp3 : slerp)
-  }
+  bodyControl(skeleton, skeleton.hips, clip, frame, pose, preview)
+  bodyControl(skeleton, skeleton.chest, clip, frame, pose, preview)
+  bodyControl(skeleton, skeleton.head, clip, frame, pose, preview)
   pose.controlLocal.set(pose.local)
   computeWorld(skeleton, pose)
   pose.ik.tip = -1
@@ -88,20 +75,39 @@ export function solvePose(
     for (let i = 0; i < 3; i++) pose.ik.target[i] = pose.world[o + i]!
     sampleChannel(clip.limb.targets, frame, pose.ik.target, 0, lerp3)
   }
-  const legacyControl = pose.ik.tip < 0 ? -1 : skeleton.controls.indexOf(pose.ik.tip, 3) - 3
+  const legacyLimb = pose.ik.tip < 0 ? -1 : skeleton.limbTips.indexOf(pose.ik.tip)
+  const legacyTarget = skeleton.limbTargets[legacyLimb] ?? -1
+  const legacyBend = skeleton.limbBends[legacyLimb] ?? -1
   const legacyOverridden =
-    legacyControl >= 0 &&
-    legacyControl < EFFECTORS.length &&
+    legacyLimb >= 0 &&
     !!(
-      clip?.controls[legacyControl + 3] ||
-      preview?.controls[legacyControl + 3] ||
-      clip?.pins[legacyControl] ||
-      clip?.controls[legacyControl + 7] ||
-      preview?.controls[legacyControl + 7]
+      clip?.controls[legacyTarget] ||
+      preview?.controls[legacyTarget] ||
+      clip?.pins[legacyLimb] ||
+      clip?.controls[legacyBend] ||
+      preview?.controls[legacyBend]
     )
   pose.ik.applied = pose.ik.tip >= 0 && !legacyOverridden && applyLimb(skeleton, pose)
   if (pose.ik.applied) computeWorld(skeleton, pose)
   solveControls(skeleton, clip, frame, pose, preview)
+}
+
+/** The hips move and the chest and head turn by their own keys, before any limb solves. */
+function bodyControl(
+  skeleton: CompiledSkeleton,
+  index: number,
+  clip: CompiledClip | null,
+  frame: number,
+  pose: Pose,
+  preview?: PosePreview,
+): void {
+  if (index < 0) return
+  const translation = index === skeleton.hips
+  const offset = skeleton.controls[index]! * LOCAL_STRIDE + (translation ? 0 : 3)
+  const edit = preview?.controls[index]
+  const channel = clip?.controls[index]
+  if (edit) pose.local.set(edit, offset)
+  else if (channel) sampleChannel(channel, frame, pose.local, offset, translation ? lerp3 : slerp)
 }
 
 function solveControls(
@@ -120,10 +126,10 @@ function solveControls(
   pinned.fill(0)
   targetWeights.fill(0)
   pinWeights.fill(0)
-  for (let limb = 0; limb < EFFECTORS.length; limb++) {
-    const index = limb + 3
-    const tip = skeleton.controls[index]!
-    if (tip < 0 || !canSolveLimb(skeleton, pose, tip)) continue
+  for (let limb = 0; limb < skeleton.limbTips.length; limb++) {
+    const index = skeleton.limbTargets[limb]!
+    const tip = skeleton.limbTips[limb]!
+    if (!canSolveLimb(skeleton, pose, tip)) continue
     const pin = clip?.pins[limb]
     const contactTrack = clip?.contacts[limb]
     const pinTransform = pinTransforms[limb]!
@@ -162,18 +168,17 @@ function solveControls(
     targetWeights[limb] = 1 + 9_999 * strength ** 2
   }
   if (pose.ik.applied && targetWeights.some((weight) => weight > 0)) {
-    const limb = skeleton.controls.indexOf(pose.ik.tip, 3) - 3
-    if (limb >= 0 && limb < EFFECTORS.length && !targetWeights[limb]) {
+    const limb = skeleton.limbTips.indexOf(pose.ik.tip)
+    if (limb >= 0 && !targetWeights[limb]) {
       pose.targets[limb]!.set(pose.ik.target)
       targetWeights[limb] = 1
     }
   }
   solveBody(skeleton, pose, computeWorld)
-  for (let limb = 0; limb < EFFECTORS.length; limb++) {
-    const index = limb + 3
-    const bendIndex = limb + 7
-    const tip = skeleton.controls[index]!
-    if (tip < 0) continue
+  for (let limb = 0; limb < skeleton.limbTips.length; limb++) {
+    const index = skeleton.limbTargets[limb]!
+    const bendIndex = skeleton.limbBends[limb]!
+    const tip = skeleton.limbTips[limb]!
     const { effectorTarget: target, effectorPole: pole } = scratch
     const strength = pinWeights[limb]!
     const bendEdit = preview?.controls[bendIndex]
@@ -221,18 +226,16 @@ function solveControls(
     else bendMarker(skeleton, pose, tip, bendIndex * 3)
   }
   solveLook(skeleton, clip, frame, pose, preview)
-  for (let i = 0; i < 3; i++) {
-    const joint = skeleton.controls[i]!
-    if (joint >= 0) worldPoint(pose, joint, controlPositions, i * 3)
-  }
-  for (let i = FIRST_FK; i < skeleton.controls.length; i++) {
-    const joint = skeleton.controls[i]!
-    if (joint >= 0 && i !== LOOK) worldPoint(pose, joint, controlPositions, i * 3)
+  // Targets and bends sit where they were solved. Every other control sits on its joint.
+  for (let i = 0; i < skeleton.controls.length; i++) {
+    const kind = skeleton.kinds[i]!
+    if (kind !== TARGET && kind !== BEND)
+      worldPoint(pose, skeleton.controls[i]!, controlPositions, i * 3)
   }
 }
 
-const FIRST_FK = CONTROL_IDS.indexOf(FK_CONTROLS[0])
-const LOOK = CONTROL_IDS.indexOf(LOOK_CONTROL)
+const TARGET = CONTROL_KINDS.indexOf('target')
+const BEND = CONTROL_KINDS.indexOf('bend')
 /** The most the head turns from its authored rotation toward the target. */
 const MAX_LOOK = (80 * Math.PI) / 180
 /** Past this angle the turn eases into MAX_LOOK instead of stopping hard. */
@@ -252,10 +255,10 @@ function solveLook(
   pose: Pose,
   preview?: PosePreview,
 ): void {
-  const head = skeleton.controls[LOOK]!
   const { look } = pose
   look.weight = 0
-  if (head < 0) return
+  if (skeleton.look < 0) return
+  const head = skeleton.controls[skeleton.look]!
   const { target, forward, axis, rotation, parent, swing } = look
   for (let i = 0; i < 4; i++) look.authored[i] = pose.local[head * LOCAL_STRIDE + 3 + i]!
   const neck = skeleton.parents[head]!
@@ -264,8 +267,8 @@ function solveLook(
   forward.set(skeleton.lookForward)
   rotate(forward, rotation)
 
-  const edit = preview?.controls[LOOK]
-  const channel = clip?.controls[LOOK]
+  const edit = preview?.controls[skeleton.look]
+  const channel = clip?.controls[skeleton.look]
   if (edit) target.set(edit)
   else {
     let reach = 0
@@ -282,7 +285,7 @@ function solveLook(
     // An axis with no keys holds where the head faces, like a hand's unkeyed axis.
     if (channel) sampleChannel(channel, frame, target, 0, lerp3)
   }
-  pose.controlPositions.set(target, LOOK * 3)
+  pose.controlPositions.set(target, skeleton.look * 3)
   if (!edit && !channel) return
 
   let weight = 1

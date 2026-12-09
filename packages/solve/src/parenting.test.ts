@@ -50,15 +50,15 @@ const cubeSkeleton = compileSkeleton(cube)
 /** The body solved at a frame, the way the viewport and export solve parents before props. */
 function bodyAt(frame: number) {
   const pose = createPose(bodySkeleton)
-  solvePose(bodySkeleton, compileClip(walk, body.joints.length), frame, pose)
+  solvePose(bodySkeleton, compileClip(walk, bodySkeleton), frame, pose)
   return pose
 }
 
 function propAt(clip: Clip, frame: number, pose = createPose(cubeSkeleton), preview?: PosePreview) {
-  solvePose(cubeSkeleton, compileClip(clip, 1), frame, pose, preview)
+  solvePose(cubeSkeleton, compileClip(clip, cubeSkeleton), frame, pose, preview)
   placeOnParent(
     cubeSkeleton,
-    compileClip(clip, 1),
+    compileClip(clip, cubeSkeleton),
     frame,
     pose,
     (id, at) => (id === 'body' ? bodyAt(at) : null),
@@ -67,7 +67,7 @@ function propAt(clip: Clip, frame: number, pose = createPose(cubeSkeleton), prev
   return pose
 }
 
-const staged = (key: PoseKey) => compilePosePreview(1, [{ joint: 0, key }])
+const staged = (key: PoseKey) => compilePosePreview(cubeSkeleton, [{ joint: 0, key }])
 
 function cubeClip(parents: ParentSpan[], tracks: Clip['tracks'] = []): Clip {
   return {

@@ -1,13 +1,12 @@
 import { CONTACT_TRANSITION_FRAMES, evaluatedTracks, keyFrames } from '@dilemma/core'
 import { multiplyQuaternion, rotate } from './limb.ts'
 import {
-  CONTROL_IDS,
-  LOOK_CONTROL,
-  controlJoint,
-  rigControls,
+  componentControls,
+  rigLimbs,
   type ControlId,
+  type ControlKind,
   controlKind,
-  EFFECTORS,
+  type Effector,
   curveHandles,
   type CurveKey,
   type Clip,
@@ -23,16 +22,39 @@ export const LOCAL_STRIDE = 10
 /** Floats per joint in a world pose: a column-major 4x4 matrix, as in glTF. */
 export const WORLD_STRIDE = 16
 
+/** Control kinds as the solver indexes them in `CompiledSkeleton.kinds`. */
+export const CONTROL_KINDS: readonly ControlKind[] = [
+  'translation',
+  'rotation',
+  'target',
+  'bend',
+  'fk',
+]
+
 export interface CompiledSkeleton {
   count: number
   /** Parent index per joint, -1 for roots. Parents precede children. */
   parents: Int32Array
   /** Rest pose, LOCAL_STRIDE floats per joint. */
   rest: Float64Array
-  /** The rig's controls: the built-in slots in `CONTROL_IDS` order, then each chain's rings. */
+  /** The rig's controls, component by component. */
   controlIds: readonly ControlId[]
-  /** The joint each control in `controlIds` drives, -1 when the rig leaves it unfitted. */
+  /** The joint each control in `controlIds` drives. */
   controls: Int32Array
+  /** What each control in `controlIds` does, as a `CONTROL_KINDS` index. */
+  kinds: Uint8Array
+  /** Control indices of the hips, chest, head and look target, -1 when the rig has none. */
+  hips: number
+  chest: number
+  head: number
+  look: number
+  /** The IK control of each limb, in rig order. Pins and contacts are indexed the same way. */
+  effectors: readonly Effector[]
+  /** Per limb: its tip joint, the control indices of its IK target and bend, and 1 for a hand. */
+  limbTips: Int32Array
+  limbTargets: Int32Array
+  limbBends: Int32Array
+  hands: Uint8Array
   bodyJoints: Int32Array
   /** The way the head faces, as a unit vector in the head joint's own frame. */
   lookForward: Float64Array
@@ -116,7 +138,9 @@ export interface CompiledClip {
   /** The editing pass, which overrides everything below it. */
   tracks: CompiledTrack[]
   limb: { tip: number; targets: CompiledChannel } | null
+  /** Indexed like `CompiledSkeleton.controlIds`. */
   controls: (CompiledChannel | null)[]
+  /** Indexed like `CompiledSkeleton.effectors`. */
   pins: (Float64Array | null)[]
   contacts: Float64Array[]
   /** The look weight as a curve, CURVE_STRIDE floats per key. */
@@ -138,13 +162,24 @@ export function compileSkeleton(skeleton: Skeleton, rig?: Rig): CompiledSkeleton
     rest.set(joint.rest.rotation, o + 3)
     rest.set(joint.rest.scale, o + 7)
   })
-  const controlIds = rigControls(rig)
-  const controls = Int32Array.from(controlIds, (id) => controlJoint(skeleton, rig, id) ?? -1)
-  const hips = controls[0]!
+  const fitted = rig?.confirmed ? rig.components.flatMap(componentControls) : []
+  const controlIds = fitted.map(([id]) => id)
+  const controls = Int32Array.from(fitted, ([, joint]) => joint)
+  const kinds = Uint8Array.from(controlIds, (id) => CONTROL_KINDS.indexOf(controlKind(id)))
+  const find = (id: ControlId) => controlIds.indexOf(id)
+  const limbs = rigLimbs(rig)
+  const effectors = limbs.map(({ id }) => `${id}/ik` as const)
+  const limbTargets = Int32Array.from(effectors, (id) => controlIds.indexOf(id))
+  const limbBends = Int32Array.from(limbs, ({ id }) => controlIds.indexOf(`${id}/pole`))
+  const limbTips = Int32Array.from(limbTargets, (index) => controls[index]!)
+  const hands = Uint8Array.from(limbs, ({ end }) => Number(end === 'hand'))
+  const hipsIndex = find('spine/hips')
+  const hips = hipsIndex < 0 ? -1 : controls[hipsIndex]!
   const pivots = new Set<number>()
   if (hips >= 0) {
-    for (const hand of [3, 4]) {
-      const root = limbRoot(parents, controls[hand]!)
+    for (let limb = 0; limb < limbTips.length; limb++) {
+      if (!hands[limb]) continue
+      const root = limbRoot(parents, limbTips[limb]!)
       if (root < 0) continue
       const shoulder = parents[root]!
       let spine = shoulder
@@ -154,7 +189,7 @@ export function compileSkeleton(skeleton: Skeleton, rig?: Rig): CompiledSkeleton
       pivots.add(spine)
     }
   }
-  const head = controls[CONTROL_IDS.indexOf(LOOK_CONTROL)]!
+  const look = find('neck/look')
   const bodyJoints = Int32Array.from(pivots)
   return {
     count,
@@ -162,9 +197,19 @@ export function compileSkeleton(skeleton: Skeleton, rig?: Rig): CompiledSkeleton
     rest,
     controlIds,
     controls,
+    kinds,
+    hips: hipsIndex,
+    chest: find('spine/chest'),
+    head: find('neck/head'),
+    look,
+    effectors,
+    limbTips,
+    limbTargets,
+    limbBends,
+    hands,
     bodyJoints,
-    lookForward: lookForward(parents, rest, head),
-    ...probes(parents, controls, bodyJoints),
+    lookForward: lookForward(parents, rest, look < 0 ? -1 : controls[look]!),
+    ...probes(parents, hips, limbTips, bodyJoints),
   }
 }
 
@@ -208,15 +253,13 @@ function normalizeQuaternion(q: Float64Array): void {
  * The reach cost reads only the world matrix of each limb root's parent, so a
  * probe on a body joint recomposes just the joints from it down to those.
  */
-function probes(parents: Int32Array, controls: Int32Array, bodyJoints: Int32Array) {
+function probes(parents: Int32Array, hips: number, limbTips: Int32Array, bodyJoints: Int32Array) {
   const read = new Uint8Array(parents.length)
-  for (let limb = 0; limb < EFFECTORS.length; limb++) {
-    const tip = controls[limb + 3]!
-    const root = tip < 0 ? -1 : limbRoot(parents, tip)
+  for (const tip of limbTips) {
+    const root = limbRoot(parents, tip)
     for (let joint = root < 0 ? -1 : parents[root]!; joint >= 0; joint = parents[joint]!)
       read[joint] = 1
   }
-  const hips = controls[0]!
   const probeStarts = new Int32Array(bodyJoints.length + 2)
   const probeJoints: number[] = []
   for (let slot = 0; slot <= bodyJoints.length; slot++) {
@@ -238,14 +281,14 @@ export function createPose(skeleton: CompiledSkeleton): Pose {
     world: new Float64Array(skeleton.count * WORLD_STRIDE),
     authored: new Float64Array(skeleton.count * LOCAL_STRIDE),
     controlLocal: new Float64Array(skeleton.count * LOCAL_STRIDE),
-    targets: EFFECTORS.map(() => new Float64Array(3)),
-    targetWeights: new Float64Array(EFFECTORS.length),
-    pinTransforms: EFFECTORS.map(() => new Float64Array(7)),
-    pinWeights: new Float64Array(EFFECTORS.length),
+    targets: skeleton.effectors.map(() => new Float64Array(3)),
+    targetWeights: new Float64Array(skeleton.effectors.length),
+    pinTransforms: skeleton.effectors.map(() => new Float64Array(7)),
+    pinWeights: new Float64Array(skeleton.effectors.length),
     body: {
       parameters: new Float64Array((skeleton.bodyJoints.length + 1) * 3),
-      errors: new Float64Array(EFFECTORS.length),
-      probe: new Float64Array(EFFECTORS.length),
+      errors: new Float64Array(skeleton.effectors.length),
+      probe: new Float64Array(skeleton.effectors.length),
       point: new Float64Array(3),
       rotation: new Float64Array(4),
     },
@@ -298,7 +341,11 @@ export const CONTACT_STRIDE = 11
 export const CONTACT_BLEND_IN = 9
 export const CONTACT_BLEND_OUT = 10
 
-export function compileClip(clip: Clip, jointCount: number): CompiledClip {
+export function compileClip(
+  clip: Clip,
+  skeleton: Pick<CompiledSkeleton, 'count' | 'controlIds' | 'effectors'>,
+): CompiledClip {
+  const jointCount = skeleton.count
   const compileTracks = (tracks: JointTrack[]) =>
     tracks.map((track): CompiledTrack => {
       if (track.joint < 0 || track.joint >= jointCount) {
@@ -321,14 +368,16 @@ export function compileClip(clip: Clip, jointCount: number): CompiledClip {
   const tracks = compileTracks(clip.tracks)
   const targets = compileChannel(clip.limb?.targets, 3)
   const limb = clip.limb && targets ? { tip: clip.limb.tip, targets } : null
-  const controls = CONTROL_IDS.map((id) =>
-    compileChannel(clip.controls?.[id], controlKind(id) === 'rotation' ? 4 : 3),
+  const controls = skeleton.controlIds.map((id) =>
+    controlKind(id) === 'fk'
+      ? null
+      : compileChannel(clip.controls?.[id], controlKind(id) === 'rotation' ? 4 : 3),
   )
-  const pins = EFFECTORS.map((id) => {
+  const pins = skeleton.effectors.map((id) => {
     const pin = clip.pins?.[id]
     return pin ? Float64Array.from([...pin.position, ...pin.rotation]) : null
   })
-  const contacts = EFFECTORS.map((effector) => {
+  const contacts = skeleton.effectors.map((effector) => {
     const entries = (clip.contacts ?? []).filter((entry) => entry.effector === effector)
     entries.sort((a, b) => a.start - b.start)
     const data = new Float64Array(entries.length * CONTACT_STRIDE)

@@ -1,4 +1,4 @@
-import { buildRig, CONTROL_IDS, type Character, type Clip, type Skeleton } from '@dilemma/core'
+import { buildRig, rigControls, type Character, type Clip, type Skeleton } from '@dilemma/core'
 import {
   compileClip,
   compilePosePreview,
@@ -53,7 +53,7 @@ const clip: Clip = { id: 'k', name: 'A', characterId: 'c', fps: 30, start: 0, en
 function solved(target: Character, source: Clip | undefined, frame: number) {
   const skeleton = compileSkeleton(target.skeleton, target.rig)
   const pose = createPose(skeleton)
-  solvePose(skeleton, source ? compileClip(source, skeleton.count) : null, frame, pose)
+  solvePose(skeleton, source ? compileClip(source, skeleton) : null, frame, pose)
   return { skeleton, pose }
 }
 
@@ -70,7 +70,7 @@ function withKeys(keys: ReturnType<typeof bakeLimbDrag>['keys'], base = clip): C
 it('bakes a hand drag into FK keys that play back the dragged pose', () => {
   const target = character()
   const { pose: rest } = solved(target, undefined, 4)
-  const hand = CONTROL_IDS.indexOf('arm.R/ik')
+  const hand = rigControls(target.rig).indexOf('arm.R/ik')
   const goal: Vec3 = [
     rest.controlPositions[hand * 3]! - 0.1,
     rest.controlPositions[hand * 3 + 1]! + 0.25,
@@ -104,7 +104,7 @@ it('leaves the look turn out of a limb drag, so playback matches the drag', () =
     lookWeight: [{ frame: 0, value: 0.5, interpolation: 'linear' }],
   }
   const { pose: before } = solved(target, looking, 4)
-  const hand = CONTROL_IDS.indexOf('arm.R/ik')
+  const hand = rigControls(target.rig).indexOf('arm.R/ik')
   // Far enough that the chest leans into the reach and carries the head with it.
   const goal: Vec3 = [
     before.controlPositions[hand * 3]! + 0.3,
@@ -116,10 +116,10 @@ it('leaves the look turn out of a limb drag, so playback matches the drag', () =
   const preview = createPose(skeleton)
   solvePose(
     skeleton,
-    compileClip(looking, skeleton.count),
+    compileClip(looking, skeleton),
     4,
     preview,
-    compilePosePreview(skeleton.count, [drag]),
+    compilePosePreview(skeleton, [drag]),
   )
   const baked = bakeLimbDrag(target, looking, 4, [], drag)
   expect(baked.keys.some(({ joint }) => joint === 8)).toBe(true)
@@ -139,7 +139,7 @@ it('lets an FK edit and an IK drag share the same rotation track', () => {
     tracks: [{ joint: elbow, rotations: { frames: [4], values: [0, 0, 0.38268343, 0.92387953] } }],
   }
   const { pose: before } = solved(target, bent, 4)
-  const hand = CONTROL_IDS.indexOf('arm.R/ik')
+  const hand = rigControls(target.rig).indexOf('arm.R/ik')
   const goal: Vec3 = [
     before.controlPositions[hand * 3]!,
     before.controlPositions[hand * 3 + 1]! + 0.1,
@@ -178,7 +178,7 @@ it('keys FK rotations, not the IK handle, when a hand drag is released', async (
   selectJoints([joint])
   useUi.getState().setAutoKey(true)
   const { pose } = solved(target, undefined, 0)
-  const hand = CONTROL_IDS.indexOf('arm.R/ik') * 3
+  const hand = rigControls(target.rig).indexOf('arm.R/ik') * 3
   const edit = beginTransform(joint)
   edit.preview({
     channel: 'control',
@@ -204,7 +204,7 @@ it('keys a chest the clip drives through its control on that control', () => {
     controls: { 'spine/chest': { frames: [4], values: [0, 0, 0, 1] } },
   }
   const { pose: before } = solved(target, chestDriven, 4)
-  const hand = CONTROL_IDS.indexOf('arm.R/ik') * 3
+  const hand = rigControls(target.rig).indexOf('arm.R/ik') * 3
   const goal: Vec3 = [
     before.controlPositions[hand]! + 0.4,
     before.controlPositions[hand + 1]! + 0.3,
@@ -224,10 +224,10 @@ it('keys a chest the clip drives through its control on that control', () => {
   const skeleton = compileSkeleton(target.skeleton, target.rig)
   solvePose(
     skeleton,
-    compileClip(chestDriven, skeleton.count),
+    compileClip(chestDriven, skeleton),
     4,
     preview,
-    compilePosePreview(skeleton.count, [
+    compilePosePreview(skeleton, [
       { joint: 11, key: { channel: 'control', control: 'arm.R/ik', value: goal } },
     ]),
   )
@@ -252,7 +252,7 @@ it('commits a staged hand drag as FK keys when the handle is keyed by hand', asy
   useUi.getState().setAutoKey(false)
   useUi.getState().setTransformMode('ik')
   const { pose } = solved(target, undefined, 0)
-  const hand = CONTROL_IDS.indexOf('arm.R/ik') * 3
+  const hand = rigControls(target.rig).indexOf('arm.R/ik') * 3
   const edit = beginTransform(joint)
   edit.preview({
     channel: 'control',
@@ -284,7 +284,7 @@ it('leaves joints the drag did not move unkeyed when their rest rotation is not 
     rest: { translation: [0.1, 0, 0], rotation: [0, 0, s, s], scale: [1, 1, 1] },
   })
   const { pose: rest } = solved(target, undefined, 4)
-  const foot = CONTROL_IDS.indexOf('leg.L/ik')
+  const foot = rigControls(target.rig).indexOf('leg.L/ik')
   const baked = bakeLimbDrag(target, undefined, 4, [], {
     joint: 3,
     key: {

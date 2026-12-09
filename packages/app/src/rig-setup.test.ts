@@ -123,9 +123,9 @@ it('adds a chain from two picks in either order and fits it on confirmation', ()
   const rig = editor.getState().doc.characters[0]?.rig
   expect(rig?.components.at(-1)).toEqual({
     id: 'j1',
+    type: 'chain',
     name: 'j1',
     joints: [1, 2],
-    controls: { 1: 1, 2: 2 },
   })
   expect(editor.undo()).toBe(true)
   expect(editor.getState().doc.characters[0]?.rig).toBeUndefined()

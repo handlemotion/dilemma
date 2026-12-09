@@ -1,4 +1,4 @@
-import { buildRig, type Clip, type Skeleton, type Vec3 } from '@dilemma/core'
+import { buildRig, type Clip, type Rig, type Skeleton, type Vec3 } from '@dilemma/core'
 import { describe, expect, it } from 'vitest'
 import {
   compileClip,
@@ -128,7 +128,7 @@ describe('coupled IK and contacts', () => {
           'leg.R/ik': { position: right, rotation: [...identity] },
         },
       },
-      skeleton.count,
+      skeleton,
     )
     const point: Vec3 = [0, 0, 0]
     for (let frame = 0; frame <= 30; frame += 0.5) {
@@ -174,7 +174,7 @@ describe('coupled IK and contacts', () => {
           'leg.R/ik': { position: right, rotation: [...identity] },
         },
       },
-      skeleton.count,
+      skeleton,
     )
     solvePose(skeleton, clip, 0, pose)
     const point: Vec3 = [0, 0, 0]
@@ -225,7 +225,7 @@ describe('coupled IK and contacts', () => {
           },
         ],
       },
-      skeleton.count,
+      skeleton,
     )
     const point: Vec3 = [0, 0, 0]
     for (const [frame, z] of [
@@ -250,5 +250,74 @@ describe('coupled IK and contacts', () => {
     const rotation = new Float64Array(4)
     jointRotation(skeleton, pose, 11, rotation)
     expect(Math.abs((rotation[1]! + rotation[3]!) * Math.SQRT1_2)).toBeCloseTo(1, 9)
+  })
+})
+
+describe('any number of limbs', () => {
+  // Hips 0 and a chest 1 along +Z, with a hip, knee and foot under each corner.
+  const corners: Vec3[] = [
+    [-0.15, 0, 0.3],
+    [0.15, 0, 0.3],
+    [-0.15, 0, -0.3],
+    [0.15, 0, -0.3],
+  ]
+  const joints: [parent: number, translation: Vec3][] = [
+    [-1, [0, 0.6, 0]],
+    [0, [0, 0, 0.3]],
+  ]
+  for (const [x, , z] of corners) {
+    joints.push([z > 0 ? 1 : 0, [x, 0, z > 0 ? 0 : z]], [joints.length, [0, -0.3, 0.05]])
+    joints.push([joints.length - 1, [0, -0.28, -0.05]])
+  }
+  const skeleton: Skeleton = {
+    joints: joints.map(([parent, translation], index) => ({
+      parent,
+      id: String(index),
+      name: String(index),
+      rest: { translation, rotation: [...identity], scale: [1, 1, 1] },
+    })),
+  }
+  const legs = ['front.L', 'front.R', 'back.L', 'back.R']
+  const rig: Rig = {
+    confirmed: true,
+    components: [
+      { id: 'spine', type: 'spine', name: 'Spine', joints: [0, 1] },
+      ...legs.map((id, index) => ({
+        id,
+        type: 'limb' as const,
+        name: id,
+        joints: [2 + index * 3, 3 + index * 3, 4 + index * 3],
+        end: 'foot' as const,
+      })),
+    ],
+  }
+
+  it('holds four planted feet while the hips drop', () => {
+    const compiled = compileSkeleton(skeleton, rig)
+    expect(compiled.effectors).toEqual(legs.map((id) => `${id}/ik`))
+    const rest = createPose(compiled)
+    solvePose(compiled, null, 0, rest)
+    const feet = legs.map((_, index) => {
+      const out: Vec3 = [0, 0, 0]
+      jointPosition(rest, 4 + index * 3, out)
+      return out
+    })
+    const clip: Clip = {
+      ...base,
+      controls: { 'spine/hips': { frames: [0], values: [0, 0.5, 0.04] } },
+      pins: Object.fromEntries(
+        legs.map((id, index) => [`${id}/ik`, { position: feet[index]!, rotation: [...identity] }]),
+      ),
+    }
+    const pose = createPose(compiled)
+    solvePose(compiled, compileClip(clip, compiled), 0, pose)
+    const hips: Vec3 = [0, 0, 0]
+    jointPosition(pose, 0, hips)
+    expect(hips[1]).toBeCloseTo(0.5, 6)
+    legs.forEach((_, index) => {
+      const foot: Vec3 = [0, 0, 0]
+      jointPosition(pose, 4 + index * 3, foot)
+      for (let axis = 0; axis < 3; axis++) expect(foot[axis]).toBeCloseTo(feet[index]![axis]!, 4)
+    })
   })
 })

@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { setLayerMode, setLayerWeight, setTransformKeys } from './commands.ts'
 import { layerKeyValue, MAX_LAYER_TURN } from './pose.ts'
-import { DOCUMENT_VERSION, emptyDocument, type Character, type Clip } from './document.ts'
+import { emptyDocument, type Character, type Clip } from './document.ts'
 import { Editor } from './editor.ts'
 import { DocumentVersionError, migrate } from './migrate.ts'
 
@@ -93,27 +93,6 @@ function keyedZ(mode?: 'additive') {
 it('keys an additive layer rotation curve against no turn rather than the rest pose', () => {
   const keyed = keyedZ
   expect(keyed('additive')).toBeCloseTo(170, 9)
-})
-
-it('loads a version-15 scene with its layers overriding at full weight', () => {
-  const layers = [
-    {
-      id: 'pass',
-      name: 'Pass',
-      muted: false,
-      tracks: [{ joint: 0, translations: { frames: [0], values: [1, 2, 3] } }],
-    },
-  ]
-  const raw = {
-    version: 15,
-    sceneTiming: { fps: 30, start: 0, end: 10 },
-    characters: [character],
-    clips: [{ ...clip, layers }],
-    shots: [{ id: 'shot-1', name: 'SH010', start: 0, end: 10 }],
-  }
-  const doc = migrate(structuredClone(raw))
-  expect(doc.version).toBe(DOCUMENT_VERSION)
-  expect(doc.clips[0]?.layers).toEqual(layers)
 })
 
 function stored(layer: Record<string, unknown>) {

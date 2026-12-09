@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CurveKey, Joint, Quat, Skeleton, Transform, Vec3 } from './document.ts'
+import type { Rig } from './rig.ts'
 import {
   holdCurveKeys,
   holdSampledValue,
@@ -119,11 +120,11 @@ describe('side names', () => {
     const renamed: Skeleton = {
       joints: skeleton.joints.map((entry, index) => ({ ...entry, name: `bone${index}` })),
     }
-    const rig = {
+    const rig: Rig = {
       confirmed: true,
       components: [
-        { id: 'arm.L', joints: [2, 3, 4], controls: {} },
-        { id: 'arm.R', joints: [5, 6, 7], controls: {} },
+        { id: 'arm.L', type: 'limb', name: 'Left arm', joints: [2, 3, 4], end: 'hand' },
+        { id: 'arm.R', type: 'limb', name: 'Right arm', joints: [5, 6, 7], end: 'hand' },
       ],
     }
     expect(mirrorJoints(renamed, rig)).toEqual([0, 1, 5, 6, 7, 2, 3, 4])

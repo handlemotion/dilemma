@@ -1,10 +1,10 @@
 import {
-  CONTROL_LABELS,
   CURVE_AXES,
   controlJoint,
   controlKind,
   propertyControl,
-  isBuiltinControl,
+  isFkControl,
+  controlLabel,
   isEffector,
   curveTweenBias,
   findCharacter,
@@ -15,7 +15,7 @@ import {
   type Character,
   type Clip,
   type Command,
-  type BuiltinControlId,
+  type ControlId,
   type ControlKey,
   type EditorState,
   type Quat,
@@ -52,12 +52,12 @@ export interface TweenTarget {
   source: 'curves' | 'timeline' | 'selection'
   name: string
   channels: readonly CurveChannel[]
-  controls: readonly BuiltinControlId[]
+  controls: readonly ControlId[]
   /** Where a key already at the playhead sits between its neighbours, from 0 to 1. */
   bias: number | undefined
 }
 
-function controlStride(control: BuiltinControlId): 3 | 4 {
+function controlStride(control: ControlId): 3 | 4 {
   return controlKind(control) === 'rotation' ? 4 : 3
 }
 
@@ -84,7 +84,7 @@ export interface PickedChannels {
   /** Where the target was picked: the graph, the timeline rows, or the outliner and viewport. */
   source: 'curves' | 'timeline' | 'selection'
   channels: CurveChannel[]
-  controls: BuiltinControlId[]
+  controls: ControlId[]
 }
 
 /**
@@ -108,7 +108,7 @@ export function pickChannels(
     CURVE_AXES.map((axis) => ({ layerId, joint, property: 'rotations', axis }))
 
   let channels: CurveChannel[] = []
-  let controls: BuiltinControlId[] = []
+  let controls: ControlId[] = []
   let source: PickedChannels['source'] | undefined
   if (ui.timelineMode === 'curves' && ui.curveTarget?.clipId === clip.id) {
     const picked = new Set(ui.curveSelection.map(({ curve }) => curve))
@@ -137,7 +137,7 @@ export function pickChannels(
         )
           continue
         // Only built-in controls have channels; chain rings key joint rotations, listed as joints.
-        if (row.control && isBuiltinControl(row.control)) controls.push(row.control)
+        if (row.control && !isFkControl(row.control)) controls.push(row.control)
         else channels.push(...rowChannels(row, rows, clip, layerId))
       }
       if (channels.length || controls.length) source = 'timeline'
@@ -156,7 +156,7 @@ export function pickChannels(
       else if ((kind === 'target' || kind === 'bend') && bakesToFk(clip, control))
         for (const limbJoint of limbJoints(character, control))
           channels.push(...rotations(limbJoint))
-      else if (isBuiltinControl(control)) {
+      else if (!isFkControl(control)) {
         controls.push(control)
         if (kind === 'translation' || isEffector(control)) channels.push(...rotations(joint))
       }
@@ -176,7 +176,7 @@ export function tweenTarget(
   const { clip, character, frame, source } = picked
   let { channels, controls } = picked
   // Controls keyed as curves tween on their axes, like any other curve.
-  const curved = (control: BuiltinControlId) => Boolean(clip.controls?.[control]?.curves)
+  const curved = (control: ControlId) => Boolean(clip.controls?.[control]?.curves)
   for (const control of controls.filter(curved)) {
     const joint = controlJoint(character.skeleton, character.rig, control)
     if (joint !== undefined) channels.push(...controlChannels(control, joint))
@@ -211,7 +211,7 @@ export function tweenTarget(
 export function channelsName(
   character: Character,
   channels: readonly CurveChannel[],
-  controls: readonly BuiltinControlId[],
+  controls: readonly ControlId[],
 ): string {
   const properties = new Set(channels.map(groupKey))
   const joints = new Set(channels.map(({ joint }) => joint))
@@ -219,11 +219,12 @@ export function channelsName(
     character.skeleton.joints.length === 1
       ? character.name
       : (character.skeleton.joints[joint]?.name ?? character.name)
-  if (!channels.length && controls.length === 1) return CONTROL_LABELS[controls[0]!]
+  if (!channels.length && controls.length === 1) return controlLabel(character.rig, controls[0]!)
   if (!controls.length && properties.size === 1) {
     const { joint, property, axis } = channels[0]!
     const control = propertyControl(property)
-    if (control) return CONTROL_LABELS[control] + (channels.length === 1 ? ` ${'XYZ'[axis]}` : '')
+    if (control)
+      return controlLabel(character.rig, control) + (channels.length === 1 ? ` ${'XYZ'[axis]}` : '')
     const word =
       property === 'ikTarget'
         ? 'IK target'

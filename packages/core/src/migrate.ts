@@ -1,27 +1,20 @@
 import { validContacts, type Contact } from './contact.ts'
 import { validParenting } from './parent.ts'
 import {
-  DEFAULT_SCENE_TIMING,
   DOCUMENT_VERSION,
-  sceneShot,
   type Shot,
-  layerTransformClips,
-  type Clip,
   limbRoot,
   validSceneTiming,
   type DilemmaDocument,
   type Skeleton,
 } from './document.ts'
 import {
-  buildRig,
-  CONTROL_IDS,
   controlKind,
-  EFFECTORS,
-  rigPicks,
+  rigControls,
+  rigEffectors,
   validRig,
-  type ControlId,
   type Rig,
-  type RigPicks,
+  type RigComponent,
 } from './rig.ts'
 import { validAxisCurves, validLookWeight } from './curves.ts'
 import { validShots } from './sequence.ts'
@@ -34,165 +27,59 @@ import { validShots } from './sequence.ts'
 const channels = ['translations', 'rotations', 'scales'] as const
 
 const migrations: Record<number, (doc: Record<string, unknown>) => Record<string, unknown>> = {
-  // Version 18 lets a prop's clip ride on another object's joints. Older props ride on none.
-  17: (doc) => doc,
-  // Version 17 adds contact blend lengths, a head look-at control and its weight. Older clips have none.
-  16: (doc) => doc,
-  // Version 16 adds additive layers and layer weight. Older layers override at full weight.
-  15: (doc) => doc,
-  // Version 15 lets rig controls hold editable curves. Older control keys stay sampled.
-  14: (doc) => doc,
-  // Version 14 lets a rig hold FK chains, such as fingers and tails. Older rigs have none.
-  13: (doc) => doc,
-  // Version 13 adds the edit. An older scene becomes one shot spanning its whole timeline.
-  12: (doc) => {
-    const timing = object(doc['sceneTiming'])
-    return {
-      ...doc,
-      shots: [
-        sceneShot({
-          fps: Number(timing['fps']),
-          start: integer(timing['start']),
-          end: integer(timing['end']),
-        }),
-      ],
-    }
-  },
-  1: (doc) => ({
-    ...doc,
-    clips: array(doc['clips']).map((rawClip) => {
-      const clip = object(rawClip)
-      return {
-        ...clip,
-        tracks: array(clip['tracks']).map((rawTrack) => {
-          const track = object(rawTrack)
-          const next: Record<string, unknown> = { joint: track['joint'] }
-          for (const channel of channels) {
-            if (track[channel] !== undefined) {
-              next[channel] = { frames: track['frames'], values: track[channel] }
-            }
-          }
-          return next
-        }),
+  // Version 19 types rig components, so any number of limbs can solve with the body. Keys,
+  // pins and contacts on a control the typed rig has no slot for are dropped.
+  18: (doc) => {
+    const rigs = new Map<unknown, Rig>()
+    const characters = array(doc['characters']).map((raw) => {
+      const character = object(raw)
+      if (character['rig'] === undefined) return character
+      const rig = object(character['rig'])
+      const components = array(rig['components']).flatMap(v18Component)
+      rigs.set(character['id'], { confirmed: rig['confirmed'] === true, components })
+      return { ...character, rig: { ...rig, components } }
+    })
+    const clips = array(doc['clips']).map((raw) => {
+      const clip = object(raw)
+      const rig = rigs.get(clip['characterId'])
+      const controls: string[] = rigControls(rig).filter((id) => controlKind(id) !== 'fk')
+      const effectors: string[] = rigEffectors(rig)
+      const next: Record<string, unknown> = { ...clip }
+      for (const [key, ids] of [
+        ['controls', controls],
+        ['pins', effectors],
+      ] as const) {
+        if (clip[key] === undefined) continue
+        next[key] = Object.fromEntries(
+          Object.entries(object(clip[key])).filter(([id]) => ids.includes(id)),
+        )
       }
-    }),
-  }),
-  // Version 3 adds an optional IK target track. Existing clips are FK.
-  2: (doc) => doc,
-  3: (doc) => ({ ...doc, sceneTiming: { ...DEFAULT_SCENE_TIMING } }),
-  // Version 5 adds optional rig mappings, control tracks and pins.
-  4: (doc) => doc,
-  // Version 6 adds optional contact clips. Whole-clip pins retain their behavior.
-  5: (doc) => doc,
-  // Version 7 adds independently timed axis curves. Sampled channels keep their interpolation.
-  6: (doc) => doc,
-  // Version 8 fits rigs as components and names controls `component/control`.
-  7: (doc) => ({
-    ...doc,
-    characters: Array.isArray(doc['characters'])
-      ? doc['characters'].map((raw) => {
-          const character = raw as Record<string, unknown>
-          const rig = character?.['rig'] as Record<string, unknown> | undefined
-          const picks = rig?.['joints']
-          const skeleton = character?.['skeleton'] as Skeleton | undefined
-          if (!rig || !picks || typeof picks !== 'object' || !Array.isArray(skeleton?.joints)) {
-            return raw
-          }
-          const renamed: RigPicks = {}
-          for (const [name, joint] of Object.entries(picks)) {
-            const id = v7Control(name)
-            if (!id || !Number.isInteger(joint) || !skeleton.joints[joint as number]) return raw
-            renamed[id as keyof RigPicks] = joint as number
-          }
-          try {
-            return { ...character, rig: buildRig(skeleton, renamed, rig['confirmed'] === true) }
-          } catch {
-            return raw
-          }
-        })
-      : doc['characters'],
-    clips: Array.isArray(doc['clips'])
-      ? doc['clips'].map((raw) => {
-          const clip = { ...(raw as Record<string, unknown>) }
-          for (const key of ['controls', 'pins'] as const) {
-            const entries = clip[key]
-            if (entries && typeof entries === 'object' && !Array.isArray(entries)) {
-              clip[key] = Object.fromEntries(
-                Object.entries(entries).map(([name, value]) => [v7Control(name) ?? name, value]),
-              )
-            }
-          }
-          if (Array.isArray(clip['contacts'])) {
-            clip['contacts'] = clip['contacts'].map((contact: Record<string, unknown>) => ({
-              ...contact,
-              effector: v7Control(String(contact?.['effector'])) ?? contact?.['effector'],
-            }))
-          }
-          return clip
-        })
-      : doc['clips'],
-  }),
-  11: (doc) => {
-    validateDocument(doc)
-    return { ...doc, clips: layerTransformClips(doc['clips'] as Clip[]) }
+      if (clip['contacts'] !== undefined)
+        next['contacts'] = array(clip['contacts']).filter((contact) =>
+          effectors.includes(object(contact)['effector'] as string),
+        )
+      return next
+    })
+    return { ...doc, characters, clips }
   },
-  // Keep the former editable pass above its stored layers, preserving playback order.
-  10: (doc) => {
-    return {
-      ...doc,
-      clips: array(doc['clips']).map((raw) => {
-        const clip = object(raw)
-        const layers = clip['layers'] === undefined ? [] : array(clip['layers']).map(object)
-        if (!layers.length) return clip
-        const tracks = array(clip['tracks'])
-        if (!tracks.length && layers.length) return clip
-        let id = 'animation'
-        while (layers.some((layer) => layer['id'] === id)) id += '-1'
-        return {
-          ...clip,
-          tracks: [],
-          layers: [...layers, { id, name: 'Object transforms', base: true, muted: false, tracks }],
-        }
-      }),
-    }
-  },
-  // Version 10 keeps existing tracks as the editable top layer.
-  9: (doc) => doc,
-  // Version 9 adds FK controls to limbs. Refit each rig from its own picks.
-  8: (doc) => ({
-    ...doc,
-    characters: Array.isArray(doc['characters'])
-      ? doc['characters'].map((raw) => {
-          const character = raw as Record<string, unknown>
-          const rig = character?.['rig'] as Rig | undefined
-          const skeleton = character?.['skeleton'] as Skeleton | undefined
-          if (!rig || !Array.isArray(rig.components) || !Array.isArray(skeleton?.joints)) return raw
-          try {
-            return { ...character, rig: buildRig(skeleton, rigPicks(rig), rig.confirmed === true) }
-          } catch {
-            return raw
-          }
-        })
-      : doc['characters'],
-  }),
 }
 
-const V7_CONTROLS: Record<string, ControlId> = {
-  hips: 'spine/hips',
-  chest: 'spine/chest',
-  head: 'neck/head',
-  leftHand: 'arm.L/ik',
-  rightHand: 'arm.R/ik',
-  leftFoot: 'leg.L/ik',
-  rightFoot: 'leg.R/ik',
-  leftElbow: 'arm.L/pole',
-  rightElbow: 'arm.R/pole',
-  leftKnee: 'leg.L/pole',
-  rightKnee: 'leg.R/pole',
-}
-
-function v7Control(name: string): ControlId | undefined {
-  return Object.hasOwn(V7_CONTROLS, name) ? V7_CONTROLS[name] : undefined
+/** A version 18 component, typed by its id. A spine fitted without hips has no version 19 form. */
+function v18Component(raw: unknown): RigComponent[] {
+  const component = object(raw)
+  const id = string(component['id'])
+  const joints = array(component['joints']) as number[]
+  const controls = object(component['controls'] ?? {})
+  if (id === 'spine')
+    return controls['hips'] === undefined ? [] : [{ id, type: 'spine', name: 'Spine', joints }]
+  if (id === 'neck') return [{ id, type: 'neck', name: 'Neck', joints }]
+  const limb = /^(arm|leg)\.([LR])$/.exec(id)
+  if (limb) {
+    const name = `${limb[2] === 'L' ? 'Left' : 'Right'} ${limb[1]}`
+    return [{ id, type: 'limb', name, joints, end: limb[1] === 'arm' ? 'hand' : 'foot' }]
+  }
+  const name = typeof component['name'] === 'string' ? component['name'] : id
+  return [{ id, type: 'chain', name, joints }]
 }
 
 export class DocumentVersionError extends Error {}
@@ -307,8 +194,7 @@ function validateDocument(doc: Record<string, unknown>): void {
     const area = object(doc['workArea'])
     if (integer(area['start']) > integer(area['end'])) invalid()
   }
-  // Migrations before version 13 validate documents that have no edit yet.
-  if (doc['version'] === DOCUMENT_VERSION || doc['shots'] !== undefined) {
+  {
     const shots = array(doc['shots']).map((raw) => {
       const shot = object(raw)
       return {
@@ -321,6 +207,7 @@ function validateDocument(doc: Record<string, unknown>): void {
     if (!validShots(shots)) invalid()
   }
   const skeletons = new Map<string, number[]>()
+  const rigs = new Map<string, Rig | undefined>()
   for (const raw of array(doc['characters'])) {
     const character = object(raw)
     const id = string(character['id'])
@@ -348,12 +235,16 @@ function validateDocument(doc: Record<string, unknown>): void {
       if (!validRig({ joints } as Skeleton, rig as unknown as Rig)) invalid()
     }
     skeletons.set(id, parents)
+    rigs.set(id, character['rig'] as Rig | undefined)
   }
   const ids = new Set<string>()
   for (const raw of array(doc['clips'])) {
     const clip = object(raw)
     const id = string(clip['id'])
-    const parents = skeletons.get(string(clip['characterId']))
+    const characterId = string(clip['characterId'])
+    const parents = skeletons.get(characterId)
+    const rig = rigs.get(characterId)
+    const effectors: string[] = rigEffectors(rig)
     string(clip['name'])
     const start = integer(clip['start'])
     const end = integer(clip['end'])
@@ -393,7 +284,7 @@ function validateDocument(doc: Record<string, unknown>): void {
     }
     if (clip['controls'] !== undefined) {
       for (const [name, channel] of Object.entries(object(clip['controls']))) {
-        const control = CONTROL_IDS.find((entry) => entry === name)
+        const control = rigControls(rig).find((entry) => entry === name)
         if (
           !control ||
           controlKind(control) === 'fk' ||
@@ -404,7 +295,7 @@ function validateDocument(doc: Record<string, unknown>): void {
     }
     if (clip['pins'] !== undefined) {
       for (const [name, rawPin] of Object.entries(object(clip['pins']))) {
-        if (!EFFECTORS.some((effector) => effector === name)) invalid()
+        if (!effectors.includes(name)) invalid()
         const pin = object(rawPin)
         numbers(pin['position'], 3)
         numbers(pin['rotation'], 4)
@@ -417,11 +308,11 @@ function validateDocument(doc: Record<string, unknown>): void {
         string(contact['id'])
         integer(contact['start'])
         integer(contact['end'])
-        if (!EFFECTORS.some((effector) => effector === contact['effector'])) invalid()
+        if (!effectors.includes(contact['effector'] as string)) invalid()
         validateContactTransform(contact['anchor'])
         if (contact['prop'] !== undefined) validateContactTransform(contact['prop'])
       }
-      if (!validContacts({ start, end, contacts: contacts as Contact[] })) invalid()
+      if (!validContacts({ start, end, contacts: contacts as Contact[] }, rig)) invalid()
     }
     if (clip['lookWeight'] !== undefined && !validLookWeight(clip['lookWeight'], start, end))
       invalid()

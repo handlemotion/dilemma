@@ -15,14 +15,12 @@ import {
   toggleTransformLayer,
   clipForLayer,
   CURVE_AXES,
-  CONTROL_IDS,
-  CONTROL_LABELS,
   controlKind,
   controlLabel,
   controlKeyFrames,
-  isBuiltinControl,
-  type BuiltinControlId,
+  isFkControl,
   controlLimb,
+  rigControls,
   contactAt,
   handEffector,
   setContact,
@@ -380,11 +378,7 @@ export function layerKeys(
   if (!layer || keysAsShown(layer) || !character || !keys.length) return keys
   const skeleton = compileSkeleton(character.skeleton)
   const below = skeleton.rest.slice()
-  sampleClip(
-    compileClip({ ...clipForLayer(clip, layer.id), tracks: [] }, skeleton.count),
-    frame,
-    below,
-  )
+  sampleClip(compileClip({ ...clipForLayer(clip, layer.id), tracks: [] }, skeleton), frame, below)
   const mode = layer.mode ?? 'override'
   const weight = layer.weight ?? 1
   let clamped = false
@@ -417,8 +411,7 @@ function fkReset(
 }
 
 export function limbJoints(character: Character, control: ControlId): number[] {
-  const limb = controlLimb(control)
-  return character.rig?.components.find(({ id }) => id === limb)?.joints ?? []
+  return controlLimb(character.rig, control)?.joints ?? []
 }
 
 const EDIT_VERBS: Partial<Record<PoseKey['channel'], string>> = {
@@ -442,7 +435,7 @@ function describeEdit(
 }
 
 function controlJoint(rig: NonNullable<Character['rig']>): number {
-  return rig.components.find(({ id }) => id === 'spine')?.controls.hips ?? -1
+  return rig.components.find(({ type }) => type === 'spine')?.joints[0] ?? -1
 }
 
 function sameChannel(a: PoseKey, b: PoseKey): boolean {
@@ -500,7 +493,7 @@ export function resetSelection(): void {
     commitEdits(character.id, frame, keys, [], label, lead, true)
     return
   }
-  if (control && isBuiltinControl(control)) {
+  if (control && !isFkControl(control)) {
     const rest = character.skeleton.joints[lead.joint]!.rest
     const type = controlKind(control)
     let value: ControlKey['value'] = type === 'rotation' ? rest.rotation : rest.translation
@@ -829,10 +822,10 @@ function captureEffector(
       : []
   solvePose(
     skeleton,
-    clip ? compileClip(clip, skeleton.count) : null,
+    clip ? compileClip(clip, skeleton) : null,
     frame,
     pose,
-    edits.length ? compilePosePreview(skeleton.count, edits) : undefined,
+    edits.length ? compilePosePreview(skeleton, edits) : undefined,
   )
   if (!canSolveLimb(skeleton, pose, selected.joint)) {
     ui.setError('This limb cannot be held in the current pose.')
@@ -859,7 +852,7 @@ export function addEffectorContact(): void {
   if (!pose) return
   const id = crypto.randomUUID()
   const contact: Contact = { id, effector: control, start, end, anchor: pose }
-  if (handEffector(control)) {
+  if (handEffector(character.rig, control)) {
     const [x, y, z] = pose.position
     contact.prop = { position: [x, y - 0.065, z], rotation: [0, 0, 0, 1] }
     contact.anchor = { position: [0, 0.065, 0], rotation: pose.rotation }
@@ -928,7 +921,7 @@ export function keySelection(): void {
   ui.setPlaying(false)
   const frame = keyFrame()
   const skeleton = compileSkeleton(character.skeleton, character.rig)
-  const compiled = clip?.characterId === character.id ? compileClip(clip, skeleton.count) : null
+  const compiled = clip?.characterId === character.id ? compileClip(clip, skeleton) : null
   const unkeyed = ui.unkeyedTransforms
     .filter(({ joint }) => joint.characterId === character.id)
     .map(({ joint, key }) => ({ joint: joint.joint, key }))
@@ -945,7 +938,7 @@ export function keySelection(): void {
       compiled,
       frame,
       pose,
-      unkeyed.length ? compilePosePreview(skeleton.count, unkeyed) : undefined,
+      unkeyed.length ? compilePosePreview(skeleton, unkeyed) : undefined,
     )
     const sameClip = clip?.characterId === character.id ? clip : undefined
     const fkKind = control && controlKind(control)
@@ -974,7 +967,7 @@ export function keySelection(): void {
       runKey(character.id, frame, keys, stagedControls)
       return
     }
-    if (!isBuiltinControl(control)) return
+    if (isFkControl(control)) return
     const kind = controlKind(control)
     const offset =
       kind === 'translation' || kind === 'rotation'
@@ -1048,7 +1041,8 @@ function keyDeletion(
               (joint) => `joint:${joint.id}` === range.rowId,
             ) ?? -1,
           ]
-  const controls: BuiltinControlId[] = CONTROL_IDS.filter(
+  const rig = findCharacter(doc, clip.characterId)?.rig
+  const controls: ControlId[] = rigControls(rig).filter(
     (id) => range.rowId === 'character' || range.rowId === `control:${id}`,
   )
   const hasControlKeys = controls.some((id) =>
@@ -1357,7 +1351,7 @@ export function beginTransform(joint: JointRef) {
           controls: controlKeys.length,
         })
         if (!keys.length && !controlKeys.length) return
-        const label = `Pose ${CONTROL_LABELS[key.control].toLowerCase()} at frame ${draft.frame}`
+        const label = `Pose ${controlLabel(character.rig, key.control).toLowerCase()} at frame ${draft.frame}`
         if (forceKey) runKey(character.id, draft.frame, keys, controlKeys, label)
         else {
           const hips = character.rig && controlKeys.length ? controlJoint(character.rig) : -1

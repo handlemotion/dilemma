@@ -7,11 +7,10 @@ import {
   setLayerMode,
   setLayerWeight,
   type TransformKey,
-  CONTROL_LABELS,
+  controlLabel,
   CURVE_AXES,
   channelControl,
   findCharacter,
-  handEffector,
   sceneClip,
   type Character,
   type JointRef,
@@ -1003,7 +1002,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
         : ` ${rangeRow.name || 'Preview'} range, frames ${Math.min(range.anchor, range.edge)} to ${Math.max(range.anchor, range.edge)}.`
       : ''
   const contactDescription = selected
-    ? ` ${CONTROL_LABELS[selected.effector]} contact, frames ${selected.start} to ${selected.end}. Alt and arrows to move. Delete to remove.`
+    ? ` ${controlLabel(undefined, selected.effector)} contact, frames ${selected.start} to ${selected.end}. Alt and arrows to move. Delete to remove.`
     : ''
   const switchViewLabel = showCurves ? 'Switch to Keys view' : 'Switch to Curves view'
 
@@ -2242,7 +2241,7 @@ function draw(
       if (right - left >= 44) {
         ctx.fillStyle = '#092f28'
         ctx.textAlign = 'left'
-        ctx.fillText(handEffector(contact.effector) ? 'Grip' : 'Plant', left + 7, mid - 6)
+        ctx.fillText(contact.prop ? 'Grip' : 'Plant', left + 7, mid - 6)
       }
       if (selectedContactId === contact.id) {
         ctx.save()

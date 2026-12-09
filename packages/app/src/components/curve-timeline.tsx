@@ -237,7 +237,7 @@ export function CurveWorkspace({
       // A control's shown value is what the solve gives it, with or without keys.
       const skeleton = compileSkeleton(character.skeleton, character.rig)
       const pose = createPose(skeleton)
-      solvePose(skeleton, compileClip(clip, skeleton.count), frame, pose)
+      solvePose(skeleton, compileClip(clip, skeleton), frame, pose)
       const value = controlValue(
         skeleton,
         pose,
@@ -253,7 +253,7 @@ export function CurveWorkspace({
       if (!missingAxis) return sampled
       const skeleton = compileSkeleton(character.skeleton, character.rig)
       const pose = createPose(skeleton)
-      solvePose(skeleton, compileClip(clip, skeleton.count), frame, pose)
+      solvePose(skeleton, compileClip(clip, skeleton), frame, pose)
       return [pose.ik.target[0]!, pose.ik.target[1]!, pose.ik.target[2]!]
     }
     if (!missingAxis && !bakedRotation) return sampled
@@ -268,7 +268,7 @@ export function CurveWorkspace({
     // Missing axes inherit the pose beneath the editable pass. In particular,
     // resolve inherited Euler axes before applying any authored rotation curves.
     const from = bakedRotation ? editable : { ...editable, tracks: [] }
-    sampleClip(compileClip(additive ? { ...from, layers: [] } : from, skeleton.count), frame, local)
+    sampleClip(compileClip(additive ? { ...from, layers: [] } : from, skeleton), frame, local)
     const offset = joint * LOCAL_STRIDE
     if (property === 'rotations') {
       const q = offset + 3

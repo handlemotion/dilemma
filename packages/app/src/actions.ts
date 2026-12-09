@@ -260,7 +260,7 @@ export function exportAnimation(format: 'glb' | 'fbx' = 'glb'): Promise<void> {
     const assets = useUi.getState().assets.get(clip.characterId)
     if (!character || !assets) throw new Error('The clip has no loaded character.')
     const skeleton = compileSkeleton(character.skeleton, character.rig)
-    const compiled = compileClip(clip, skeleton.count)
+    const compiled = compileClip(clip, skeleton)
     const pose = createPose(skeleton)
     const parents = parentPoses(editor.getState())
     const bake = format === 'fbx' ? { ...clip, fps: FBX_BAKE_FPS } : clip

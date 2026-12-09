@@ -1,7 +1,7 @@
 import {
   canMapJoint,
   chainJoints,
-  CONTROL_LABELS,
+  controlLabel,
   RIG_ROLES,
   validChains,
   validRigPicks,
@@ -156,7 +156,7 @@ export function RigSetupGuide({
                 joint === undefined ? 'Unmapped' : (skeleton.joints[joint]?.name ?? 'Unmapped')
               return (
                 <Fragment key={role}>
-                  <dt className="text-muted">{CONTROL_LABELS[role]}</dt>
+                  <dt className="text-muted">{controlLabel(undefined, role)}</dt>
                   <dd className="truncate text-right" title={name}>
                     {name}
                   </dd>
@@ -227,7 +227,7 @@ function RigJointField({
   const id = useId()
   const { skeleton } = character
   const { joints, pickRole, error } = setup
-  const label = CONTROL_LABELS[role]
+  const label = controlLabel(undefined, role)
   const picking = pickRole === role
   const items: InspectorSelectItem<string>[] = [{ value: '', label: 'Unmapped' }]
   for (const [index, { id: jointId, name, parent }] of skeleton.joints.entries()) {

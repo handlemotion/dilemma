@@ -42,7 +42,7 @@ function posedVertices(imported: ImportedCharacter, clipIndex: number | null, fr
   const skeleton = compileSkeleton(imported.character.skeleton)
   const pose = createPose(skeleton)
   const clip = clipIndex === null ? null : imported.clips[clipIndex]!
-  solvePose(skeleton, clip ? compileClip(clip, skeleton.count) : null, frame, pose)
+  solvePose(skeleton, clip ? compileClip(clip, skeleton) : null, frame, pose)
   imported.assets.bones.forEach((bone, i) => {
     bone.matrixAutoUpdate = false
     bone.matrixWorldAutoUpdate = false

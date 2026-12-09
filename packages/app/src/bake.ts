@@ -1,10 +1,6 @@
 import {
-  CONTROL_IDS,
-  LIMBS,
-  LOOK_CONTROL,
   controlKind,
-  controlLimb,
-  type BuiltinControlId,
+  isEffector,
   type Character,
   type Clip,
   type ControlId,
@@ -33,13 +29,9 @@ export interface BakedDrag {
  * animation plays back as it was made.
  */
 export function bakesToFk(clip: Clip | undefined, control: ControlId): boolean {
-  const kind = controlKind(control)
-  const limb = controlLimb(control)
-  if (!limb || (kind !== 'target' && kind !== 'bend')) return false
-  return (
-    !clip?.controls?.[`${limb}/ik` as BuiltinControlId] &&
-    !clip?.controls?.[`${limb}/pole` as BuiltinControlId]
-  )
+  if (!isEffector(control) && controlKind(control) !== 'bend') return false
+  const limb = control.slice(0, control.indexOf('/'))
+  return !clip?.controls?.[`${limb}/ik`] && !clip?.controls?.[`${limb}/pole`]
 }
 
 /**
@@ -56,7 +48,7 @@ export function bakeLimbDrag(
   drag: { joint: number; key: ControlKey },
 ): BakedDrag {
   const skeleton = compileSkeleton(character.skeleton, character.rig)
-  const compiled = clip?.characterId === character.id ? compileClip(clip, skeleton.count) : null
+  const compiled = clip?.characterId === character.id ? compileClip(clip, skeleton) : null
   const before = createPose(skeleton)
   const after = createPose(skeleton)
   solvePose(
@@ -64,29 +56,30 @@ export function bakeLimbDrag(
     compiled,
     frame,
     before,
-    staged.length ? compilePosePreview(skeleton.count, staged) : undefined,
+    staged.length ? compilePosePreview(skeleton, staged) : undefined,
   )
-  solvePose(skeleton, compiled, frame, after, compilePosePreview(skeleton.count, [...staged, drag]))
+  solvePose(skeleton, compiled, frame, after, compilePosePreview(skeleton, [...staged, drag]))
 
   // The other limbs hold their own FK or pins; only this limb and the body take the drag.
-  const limb = controlLimb(drag.key.control)
+  const limb = drag.key.control.slice(0, drag.key.control.indexOf('/'))
   const held = new Set<number>()
   for (const component of character.rig?.components ?? []) {
-    if (component.id !== limb && (LIMBS as readonly string[]).includes(component.id)) {
+    if (component.id !== limb && component.type === 'limb') {
       for (const joint of component.joints) held.add(joint)
     }
   }
 
   // Joints a clip already drives through a rotation control keep their motion on that control.
-  const owners = new Map<number, BuiltinControlId>()
+  const jointOf = (index: number) => (index < 0 ? -1 : skeleton.controls[index]!)
+  const owners = new Map<number, ControlId>()
   for (const control of ['spine/chest', 'neck/head'] as const) {
-    const joint = skeleton.controls[CONTROL_IDS.indexOf(control)]!
+    const joint = jointOf(skeleton.controlIds.indexOf(control))
     if (joint >= 0 && clip?.controls?.[control]) owners.set(joint, control)
   }
 
   // The look turns the head on top of its keys at every solve, so bake the head as it was
   // before that turn. Baking the turn would apply it twice on playback.
-  const head = skeleton.controls[CONTROL_IDS.indexOf(LOOK_CONTROL)]!
+  const head = jointOf(skeleton.look)
   const rotation = (pose: Pose, joint: number) =>
     joint === head
       ? pose.look.authored
@@ -109,7 +102,7 @@ export function bakeLimbDrag(
     else keys.push({ joint, key: { channel: 'rotations', value } })
   }
 
-  const hips = skeleton.controls[CONTROL_IDS.indexOf('spine/hips')]!
+  const hips = jointOf(skeleton.hips)
   if (hips >= 0) {
     const o = hips * LOCAL_STRIDE
     const moved =

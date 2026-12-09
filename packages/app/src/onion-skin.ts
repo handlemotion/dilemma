@@ -95,7 +95,7 @@ function solved(
     const skeleton = compileSkeleton(character.skeleton, character.rig)
     solver = {
       skeleton,
-      clip: compileClip(clip, skeleton.count),
+      clip: compileClip(clip, skeleton),
       pose: createPose(skeleton),
       frames: new Map(),
       scene: null,

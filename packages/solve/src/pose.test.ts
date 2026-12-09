@@ -57,10 +57,10 @@ describe('solvePose', () => {
         },
       ],
     }
-    solvePose(skeleton, compileClip(clip, 1), 5, pose)
+    solvePose(skeleton, compileClip(clip, skeleton), 5, pose)
     expect(position(pose.world, 0)).toEqual([8, 2, 2])
     const muted = { ...clip, layers: clip.layers!.map((layer) => ({ ...layer, muted: true })) }
-    solvePose(skeleton, compileClip(muted, 1), 5, pose)
+    solvePose(skeleton, compileClip(muted, skeleton), 5, pose)
     expect(position(pose.world, 0)).toEqual([8, 1, 0])
   })
   it('rotates children with their parent', () => {
@@ -75,7 +75,7 @@ describe('solvePose', () => {
       tracks: [{ joint: 1, rotations: { frames: [0, 10], values: [0, 0, 0, 1, 0, 0, s, s] } }],
     }
     const skeleton = compileSkeleton(chain(3))
-    const compiled = compileClip(clip, 3)
+    const compiled = compileClip(clip, skeleton)
     const pose = createPose(skeleton)
 
     solvePose(skeleton, compiled, 10, pose)
@@ -97,7 +97,7 @@ describe('solvePose', () => {
 
   it('is deterministic', () => {
     const skeleton = compileSkeleton(chain(20))
-    const clip = compileClip(randomClip(20, 3), 20)
+    const clip = compileClip(randomClip(20, 3), skeleton)
     const a = createPose(skeleton)
     const b = createPose(skeleton)
     solvePose(skeleton, clip, 17, a)
@@ -167,7 +167,7 @@ describe('solvePose', () => {
           },
         ],
       },
-      3,
+      skeleton,
     )
     const pose = createPose(skeleton)
     // The weighted segment has cubic time controls [0, 0, 0, 8].
@@ -200,7 +200,7 @@ describe('solvePose', () => {
         tracks: [{ joint: 0, translations: { frames: [0, 10], values: [0, 1, 0, 0.02, 1, 0] } }],
         limb: { tip: 3, targets: { frames: [0, 10], values: [0, 1.6, -0.1, 0.04, 1.6, -0.1] } },
       },
-      5,
+      skeleton,
     )
     const pose = createPose(skeleton)
     solvePose(skeleton, clip, 5, pose)
@@ -223,7 +223,7 @@ describe('solvePose', () => {
       [[0, 0.99, 0], 0.9],
       [[0, 1, 0], 1.1],
     ] satisfies [Vec3, number][]) {
-      const preview = compilePosePreview(skeleton.count, [
+      const preview = compilePosePreview(skeleton, [
         { joint: 2, key: { channel: 'ikTarget', value } },
       ])
       solvePose(skeleton, null, 0, pose, preview)
@@ -268,7 +268,7 @@ describe('solvePose', () => {
           'leg.R/ik': { position: right, rotation: [0, s, 0, s] },
         },
       },
-      skeleton.count,
+      skeleton,
     )
     const pose = createPose(skeleton)
     for (const frame of [10, 0, 5, 10]) {
@@ -304,7 +304,7 @@ describe('solvePose', () => {
         ...randomClip(joints, 11),
         limb: { tip: 2, targets: { frames: [0], values: [0, 0.25, 0.04] } },
       },
-      joints,
+      skeleton,
     )
     const pose = createPose(skeleton)
     for (let f = 0; f < 200; f++) solvePose(skeleton, clip, f % 120, pose) // warm up
@@ -333,7 +333,7 @@ describe('solvePose', () => {
           { ...layer('polish', 14), mode: 'additive' as const, weight: 0.4 },
         ],
       },
-      joints,
+      skeleton,
     )
     const pose = createPose(skeleton)
     for (let f = 0; f < 200; f++) solvePose(skeleton, clip, f % 120, pose) // warm up

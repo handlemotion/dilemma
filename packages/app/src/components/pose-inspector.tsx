@@ -1,11 +1,9 @@
 import {
   bendControl,
-  CONTROL_LABELS,
   controlJoint,
   controlLabel,
-  isChainControl,
   rigChains,
-  EFFECTORS,
+  rigEffectors,
   isEffector,
   LOOK_CONTROL,
   lookWeightAt,
@@ -51,12 +49,9 @@ export function PoseInspector({ character }: { character: Character }) {
   const selected =
     ref?.characterId === character.id ? selectedControl(skeleton, rig, ref) : undefined
   const effector =
-    selected && EFFECTORS.find((id) => id === selected || bendControl(id) === selected)
+    selected && rigEffectors(rig).find((id) => id === selected || bendControl(id) === selected)
   const chains = rig?.confirmed ? rigChains(rig) : []
-  const chain =
-    selected && isChainControl(selected)
-      ? chains.find(({ id }) => selected.startsWith(`${id}/`))
-      : undefined
+  const chain = selected && chains.find(({ id }) => selected.startsWith(`${id}/`))
 
   /** One control's row. A chain row selects the chain's first ring and stays lit for any of them. */
   function row(control: ControlId, name?: string, active = selected === control) {
@@ -186,7 +181,7 @@ function ContactProperties({ clip, contact }: { clip: Clip; contact: Contact }) 
     <section aria-label="Contact properties" className="space-y-2 border-t border-line px-2 py-2">
       <div className="flex items-center justify-between gap-1">
         <h3 className="text-[11px] font-medium">
-          {CONTROL_LABELS[contact.effector]} {prop ? 'grip' : 'plant'}
+          {controlLabel(undefined, contact.effector)} {prop ? 'grip' : 'plant'}
         </h3>
         <button
           type="button"

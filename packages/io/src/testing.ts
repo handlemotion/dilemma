@@ -43,7 +43,7 @@ export function compareWithThree(
 
   const compare = (clipIndex: number | null, frame: number) => {
     const clip = clipIndex === null ? null : imported.clips[clipIndex]!
-    solvePose(skeleton, clip ? compileClip(clip, skeleton.count) : null, frame, pose)
+    solvePose(skeleton, clip ? compileClip(clip, skeleton) : null, frame, pose)
     imported.assets.bones.forEach((bone, i) =>
       bone.matrixWorld.fromArray(pose.world, i * WORLD_STRIDE),
     )

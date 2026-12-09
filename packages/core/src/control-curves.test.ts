@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { setAxisCurves, setControlKey, setTransformKeys } from './commands.ts'
 import { axisCurves, keyChannel, rotationProperty } from './curves.ts'
-import { DOCUMENT_VERSION, emptyDocument, type Character, type Skeleton } from './document.ts'
+import { emptyDocument, type Character, type Skeleton } from './document.ts'
 import { Editor } from './editor.ts'
 import { migrate } from './migrate.ts'
 import { buildRig } from './rig.ts'
@@ -102,20 +102,4 @@ it('refuses curves for a control the rig does not map', () => {
   expect(() => e.run(setAxisCurves('c', 3, 'neck/head', structuredClone(curves) as never))).toThrow(
     'Confirm the rig',
   )
-})
-
-it('loads a version-fourteen scene with sampled control keys unchanged', () => {
-  const controls = { 'spine/hips': { frames: [0, 4], values: [0, 1, 0, 0, 1.2, 0] } }
-  const raw = {
-    version: 14,
-    sceneTiming: { fps: 30, start: 0, end: 10 },
-    characters: [character],
-    clips: [
-      { id: 'c', name: 'c', characterId: 'a', fps: 30, start: 0, end: 10, tracks: [], controls },
-    ],
-    shots: [{ id: 'shot-1', name: 'SH010', start: 0, end: 10 }],
-  }
-  const doc = migrate(structuredClone(raw))
-  expect(doc.version).toBe(DOCUMENT_VERSION)
-  expect(doc.clips[0]?.controls).toEqual(controls)
 })

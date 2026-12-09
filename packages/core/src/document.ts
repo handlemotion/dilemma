@@ -6,9 +6,9 @@
 
 import type { Contact } from './contact.ts'
 import type { ParentSpan } from './parent.ts'
-import type { BuiltinControlId, Effector, FkControl, Rig } from './rig.ts'
+import type { ControlId, Effector, Rig } from './rig.ts'
 
-export const DOCUMENT_VERSION = 18
+export const DOCUMENT_VERSION = 19
 
 export type Vec3 = [number, number, number]
 export type Quat = [number, number, number, number]
@@ -78,9 +78,7 @@ export interface CurveKeyChannel {
 }
 
 export type KeyChannel = SampledKeyChannel | CurveKeyChannel
-/** Built-in controls with keys of their own. FK rings key their joint's rotation track instead. */
-export type ChannelControlId = Exclude<BuiltinControlId, FkControl>
-export type KeyProperty = TransformChannel | 'ikTarget' | ChannelControlId
+export type KeyProperty = TransformChannel | 'ikTarget' | ControlId
 
 export const TRANSFORM_CHANNELS = ['translations', 'rotations', 'scales'] as const
 export type TransformChannel = (typeof TRANSFORM_CHANNELS)[number]
@@ -89,8 +87,8 @@ export type TransformKey =
   | { channel: 'rotations'; value: Quat }
   | { channel: 'scales'; value: Vec3 }
 
-/** Only built-in controls have channels of their own. FK rings key joint rotation tracks. */
-export type ControlKey = { channel: 'control'; control: BuiltinControlId; value: Vec3 | Quat }
+/** Every control but an FK ring keys a channel of its own. FK rings key joint rotation tracks. */
+export type ControlKey = { channel: 'control'; control: ControlId; value: Vec3 | Quat }
 export type PoseKey = TransformKey | ControlKey | { channel: 'ikTarget'; value: Vec3 }
 
 export interface EffectorPin {
@@ -152,7 +150,8 @@ export interface Clip {
   layers?: TransformLayer[]
   tracks: JointTrack[]
   limb?: LimbTrack
-  controls?: Partial<Record<BuiltinControlId, KeyChannel>>
+  /** Keyed by control id. FK rings have none: they key their joint's rotation track. */
+  controls?: Partial<Record<ControlId, KeyChannel>>
   pins?: Partial<Record<Effector, EffectorPin>>
   contacts?: Contact[]
   /**

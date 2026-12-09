@@ -5,6 +5,7 @@ name: Release macOS
 #      "Release Dilemma", that applies them: the version in packages/app/package.json and packages/app/CHANGELOG.md.
 #   2. Merging that pull request puts a version on main with no published GitHub release, so this builds the Apple
 #      silicon and Intel disk images, signs and notarizes them, checks them the way Gatekeeper does, and publishes v<version>.
+# Every release is an alpha pre-release until Dilemma has a stable one: set CHANNEL below to stable then.
 #
 # Signing secrets come from Doppler (project dilemma, config ci), which syncs them to this repository's Actions secrets:
 #   APPLE_CERTIFICATE            base64 of the Developer ID Application .p12
@@ -96,6 +97,7 @@ jobs:
     permissions:
       contents: write # create the release and upload its assets
     env:
+      CHANNEL: alpha
       VERSION: ${{ needs.unreleased.outputs.version }}
       UNSIGNED: ${{ github.event_name == 'workflow_dispatch' && inputs.unsigned }}
     steps:
@@ -182,10 +184,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           # Everything goes up to a draft first, so nobody sees a release without its disk images.
-          gh release create "v$VERSION" --draft --target "$GITHUB_SHA" --title "Dilemma v$VERSION" --notes-file "$RUNNER_TEMP/notes.md" \
+          title="Dilemma v$VERSION"
+          channel_args=(--latest)
+          if [ "$CHANNEL" != "stable" ]; then
+            title="$title ($CHANNEL)"
+            channel_args=(--prerelease --latest=false)
+          fi
+          gh release create "v$VERSION" --draft --target "$GITHUB_SHA" --title "$title" --notes-file "$RUNNER_TEMP/notes.md" \
+            "${channel_args[@]}" \
             "packages/app/release/distribution/Dilemma-$VERSION-mac-arm64.dmg#Apple Silicon" \
             "packages/app/release/distribution/Dilemma-$VERSION-mac-x64.dmg#Intel"
-          gh release edit "v$VERSION" --draft=false --latest
+          gh release edit "v$VERSION" --draft=false "${channel_args[@]}"
 
       - name: Draft a test pre-release
         if: env.UNSIGNED == 'true'

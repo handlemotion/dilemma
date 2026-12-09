@@ -51,6 +51,11 @@ export function tweenCurveKeys(
  * against the move that leaves it. With no key on the far side, a settle key one gap further
  * returns to that pose, so an overshoot lands and an anticipation winds up from rest. Settle
  * keys stay within `start` and `end`. Undefined when the axis does not move there.
+ *
+ * Accents ease. The accent and settle keys are bezier with automatic tangents, which flatten at
+ * the peak, and a linear key just before the accent turns bezier so the move into the peak
+ * eases too. A stepped pose keeps its accent stepped, and a key with explicit tangents keeps its
+ * interpolation and handles.
  */
 export function accentCurveKeys(
   keys: readonly CurveKey[],
@@ -68,14 +73,24 @@ export function accentCurveKeys(
   const move = overshoot ? pose.value - other.value : other.value - pose.value
   if (Math.abs(move) < 1e-9) return undefined
   const value = pose.value + amount * move
+  const interpolation = pose.interpolation === 'constant' ? 'constant' : 'bezier'
   const existing = keys.find((key) => key.frame === frame)
   const next = keys.filter((key) => key.frame !== frame)
-  next.push(existing ? { ...existing, value } : { frame, value, interpolation: pose.interpolation })
+  next.push(existing ? eased({ ...existing, value }) : { frame, value, interpolation })
   const settle = 2 * frame - pose.frame
   const open = overshoot ? !after.length : !before.length
   if (open && settle >= start && settle <= end)
-    next.push({ frame: settle, value: pose.value, interpolation: pose.interpolation })
-  return next.toSorted((a, b) => a.frame - b.frame)
+    next.push({ frame: settle, value: pose.value, interpolation })
+  next.sort((a, b) => a.frame - b.frame)
+  // The key before the accent shapes the segment into it, so a linear one would leave a corner.
+  const into = next.findLastIndex((key) => key.frame < frame)
+  if (into >= 0) next[into] = eased(next[into]!)
+  return next
+}
+
+/** A linear key with automatic tangents as bezier; stepped keys and explicit tangents stay. */
+function eased(key: CurveKey): CurveKey {
+  return key.interpolation === 'linear' && !key.tangent ? { ...key, interpolation: 'bezier' } : key
 }
 
 /** Where the key at `frame` sits between its neighbours, or undefined when they hold one value. */

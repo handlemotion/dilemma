@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CurveKey } from './document.ts'
+import { curveValue } from './curves.ts'
 import { accentCurveKeys, curveTweenBias, tweenCurveKeys, tweenSampledValue } from './tween.ts'
 
 const keys: CurveKey[] = [
@@ -59,6 +60,19 @@ function values(accented: CurveKey[] | undefined) {
   return accented?.map(({ frame, value }) => [frame, value])
 }
 
+/** Keys from sampled channels are linear, so this is the curve the dial meets on a control. */
+function sampled(frame: number, value: number): CurveKey {
+  return { frame, value, interpolation: 'linear' }
+}
+
+function stepped(frame: number, value: number): CurveKey {
+  return { frame, value, interpolation: 'constant' }
+}
+
+function interpolations(accented: CurveKey[] | undefined) {
+  return accented?.map((entry) => entry.interpolation)
+}
+
 describe('accentCurveKeys', () => {
   it('overshoots past the key before, the way the move into it went, and settles back', () => {
     const poses = [key(0, 0), key(10, 4)]
@@ -93,6 +107,56 @@ describe('accentCurveKeys', () => {
       [0, 0],
       [10, 4],
       [14, 6],
+    ])
+  })
+
+  it('eases into and out of an overshoot on linear keys', () => {
+    const accented = accentCurveKeys([sampled(0, 0), sampled(10, 4)], 14, 0.25, 0, 40)!
+    // Only the segment ending at the accent changes: the move from 0 into the pose stays linear.
+    expect(interpolations(accented)).toEqual(['linear', 'bezier', 'bezier', 'bezier'])
+    expect(accented.every((entry) => !entry.tangent)).toBe(true)
+
+    // The step is small next to the 4-frame segments, and a one-sided difference on a smooth
+    // cubic is off from the true slope by O(h), far below the 0.25 a corner would show.
+    const h = 1e-4
+    const left = (curveValue(accented, 14)! - curveValue(accented, 14 - h)!) / h
+    const right = (curveValue(accented, 14 + h)! - curveValue(accented, 14)!) / h
+    expect(Math.abs(left - right)).toBeLessThan(1e-3)
+    expect(Math.abs(left)).toBeLessThan(1e-3)
+
+    for (let frame = 10; frame <= 18; frame += 0.01)
+      expect(curveValue(accented, frame)!).toBeLessThanOrEqual(5)
+  })
+
+  it('eases into and out of an anticipation on linear keys', () => {
+    const accented = accentCurveKeys([sampled(10, 2), sampled(20, 6)], 6, -0.5, 0, 40)!
+    expect(interpolations(accented)).toEqual(['bezier', 'bezier', 'linear', 'linear'])
+    const h = 1e-4
+    const left = (curveValue(accented, 6)! - curveValue(accented, 6 - h)!) / h
+    const right = (curveValue(accented, 6 + h)! - curveValue(accented, 6)!) / h
+    expect(Math.abs(left - right)).toBeLessThan(1e-3)
+    for (let frame = 2; frame <= 10; frame += 0.01)
+      expect(curveValue(accented, frame)!).toBeGreaterThanOrEqual(0)
+
+    // A linear key already before the wind-up eases the move into it as well.
+    const held = accentCurveKeys([sampled(0, 2), sampled(10, 2), sampled(20, 6)], 6, -0.5, 0, 40)
+    expect(interpolations(held)).toEqual(['bezier', 'bezier', 'linear', 'linear'])
+  })
+
+  it('keeps blocking stepped and leaves explicit tangents alone', () => {
+    expect(
+      interpolations(accentCurveKeys([stepped(0, 0), stepped(10, 4)], 14, 0.25, 0, 40)),
+    ).toEqual(['constant', 'constant', 'constant', 'constant'])
+
+    const tangent = { mode: 'free' as const, inDx: -1, inDy: 2, outDx: 1, outDy: 2 }
+    const pose: CurveKey = { frame: 10, value: 4, interpolation: 'linear', tangent }
+    const accent: CurveKey = { frame: 14, value: 9, interpolation: 'linear', tangent }
+    const accented = accentCurveKeys([sampled(0, 0), pose, accent], 14, 0.25, 0, 40)!
+    expect(accented).toEqual([
+      sampled(0, 0),
+      pose,
+      { ...accent, value: 5 },
+      { frame: 18, value: 4, interpolation: 'bezier' },
     ])
   })
 

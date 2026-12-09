@@ -23,7 +23,7 @@ FBX files are read by [ufbx](https://github.com/ufbx/ufbx), compiled to WebAssem
 
 ## Releasing
 
-Releases are signed with a Developer ID certificate and notarized by Apple, so they open without a Gatekeeper prompt.
+Releases are signed with a Developer ID certificate and notarized by Apple, so they open without a Gatekeeper prompt. Until Dilemma has a stable release, each one is published as an alpha pre-release; `CHANNEL` in `.github/workflows/release.yml` switches that.
 
 1. **A pull request that changes what people get in the app adds a changeset.** Run `pnpm changeset`, pick `@dilemma/app` and write one or two sentences for the release notes. Choose `patch` for a routine release or `minor` for a major one. Internal changes such as CI, docs and refactors need none.
 2. **Merge pull requests as usual.** On every push to `main`, the **Release macOS** workflow keeps one pull request open, **Release Dilemma**, that applies the pending changesets: the new version in `packages/app/package.json` and its notes in `packages/app/CHANGELOG.md`.

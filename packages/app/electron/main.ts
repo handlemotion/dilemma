@@ -11,12 +11,13 @@ import {
   type WebContents,
 } from 'electron'
 import { randomUUID } from 'node:crypto'
-import { readFile, realpath, stat } from 'node:fs/promises'
+import { readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { writeWholeSoon } from './atomic.ts'
 import { writeFbx } from './fbx.ts'
 import { Recovery } from './recovery.ts'
+import { Updater } from './updates.ts'
 import {
   ASSET_SCHEME,
   Channels,
@@ -98,9 +99,59 @@ const unsaved = new WeakSet<WebContents>()
 const released = new WeakSet<WebContents>()
 /** Pages that chose to restore kept work and have not yet loaded it. */
 const restoring = new WeakSet<WebContents>()
+/** The project file each page has open, as the page last said. */
+const openProjects = new WeakMap<WebContents, string>()
+/** Close a window as the user closing it would. Resolves whether it closed. */
+const closers = new WeakMap<BrowserWindow, () => Promise<boolean>>()
 let quitting = false
 app.on('before-quit', () => {
   quitting = true
+})
+
+/** Projects to open again after restarting into an update, and for how long that holds. */
+const relaunchFile = path.join(app.getPath('userData'), 'relaunch.json')
+const RELAUNCH_FRESH_MS = 10 * 60 * 1000
+
+/** Close every window, asking to save as quitting does, and note the projects to open again. */
+async function prepareRestart(): Promise<boolean> {
+  const windows = BrowserWindow.getAllWindows()
+  const pages = windows.map((window) => window.webContents)
+  for (const window of windows) {
+    const close = closers.get(window)
+    if (!window.isDestroyed() && close && !(await close())) return false
+  }
+  // (read after closing: saving an untitled project on the way out gives it a file)
+  const projects = pages.flatMap((page) => openProjects.get(page) ?? [])
+  await writeFile(relaunchFile, JSON.stringify({ projects, at: Date.now() }))
+  return true
+}
+
+/** The projects a restart into an update left to open. Read once. */
+async function projectsToReopen(): Promise<string[]> {
+  let text: string
+  try {
+    text = await readFile(relaunchFile, 'utf8')
+  } catch {
+    return []
+  }
+  await rm(relaunchFile, { force: true })
+  try {
+    const { projects, at } = JSON.parse(text) as { projects?: unknown; at?: unknown }
+    if (typeof at !== 'number' || Date.now() - at > RELAUNCH_FRESH_MS || !Array.isArray(projects))
+      return []
+    return projects.filter((file): file is string => typeof file === 'string')
+  } catch {
+    return []
+  }
+}
+
+const updater = new Updater({
+  changed: () => buildMenu(),
+  prepareRestart,
+  restartFailed: () => {
+    void rm(relaunchFile, { force: true })
+    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+  },
 })
 
 /** Ask the page to save. Resolves whether the work was saved. */
@@ -144,20 +195,34 @@ async function confirmClose(window: BrowserWindow, crashed: boolean): Promise<bo
   return true
 }
 
-/** The window once its page has loaded, and the files asked for before then. */
+/** The window once its page has loaded, and what was asked of it before then. */
 let loaded: BrowserWindow | null = null
-const waiting: string[] = []
+const waiting: ((window: BrowserWindow) => void)[] = []
+
+function whenLoaded(run: (window: BrowserWindow) => void): void {
+  if (!loaded || loaded.isDestroyed()) waiting.push(run)
+  else run(loaded)
+}
 
 /** Open a character file in the window: one passed on the command line, dropped on the Dock, or DILEMMA_OPEN. */
 function openPath(file: string): void {
-  if (!loaded || loaded.isDestroyed()) {
-    waiting.push(file)
-    return
-  }
-  const window = loaded
-  void allow(file).then(
-    (opened) => window.webContents.send(Channels.openFile, opened),
-    (error: unknown) => console.error(error),
+  whenLoaded(
+    (window) =>
+      void allow(file).then(
+        (opened) => window.webContents.send(Channels.openFile, opened),
+        (error: unknown) => console.error(error),
+      ),
+  )
+}
+
+/** Open a saved project in the window, as the user opening it would. */
+function openProjectPath(file: string): void {
+  whenLoaded(
+    (window) =>
+      void openProject(file).then(
+        (opened) => window.webContents.send(Channels.openProjectFile, opened),
+        (error: unknown) => console.error(error),
+      ),
   )
 }
 
@@ -196,7 +261,7 @@ function createWindow(): BrowserWindow {
   })
   window.webContents.once('did-finish-load', () => {
     loaded = window
-    for (const file of waiting.splice(0)) openPath(file)
+    for (const run of waiting.splice(0)) run(window)
   })
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith('https://')) void shell.openExternal(url)
@@ -205,7 +270,7 @@ function createWindow(): BrowserWindow {
   window.webContents.on('will-navigate', (event) => event.preventDefault())
 
   let crashed = false
-  let asking = false
+  let closing: Promise<boolean> | null = null
   let mayClose = false
   window.webContents.on('render-process-gone', () => {
     crashed = true
@@ -214,21 +279,29 @@ function createWindow(): BrowserWindow {
   window.webContents.on('did-start-loading', () => {
     crashed = false
     unsaved.delete(window.webContents)
+    openProjects.delete(window.webContents)
   })
+  const close = (): Promise<boolean> =>
+    (closing ??= confirmClose(window, crashed)
+      .catch((error: unknown) => {
+        console.error(error)
+        return false
+      })
+      .then((confirmed) => {
+        closing = null
+        if (confirmed) {
+          mayClose = true
+          window.close()
+        }
+        return confirmed
+      }))
+  closers.set(window, close)
   window.on('close', (event) => {
     if (mayClose) return
     event.preventDefault()
-    if (asking) return
-    asking = true
-    void confirmClose(window, crashed).then((close) => {
-      asking = false
-      if (!close) {
-        quitting = false
-        return
-      }
-      mayClose = true
-      if (quitting) app.quit()
-      else window.close()
+    void close().then((closed) => {
+      if (!closed) quitting = false
+      else if (quitting) app.quit()
     })
   })
 
@@ -254,7 +327,25 @@ function buildMenu(): void {
   const isMac = process.platform === 'darwin'
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
-      ...(isMac ? [{ role: 'appMenu' as const }] : []),
+      ...(isMac
+        ? [
+            {
+              label: app.name,
+              submenu: [
+                { role: 'about' as const },
+                updater.menuItem(),
+                { type: 'separator' as const },
+                { role: 'services' as const },
+                { type: 'separator' as const },
+                { role: 'hide' as const },
+                { role: 'hideOthers' as const },
+                { role: 'unhide' as const },
+                { type: 'separator' as const },
+                { role: 'quit' as const },
+              ],
+            },
+          ]
+        : []),
       {
         label: 'File',
         submenu: [
@@ -319,6 +410,7 @@ function buildMenu(): void {
         ],
       },
       { role: 'windowMenu' },
+      ...(isMac ? [] : [{ label: 'Help', submenu: [updater.menuItem()] }]),
     ]),
   )
 }
@@ -341,8 +433,8 @@ app.on('open-file', (event, file) => {
   openPath(file)
 })
 const initial = process.env['DILEMMA_OPEN']
-if (initial) waiting.push(initial)
-waiting.push(...filesIn(process.argv.slice(app.isPackaged ? 1 : 2)))
+if (initial) openPath(initial)
+filesIn(process.argv.slice(app.isPackaged ? 1 : 2)).forEach(openPath)
 
 void app.whenReady().then(() => {
   protocol.handle(ASSET_SCHEME, async (request) => {
@@ -457,6 +549,10 @@ void app.whenReady().then(() => {
     const file = typeof current === 'string' && projectFiles.has(current) ? current : null
     recovery.keep(doc, file).catch((error: unknown) => console.error(error))
   })
+  ipcMain.on(Channels.projectPath, (event, file: unknown) => {
+    if (typeof file === 'string' && projectFiles.has(file)) openProjects.set(event.sender, file)
+    else openProjects.delete(event.sender)
+  })
   ipcMain.on(Channels.dirty, (event, dirty: unknown) => {
     if (dirty === true) unsaved.add(event.sender)
     else unsaved.delete(event.sender)
@@ -508,8 +604,11 @@ void app.whenReady().then(() => {
 
   buildMenu()
   createWindow()
+  void projectsToReopen().then((files) => files.forEach(openProjectPath))
+  updater.start()
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+    // (not while the windows close to restart into an update)
+    if (!updater.restarting && BrowserWindow.getAllWindows().length === 0) createWindow()
   })
 })
 

@@ -20,6 +20,8 @@ export const Channels = {
   discardRecovery: 'dilemma:discard-recovery',
   saveBeforeClose: 'dilemma:save-before-close',
   savedBeforeClose: 'dilemma:saved-before-close',
+  projectPath: 'dilemma:project-path',
+  openProjectFile: 'dilemma:open-project-file',
 } as const
 
 export type MenuAction =
@@ -79,6 +81,10 @@ export interface DilemmaBridge {
   onMenu(listener: (action: MenuAction) => void): () => void
   /** Files the main process asks the window to open, such as DILEMMA_OPEN at launch. */
   onOpenFile(listener: (file: OpenedFile) => void): () => void
+  /** Projects the main process asks the window to open, such as the one open before an update. */
+  onOpenProject(listener: (project: OpenedProject) => void): () => void
+  /** Tell the main process which project file the window has open, so an update can reopen it. */
+  setProjectPath(path: string | null): void
   /** Keep unsaved work in the app's recovery file. Never writes the project file. */
   autosave(document: DilemmaDocument, path: string | null): void
   /** Tell the window whether there is unsaved work, so closing it asks first. */

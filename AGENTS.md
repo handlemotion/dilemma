@@ -52,3 +52,8 @@ There are five packages under `packages/`, and a package only imports the ones b
 - Keep required third-party license notices with distributed assets and dependencies.
 - Blender runs as a separate command-line process. Don't copy its code in.
 - The Maya bridge lives in its own folder and links nothing from Autodesk's SDK into the app.
+
+## Secrets
+
+- Secrets live in Doppler, project `dilemma`, config `ci`, which syncs them to the repository's Actions secrets. Add or change a secret in Doppler, never in GitHub, and read what exists with `doppler secrets --project dilemma --config ci --only-names`. `CENTRAL_LICENSE_KEY` is the one plain repository secret.
+- The release workflow signs and notarizes with `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_ID`, `APPLE_PASSWORD` and `APPLE_TEAM_ID` from Doppler.

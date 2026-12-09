@@ -177,6 +177,16 @@ jobs:
           done
           hdiutil verify "Dilemma-$VERSION-mac-arm64.dmg"
           hdiutil verify "Dilemma-$VERSION-mac-x64.dmg"
+          # The zips are what installed copies update from: each has to unpack to a valid app.
+          for arch in arm64 x64; do
+            unpacked="$RUNNER_TEMP/update-$arch"
+            ditto -x -k "Dilemma-$VERSION-mac-$arch.zip" "$unpacked"
+            codesign --verify --deep --strict "$unpacked/Dilemma.app"
+            [ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$unpacked/Dilemma.app/Contents/Info.plist")" = "$VERSION" ]
+          done
+
+      - name: Write the update feeds
+        run: node packages/app/scripts/update-feeds.mjs "$VERSION" packages/app/release/distribution
 
       - name: Publish the release
         if: env.UNSIGNED != 'true'
@@ -193,7 +203,11 @@ jobs:
           gh release create "v$VERSION" --draft --target "$GITHUB_SHA" --title "$title" --notes-file "$RUNNER_TEMP/notes.md" \
             "${channel_args[@]}" \
             "packages/app/release/distribution/Dilemma-$VERSION-mac-arm64.dmg#Apple Silicon" \
-            "packages/app/release/distribution/Dilemma-$VERSION-mac-x64.dmg#Intel"
+            "packages/app/release/distribution/Dilemma-$VERSION-mac-x64.dmg#Intel" \
+            "packages/app/release/distribution/Dilemma-$VERSION-mac-arm64.zip#Update for Apple Silicon" \
+            "packages/app/release/distribution/Dilemma-$VERSION-mac-x64.zip#Update for Intel" \
+            packages/app/release/distribution/update-mac-arm64.json \
+            packages/app/release/distribution/update-mac-x64.json
           gh release edit "v$VERSION" --draft=false "${channel_args[@]}"
 
       - name: Draft a test pre-release

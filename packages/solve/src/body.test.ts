@@ -329,6 +329,71 @@ describe('any number of limbs', () => {
       for (let axis = 0; axis < 3; axis++) expect(foot[axis]).toBeCloseTo(feet[index]![axis]!, 4)
     })
   })
+
+  it('pulls the hips back down to ten planted feet, the same on a fresh or a reused pose', () => {
+    // Ten legs under the hips, more than a step tries every set of limbs for.
+    const count = 10
+    const many: [parent: number, translation: Vec3][] = [[-1, [0, 0.6, 0]]]
+    for (let leg = 0; leg < count; leg++) {
+      const angle = (leg / count) * 2 * Math.PI
+      many.push([0, [0.3 * Math.cos(angle), 0, 0.3 * Math.sin(angle)]])
+      many.push([many.length - 1, [0, -0.3, 0.05]], [many.length, [0, -0.28, -0.05]])
+    }
+    const insect: Skeleton = {
+      joints: many.map(([parent, translation], index) => ({
+        parent,
+        id: String(index),
+        name: String(index),
+        rest: { translation, rotation: [...identity], scale: [1, 1, 1] },
+      })),
+    }
+    const ids = Array.from({ length: count }, (_, leg) => `leg${leg}`)
+    const compiled = compileSkeleton(insect, {
+      confirmed: true,
+      components: [
+        { id: 'spine', type: 'spine', name: 'Spine', joints: [0] },
+        ...ids.map((id, leg) => ({
+          id,
+          type: 'limb' as const,
+          name: id,
+          joints: [1 + leg * 3, 2 + leg * 3, 3 + leg * 3],
+          end: 'foot' as const,
+        })),
+      ],
+    })
+    const rest = createPose(compiled)
+    solvePose(compiled, null, 0, rest)
+    const planted = ids.map((_, leg) => {
+      const out: Vec3 = [0, 0, 0]
+      jointPosition(rest, 3 + leg * 3, out)
+      return out
+    })
+    // The hips keyed well above what the legs reach.
+    const clip = compileClip(
+      {
+        ...base,
+        controls: { 'spine/hips': { frames: [0], values: [0, 0.9, 0] } },
+        pins: Object.fromEntries(
+          ids.map((id, leg) => [`${id}/ik`, { position: planted[leg]!, rotation: [...identity] }]),
+        ),
+      },
+      compiled,
+    )
+    const pose = createPose(compiled)
+    solvePose(compiled, clip, 0, pose)
+    const hips: Vec3 = [0, 0, 0]
+    jointPosition(pose, 0, hips)
+    expect(hips[1]).toBeLessThan(0.65)
+    planted.forEach((at, leg) => {
+      const foot: Vec3 = [0, 0, 0]
+      jointPosition(pose, 3 + leg * 3, foot)
+      expect(Math.hypot(...foot.map((v, axis) => v - at[axis]!))).toBeLessThan(1e-3)
+    })
+    const reused = createPose(compiled)
+    solvePose(compiled, compileClip(base, compiled), 0, reused)
+    solvePose(compiled, clip, 0, reused)
+    expect(Array.from(reused.world)).toEqual(Array.from(pose.world))
+  })
 })
 
 /** Both feet pinned where they rest. */
@@ -349,7 +414,10 @@ function reaching(skeleton: CompiledSkeleton, reach: Vec3, tracks: JointTrack[] 
   )
 }
 /** The joints the body solve moves: the hips and the spine and shoulder pivots. */
-const bodyJoints = (skeleton: CompiledSkeleton) => [skeleton.controls[skeleton.hips]!, ...skeleton.bodyJoints]
+const bodyJoints = (skeleton: CompiledSkeleton) => [
+  skeleton.controls[skeleton.hips]!,
+  ...skeleton.bodyJoints,
+]
 const localOf = (values: Float64Array, joint: number) =>
   values.slice(joint * LOCAL_STRIDE, (joint + 1) * LOCAL_STRIDE)
 function largestDifference(a: Float64Array, b: Float64Array) {
@@ -423,10 +491,7 @@ describe('the body solve', () => {
     const pose = createPose(skeleton)
     solvePose(
       skeleton,
-      compileClip(
-        { ...base, controls: { 'arm.R/ik': { frames: [0], values: reach } } },
-        skeleton.count,
-      ),
+      compileClip({ ...base, controls: { 'arm.R/ik': { frames: [0], values: reach } } }, skeleton),
       0,
       pose,
     )
@@ -461,7 +526,7 @@ describe('the body solve', () => {
         skeleton,
         compileClip(
           { ...base, controls: { 'arm.R/ik': { frames: [0], values: [...reach] } } },
-          skeleton.count,
+          skeleton,
         ),
         0,
         pose,

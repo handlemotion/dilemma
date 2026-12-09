@@ -105,6 +105,19 @@ export interface Pose {
     gradient: Float64Array
     /** The step's matrix solved against each targeted limb's derivatives. */
     columns: Float64Array
+    /** Per-limb scratch for the step's complementarity problem, sized for the rig's limbs. */
+    limbs: {
+      aims: Float64Array
+      probeAims: Float64Array
+      sides: Float64Array
+      targeted: Int32Array
+      coupling: Float64Array
+      linearized: Float64Array
+      force: Float64Array
+      best: Float64Array
+      pushes: Float64Array
+      small: Float64Array
+    }
     point: Float64Array
     rotation: Float64Array
   }
@@ -322,6 +335,18 @@ export function createPose(skeleton: CompiledSkeleton): Pose {
       normal: new Float64Array(parameters * parameters),
       gradient: new Float64Array(parameters),
       columns: new Float64Array(skeleton.effectors.length * parameters),
+      limbs: {
+        aims: new Float64Array(skeleton.effectors.length * 3),
+        probeAims: new Float64Array(skeleton.effectors.length * 3),
+        sides: new Float64Array(skeleton.effectors.length),
+        targeted: new Int32Array(skeleton.effectors.length),
+        coupling: new Float64Array(skeleton.effectors.length ** 2),
+        linearized: new Float64Array(skeleton.effectors.length),
+        force: new Float64Array(skeleton.effectors.length),
+        best: new Float64Array(skeleton.effectors.length),
+        pushes: new Float64Array(skeleton.effectors.length),
+        small: new Float64Array(skeleton.effectors.length ** 2),
+      },
       point: new Float64Array(3),
       rotation: new Float64Array(4),
     },

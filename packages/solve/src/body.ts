@@ -1,7 +1,4 @@
 import { hypotInto, limbRoot } from '@dilemma/core'
-
-/** Limb slots in the shared scratch below. */
-const LIMB_SLOTS = 16
 import { multiplyQuaternion, toParentSpace } from './limb.ts'
 import { LOCAL_STRIDE, WORLD_STRIDE, type CompiledSkeleton, type Pose } from './skeleton.ts'
 
@@ -23,6 +20,7 @@ import { LOCAL_STRIDE, WORLD_STRIDE, type CompiledSkeleton, type Pose } from './
 export function solveBody(skeleton: CompiledSkeleton, pose: Pose, updateWorld: UpdateWorld): void {
   const hips = skeleton.hips < 0 ? -1 : skeleton.controls[skeleton.hips]!
   if (hips < 0 || !anyWeight(pose.targetWeights)) return
+  bindLimbScratch(pose)
   reachCost(skeleton, pose, pose.body.errors, aims, 1)
   // Exactly zero, not small: a small error gets a small correction, so the answer stays continuous.
   if (scalars[COST] === 0) return
@@ -111,20 +109,32 @@ const difference = new Float64Array(3)
  * Per limb, the vector from its root to its target in its parent's space and in limb lengths, at
  * the pose and at a probe.
  */
-const aims = new Float64Array(LIMB_SLOTS * 3)
-const probeAims = new Float64Array(LIMB_SLOTS * 3)
+let aims: Float64Array = new Float64Array(0)
+let probeAims: Float64Array = new Float64Array(0)
 /** Per limb, 1 when its target is measured against the far end of its reach, -1 the near end. */
-const sides = new Float64Array(LIMB_SLOTS)
+let sides: Float64Array = new Float64Array(0)
 /** The targeted limbs, in order, and how many there are. */
-const targeted = new Int32Array(LIMB_SLOTS)
+let targeted: Int32Array = new Int32Array(0)
 /** The step's complementarity problem over the targeted limbs: its matrix, right side and answers. */
-const coupling = new Float64Array(LIMB_SLOTS * LIMB_SLOTS)
-const linearized = new Float64Array(LIMB_SLOTS)
-const force = new Float64Array(LIMB_SLOTS)
-const best = new Float64Array(LIMB_SLOTS)
+let coupling: Float64Array = new Float64Array(0)
+let linearized: Float64Array = new Float64Array(0)
+let force: Float64Array = new Float64Array(0)
+let best: Float64Array = new Float64Array(0)
 /** Each limb's push back into reach in the last step, the damping's estimate of it at the answer. */
-const pushes = new Float64Array(LIMB_SLOTS)
-const small = new Float64Array(LIMB_SLOTS * LIMB_SLOTS)
+let pushes: Float64Array = new Float64Array(0)
+let small: Float64Array = new Float64Array(0)
+/**
+ * Up to this many targeted limbs, a step tries every set of limbs out of reach and keeps the
+ * consistent one. Past it, the 2^n sets cost too much, and projected Gauss-Seidel solves the
+ * same complementarity problem in SWEEPS passes.
+ */
+const EXACT_LIMBS = 8
+const SWEEPS = 64
+
+/** Point the per-limb scratch above at this pose's, which is sized for its rig's limbs. */
+function bindLimbScratch({ body: { limbs } }: Pose): void {
+  ;({ aims, probeAims, sides, targeted, coupling, linearized, force, best, pushes, small } = limbs)
+}
 
 /** Whether any limb has a target to reach. A loop, since a callback would allocate per solve. */
 export function anyWeight(weights: Float64Array): boolean {
@@ -411,6 +421,19 @@ function hinge(pose: Pose): void {
       coupling[b * limbs + a] = sum
     }
   }
+  if (limbs > EXACT_LIMBS) {
+    gaussSeidel(limbs, weights)
+    best.set(force)
+  } else enumerate(limbs, weights)
+  pushes.fill(0)
+  for (let a = 0; a < limbs; a++) {
+    pushes[targeted[a]!] = best[a]!
+    for (let i = 0; i < count; i++) delta[i] = delta[i]! - best[a]! * columns[a * count + i]!
+  }
+}
+
+/** Try every set of limbs out of reach, and keep the most consistent answer in `best`. */
+function enumerate(limbs: number, weights: Float64Array): void {
   let least = Infinity
   best.fill(0)
   for (let mask = 0; mask < 1 << limbs; mask++) {
@@ -429,10 +452,23 @@ function hinge(pose: Pose): void {
       best.set(force)
     }
   }
-  pushes.fill(0)
-  for (let a = 0; a < limbs; a++) {
-    pushes[targeted[a]!] = best[a]!
-    for (let i = 0; i < count; i++) delta[i] = delta[i]! - best[a]! * columns[a * count + i]!
+}
+
+/**
+ * The pushes for many targeted limbs: projected Gauss-Seidel on the complementarity problem
+ * the sets in `enumerate` solve, (W⁻¹ + G D⁻¹ Gᵀ) y ≥ `linearized`, y ≥ 0, one of each tight
+ * per limb. The matrix is positive definite, so the sweeps converge, and a fixed number of them
+ * keeps the answer deterministic and continuous.
+ */
+function gaussSeidel(limbs: number, weights: Float64Array): void {
+  force.fill(0)
+  for (let sweep = 0; sweep < SWEEPS; sweep++) {
+    for (let a = 0; a < limbs; a++) {
+      const diagonal = coupling[a * limbs + a]! + 1 / weights[targeted[a]!]!
+      let residual = -linearized[a]! + force[a]! / weights[targeted[a]!]!
+      for (let b = 0; b < limbs; b++) residual += coupling[a * limbs + b]! * force[b]!
+      force[a] = Math.max(0, force[a]! - residual / diagonal)
+    }
   }
 }
 

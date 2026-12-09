@@ -82,8 +82,42 @@ export interface Pose {
   pinWeights: Float64Array
   body: {
     parameters: Float64Array
+    /** Each parameter's range: the most it moves either way. */
+    limits: Float64Array
     errors: Float64Array
     probe: Float64Array
+    /** The reach errors' derivatives, one row of parameters per limb. */
+    jacobian: Float64Array
+    /** Each limb's root-to-target vector's derivatives, three rows of parameters per limb. */
+    aimJacobian: Float64Array
+    /** The step's damping of the limb roots' motion, a square of parameters. */
+    damping: Float64Array
+    /** 1 for a parameter that moves freely in a step, 0 for one held at a value. */
+    free: Float64Array
+    /** Where a step moves each parameter, in units of its range. */
+    delta: Float64Array
+    /** The parameters where a step starts. */
+    start: Float64Array
+    /** The step's answer so far, inside every parameter's range, in units of its range. */
+    feasible: Float64Array
+    /** The step's regularized matrix, then its Cholesky factor. */
+    normal: Float64Array
+    gradient: Float64Array
+    /** The step's matrix solved against each targeted limb's derivatives. */
+    columns: Float64Array
+    /** Per-limb scratch for the step's complementarity problem, sized for the rig's limbs. */
+    limbs: {
+      aims: Float64Array
+      probeAims: Float64Array
+      sides: Float64Array
+      targeted: Int32Array
+      coupling: Float64Array
+      linearized: Float64Array
+      force: Float64Array
+      best: Float64Array
+      pushes: Float64Array
+      small: Float64Array
+    }
     point: Float64Array
     rotation: Float64Array
   }
@@ -276,6 +310,7 @@ function probes(parents: Int32Array, hips: number, limbTips: Int32Array, bodyJoi
 }
 
 export function createPose(skeleton: CompiledSkeleton): Pose {
+  const parameters = (skeleton.bodyJoints.length + 1) * 3
   return {
     local: new Float64Array(skeleton.count * LOCAL_STRIDE),
     world: new Float64Array(skeleton.count * WORLD_STRIDE),
@@ -286,9 +321,32 @@ export function createPose(skeleton: CompiledSkeleton): Pose {
     pinTransforms: skeleton.effectors.map(() => new Float64Array(7)),
     pinWeights: new Float64Array(skeleton.effectors.length),
     body: {
-      parameters: new Float64Array((skeleton.bodyJoints.length + 1) * 3),
+      parameters: new Float64Array(parameters),
+      limits: new Float64Array(parameters),
       errors: new Float64Array(skeleton.effectors.length),
       probe: new Float64Array(skeleton.effectors.length),
+      jacobian: new Float64Array(skeleton.effectors.length * parameters),
+      aimJacobian: new Float64Array(skeleton.effectors.length * 3 * parameters),
+      damping: new Float64Array(parameters * parameters),
+      free: new Float64Array(parameters),
+      delta: new Float64Array(parameters),
+      start: new Float64Array(parameters),
+      feasible: new Float64Array(parameters),
+      normal: new Float64Array(parameters * parameters),
+      gradient: new Float64Array(parameters),
+      columns: new Float64Array(skeleton.effectors.length * parameters),
+      limbs: {
+        aims: new Float64Array(skeleton.effectors.length * 3),
+        probeAims: new Float64Array(skeleton.effectors.length * 3),
+        sides: new Float64Array(skeleton.effectors.length),
+        targeted: new Int32Array(skeleton.effectors.length),
+        coupling: new Float64Array(skeleton.effectors.length ** 2),
+        linearized: new Float64Array(skeleton.effectors.length),
+        force: new Float64Array(skeleton.effectors.length),
+        best: new Float64Array(skeleton.effectors.length),
+        pushes: new Float64Array(skeleton.effectors.length),
+        small: new Float64Array(skeleton.effectors.length ** 2),
+      },
       point: new Float64Array(3),
       rotation: new Float64Array(4),
     },

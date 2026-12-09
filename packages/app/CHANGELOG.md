@@ -1,5 +1,11 @@
 # @dilemma/app
 
+## 2026.1.1
+
+### Improved and fixed
+
+- Dilemma updates itself: **Dilemma > Check for Updates…** finds the newest release, which downloads in the background and installs when you quit, and **Restart to Update…** installs it right away and opens the project you had open again. ([#84](https://github.com/handlemotion/dilemma/pull/84))
+
 ## 2026.1.0
 
 ### New

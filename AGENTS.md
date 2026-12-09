@@ -55,5 +55,4 @@ There are five packages under `packages/`, and a package only imports the ones b
 
 ## Secrets
 
-- Secrets live in Doppler, project `dilemma`, config `ci`, which syncs them to the repository's Actions secrets. Add or change a secret in Doppler, never in GitHub, and read what exists with `doppler secrets --project dilemma --config ci --only-names`. `CENTRAL_LICENSE_KEY` is the one plain repository secret.
-- The release workflow signs and notarizes with `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_ID`, `APPLE_PASSWORD` and `APPLE_TEAM_ID` from Doppler.
+- Secrets live in Doppler, project `dilemma`, config `ci`, which syncs them to the repository's Actions secrets. Add or change a secret in Doppler, never in GitHub, and read what exists with `doppler secrets --project dilemma --config ci --only-names`.- The release workflow signs and notarizes with `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_ID`, `APPLE_PASSWORD` and `APPLE_TEAM_ID` from Doppler, and installs the licensed icons with `CENTRAL_LICENSE_KEY`.

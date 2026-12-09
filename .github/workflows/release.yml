@@ -7,12 +7,12 @@ name: Release macOS
 #      silicon and Intel disk images, signs and notarizes them, checks them the way Gatekeeper does, and publishes v<version>.
 # Every release is an alpha pre-release until Dilemma has a stable one: set CHANNEL below to stable then.
 #
-# Signing secrets come from Doppler (project dilemma, config ci), which syncs them to this repository's Actions secrets:
+# Release secrets come from Doppler (project dilemma, config ci), which syncs them to this repository's Actions secrets:
 #   APPLE_CERTIFICATE            base64 of the Developer ID Application .p12
 #   APPLE_CERTIFICATE_PASSWORD   its password
 #   APPLE_ID, APPLE_PASSWORD     an Apple ID and an app-specific password, for notarization
 #   APPLE_TEAM_ID
-# CENTRAL_LICENSE_KEY, for the licensed toolbar icons, is a plain repository secret.
+#   CENTRAL_LICENSE_KEY          the Central Icons license, for the licensed toolbar icons
 # Run this by hand to retry the current version's release, or with `unsigned` for an ad hoc signed test build.
 on:
   push:

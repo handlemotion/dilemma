@@ -1,16 +1,27 @@
 name: Release macOS
 
+# The release flow, on every push to main (README, "Releasing"):
+#   1. Pull requests add changesets (`pnpm changeset`). While any are on main, this keeps one pull request open,
+#      "Release Dilemma", that applies them: the version in packages/app/package.json and packages/app/CHANGELOG.md.
+#   2. Merging that pull request puts a version on main with no published GitHub release, so this builds the Apple
+#      silicon and Intel disk images, signs and notarizes them, checks them the way Gatekeeper does, and publishes v<version>.
+#
+# Signing secrets come from Doppler (project dilemma, config ci), which syncs them to this repository's Actions secrets:
+#   APPLE_CERTIFICATE            base64 of the Developer ID Application .p12
+#   APPLE_CERTIFICATE_PASSWORD   its password
+#   APPLE_ID, APPLE_PASSWORD     an Apple ID and an app-specific password, for notarization
+#   APPLE_TEAM_ID
+# CENTRAL_LICENSE_KEY, for the licensed toolbar icons, is a plain repository secret.
+# Run this by hand to retry the current version's release, or with `unsigned` for an ad hoc signed test build.
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
-      release_type:
-        description: Version bump
-        type: choice
-        required: true
-        default: routine
-        options:
-          - routine
-          - major
+      unsigned:
+        description: Ad hoc signed test build in a draft pre-release; never published
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -20,81 +31,168 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  check:
-    if: github.ref == 'refs/heads/main'
-    uses: ./.github/workflows/ci.yml
-    secrets:
-      CENTRAL_LICENSE_KEY: ${{ secrets.CENTRAL_LICENSE_KEY }}
-
-  release:
-    needs: check
-    runs-on: macos-latest
-    timeout-minutes: 45
+  release-pr:
+    name: Open or update the release pull request
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
-      contents: write
+      contents: write # push the release branch
+      pull-requests: write # open the release pull request
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
           cache: pnpm
-      - name: Calculate release version
-        id: version
+      - run: pnpm install --frozen-lockfile
+      - uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
         env:
-          RELEASE_TYPE: ${{ inputs.release_type }}
-        run: node scripts/release-version.mjs "$RELEASE_TYPE" >> "$GITHUB_OUTPUT"
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # @changesets/changelog-github links each change to its pull request
+        with:
+          version-script: pnpm release:version
+          commit-message: Release Dilemma
+          pr-title: Release Dilemma
+
+  unreleased:
+    name: Is this version released?
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      release: ${{ steps.version.outputs.release }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UNSIGNED: ${{ github.event_name == 'workflow_dispatch' && inputs.unsigned }}
+        run: |
+          version="$(node -p 'require("./packages/app/package.json").version')"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          # A published release means this version shipped. A draft is a run that failed half way, so build again.
+          draft="$(gh release view "v$version" --json isDraft --jq .isDraft 2>/dev/null || echo missing)"
+          if [ "$UNSIGNED" = "true" ] || [ "$draft" != "false" ]; then echo "release=true" >> "$GITHUB_OUTPUT"
+          else echo "release=false" >> "$GITHUB_OUTPUT"; echo "Dilemma $version is already released."; fi
+
+  check:
+    needs: unreleased
+    if: needs.unreleased.outputs.release == 'true'
+    uses: ./.github/workflows/ci.yml
+    secrets:
+      CENTRAL_LICENSE_KEY: ${{ secrets.CENTRAL_LICENSE_KEY }}
+
+  release:
+    name: Build and publish Dilemma ${{ needs.unreleased.outputs.version }}
+    needs: [unreleased, check]
+    runs-on: macos-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write # create the release and upload its assets
+    env:
+      VERSION: ${{ needs.unreleased.outputs.version }}
+      UNSIGNED: ${{ github.event_name == 'workflow_dispatch' && inputs.unsigned }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Require the signing secrets
+        if: env.UNSIGNED != 'true'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          CENTRAL_LICENSE_KEY: ${{ secrets.CENTRAL_LICENSE_KEY }}
+        run: |
+          missing=""
+          for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID CENTRAL_LICENSE_KEY; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then echo "::error::missing repository secrets:$missing (Doppler project dilemma, config ci)"; exit 1; fi
+
       - run: pnpm install --frozen-lockfile
         env:
           CENTRAL_LICENSE_KEY: ${{ secrets.CENTRAL_LICENSE_KEY }}
       - name: Verify licensed icons are installed for release
+        if: env.UNSIGNED != 'true'
         run: test -f packages/app/central-icons/node_modules/.licensed
-      - name: Build macOS disk images
+
+      - name: Read the release notes
+        id: notes
+        if: env.UNSIGNED != 'true'
         env:
-          VERSION: ${{ steps.version.outputs.version }}
-          CSC_LINK: ${{ secrets.CSC_LINK }}
-          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case "$(gh release view "v$VERSION" --json isDraft --jq .isDraft 2>/dev/null || echo missing)" in
+            false) echo "::error::Dilemma $VERSION is already released"; exit 1 ;;
+            true) echo "Deleting the draft a failed run left"; gh release delete "v$VERSION" --yes --cleanup-tag ;;
+          esac
+          node scripts/release-notes.mjs "$VERSION" > "$RUNNER_TEMP/notes.md"
+
+      - name: Build, sign and notarize the disk images
+        env:
+          CSC_LINK: ${{ env.UNSIGNED != 'true' && secrets.APPLE_CERTIFICATE || '' }}
+          CSC_KEY_PASSWORD: ${{ env.UNSIGNED != 'true' && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
+          APPLE_ID: ${{ env.UNSIGNED != 'true' && secrets.APPLE_ID || '' }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ env.UNSIGNED != 'true' && secrets.APPLE_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ env.UNSIGNED != 'true' && secrets.APPLE_TEAM_ID || '' }}
         run: |
           builder_args=("--config.extraMetadata.version=$VERSION" "--config.buildVersion=$VERSION")
-          if [[ -n "$CSC_LINK$CSC_KEY_PASSWORD$APPLE_ID$APPLE_APP_SPECIFIC_PASSWORD$APPLE_TEAM_ID" ]]; then
-            : "${CSC_LINK:?Set the Developer ID certificate secret}"
-            : "${APPLE_ID:?Set the Apple ID secret}"
-            : "${APPLE_APP_SPECIFIC_PASSWORD:?Set the notarization password secret}"
-            : "${APPLE_TEAM_ID:?Set the Apple Team ID secret}"
-            builder_args+=(--config.forceCodeSigning=true --config.mac.notarize=true)
-          else
+          if [ "$UNSIGNED" = "true" ]; then
             # Electron Builder treats an empty CSC_LINK as a certificate path.
-            unset CSC_LINK CSC_KEY_PASSWORD
+            unset CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID
             builder_args+=(--config.mac.identity=- --config.mac.hardenedRuntime=false --config.mac.notarize=false)
+          else
+            builder_args+=(--config.forceCodeSigning=true --config.mac.notarize=true)
           fi
           pnpm --filter @dilemma/app run package:release "${builder_args[@]}"
-      - name: Verify macOS packages
+
+      - name: Check the apps the way Gatekeeper does
         working-directory: packages/app/release/distribution
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
         run: |
+          set -euo pipefail
           for app in mac*/Dilemma.app; do
-            codesign --verify --deep --strict "$app"
-            [[ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")" == "$VERSION" ]]
+            codesign --verify --deep --strict --verbose=2 "$app"
+            [ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")" = "$VERSION" ]
+            if [ "$UNSIGNED" != "true" ]; then
+              spctl --assess --type execute --verbose=2 "$app" # source=Notarized Developer ID
+              xcrun stapler validate "$app"
+            fi
           done
           hdiutil verify "Dilemma-$VERSION-mac-arm64.dmg"
           hdiutil verify "Dilemma-$VERSION-mac-x64.dmg"
-      - name: Publish GitHub release
+
+      - name: Publish the release
+        if: env.UNSIGNED != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.version.outputs.version }}
-          PREVIOUS_TAG: ${{ steps.version.outputs.previous_tag }}
         run: |
-          release_args=(--target "$GITHUB_SHA" --title "Dilemma v$VERSION" --generate-notes)
-          if [[ -n "$PREVIOUS_TAG" ]]; then
-            release_args+=(--notes-start-tag "$PREVIOUS_TAG")
-          fi
-          gh release create "v$VERSION" "${release_args[@]}" \
+          # Everything goes up to a draft first, so nobody sees a release without its disk images.
+          gh release create "v$VERSION" --draft --target "$GITHUB_SHA" --title "Dilemma v$VERSION" --notes-file "$RUNNER_TEMP/notes.md" \
+            "packages/app/release/distribution/Dilemma-$VERSION-mac-arm64.dmg#Apple Silicon" \
+            "packages/app/release/distribution/Dilemma-$VERSION-mac-x64.dmg#Intel"
+          gh release edit "v$VERSION" --draft=false --latest
+
+      - name: Draft a test pre-release
+        if: env.UNSIGNED == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "test-$GITHUB_RUN_NUMBER" --draft --prerelease --target "$GITHUB_SHA" \
+            --title "Dilemma test build $GITHUB_RUN_NUMBER" --notes "Ad hoc signed test build of $GITHUB_SHA. Not for release." \
             "packages/app/release/distribution/Dilemma-$VERSION-mac-arm64.dmg#Apple Silicon" \
             "packages/app/release/distribution/Dilemma-$VERSION-mac-x64.dmg#Intel"

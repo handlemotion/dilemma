@@ -1,8 +1,11 @@
 // Applies the pending changesets, then gives the app its calendar version, vYEAR.MAJOR.BATCH.
 // A patch changeset is a routine release and bumps BATCH, a minor one bumps MAJOR and resets BATCH, and
 // the first release of a new UTC year opens it at YEAR.0.1, or YEAR.1.0 when the release is a major one.
+// The new section gets plain group headings and a title on the line under its version, built from the changes'
+// headlines (scripts/changelog.ts). Edit that line in the release pull request to name the release yourself.
 import { execFileSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
+import { titleOf, titleRelease } from './changelog.ts'
 
 const manifest = new URL('../packages/app/package.json', import.meta.url)
 const changelog = new URL('../packages/app/CHANGELOG.md', import.meta.url)
@@ -36,12 +39,13 @@ if (version !== after) {
   writeFileSync(manifest, JSON.stringify(app, null, 2) + '\n')
 }
 // Plain headings for people who use the app, not package bump names.
-writeFileSync(
-  changelog,
+const markdown = titleRelease(
   readFileSync(changelog, 'utf8')
     .replace(`## ${after}`, `## ${version}`)
     .replaceAll('### Major Changes', '### New')
     .replaceAll('### Minor Changes', '### New')
     .replaceAll('### Patch Changes', '### Improved and fixed'),
+  version,
 )
-console.log(`Dilemma ${version}`)
+writeFileSync(changelog, markdown)
+console.log(`Dilemma ${version}: ${titleOf(markdown, version) ?? ''}`)

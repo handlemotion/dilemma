@@ -144,6 +144,7 @@ jobs:
             true) echo "Deleting the draft a failed run left"; gh release delete "v$VERSION" --yes --cleanup-tag ;;
           esac
           node scripts/release-notes.mjs "$VERSION" > "$RUNNER_TEMP/notes.md"
+          echo "title=$(node scripts/release-notes.mjs --title "$VERSION")" >> "$GITHUB_OUTPUT"
 
       - name: Build, sign and notarize the disk images
         env:
@@ -192,9 +193,11 @@ jobs:
         if: env.UNSIGNED != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TITLE: ${{ steps.notes.outputs.title }}
         run: |
           # Everything goes up to a draft first, so nobody sees a release without its disk images.
-          title="Dilemma v$VERSION"
+          # The title is the line under the version in packages/app/CHANGELOG.md.
+          title="Dilemma v$VERSION${RELEASE_TITLE:+: $RELEASE_TITLE}"
           channel_args=(--latest)
           if [ "$CHANNEL" != "stable" ]; then
             title="$title ($CHANNEL)"

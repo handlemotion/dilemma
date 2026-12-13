@@ -1,8 +1,17 @@
 import CameraControls from 'camera-controls'
-import { PerspectiveCamera, Vector3 } from 'three'
+import {
+  Box3,
+  Matrix4,
+  PerspectiveCamera,
+  Quaternion,
+  Raycaster,
+  Sphere,
+  Spherical,
+  Vector2,
+  Vector3,
+  Vector4,
+} from 'three'
 import { describe, expect, it } from 'vitest'
-// Installs three.js into camera-controls.
-import './rig.ts'
 import {
   matchingView,
   metersPerPixel,
@@ -11,6 +20,10 @@ import {
   ViewCameras,
   visibleHalfHeight,
 } from './views.ts'
+
+CameraControls.install({
+  THREE: { Vector2, Vector3, Vector4, Quaternion, Matrix4, Spherical, Box3, Sphere, Raycaster },
+})
 
 // camera-controls keeps a DOMRect of its element; tests run without a DOM.
 globalThis.DOMRect ??= class {

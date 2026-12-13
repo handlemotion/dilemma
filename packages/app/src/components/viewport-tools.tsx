@@ -3,16 +3,7 @@ import { Fragment, type ReactNode } from 'react'
 import { toggleOnionSkin } from '../onion-skin.ts'
 import { COMPOSITION_GRIDS, SHADING_MODES, useUi, type ViewportSettings } from '../ui-store.ts'
 import { ToolTip } from './tool-button.tsx'
-import { VIEW_ANGLES } from '@dilemma/view'
-import {
-  lookFromView,
-  PROJECTION_SHORTCUT,
-  setProjection,
-  VIEW_LABELS,
-  viewCaption,
-  viewShortcut,
-} from '../views.ts'
-import { bridge } from '../bridge.ts'
+import { toggleIsometric } from '../views.ts'
 
 // Artwork © David & Storm GbR – Iconists. Licensed under https://iconists.co/license.
 // Glyphs from @central-icons-react/round-outlined-radius-3-stroke-1.5@1.2.39.
@@ -151,13 +142,16 @@ export function ViewportActions() {
       >
         <Glyph name="focus" />
       </button>
-      <ViewportMenu
-        label="View angle"
-        icon="views"
-        active={settings.viewAngle !== null || settings.projection === 'orthographic'}
+      <button
+        type="button"
+        className={cameraActionClass}
+        aria-label="Isometric view"
+        aria-pressed={settings.viewAngle === 'isometric'}
+        title={settings.viewAngle === 'isometric' ? 'Leave isometric view' : 'Isometric view'}
+        onClick={toggleIsometric}
       >
-        <ViewItems />
-      </ViewportMenu>
+        <Glyph name="views" />
+      </button>
       <ViewportMenu
         label="Viewport guides"
         icon="guides"
@@ -245,67 +239,6 @@ function GuideItems() {
   )
 }
 
-const mac = () => bridge?.platform === 'darwin' || (!bridge && navigator.platform.startsWith('Mac'))
-
-function ViewItems() {
-  const { projection, viewAngle } = useUi((s) => s.viewportSettings)
-  const command = mac() ? '⌘' : 'Ctrl+'
-  return (
-    <>
-      <Menu.RadioGroup
-        aria-label="Projection"
-        value={projection}
-        onValueChange={(value: ViewportSettings['projection']) => setProjection(value)}
-      >
-        {(['perspective', 'orthographic'] as const).map((value) => (
-          <Menu.RadioItem
-            key={value}
-            value={value}
-            className={menuItemClass}
-            data-tinted={projection === value || undefined}
-            closeOnClick
-          >
-            <span className="flex-1">
-              {value === 'perspective' ? 'Perspective' : 'Orthographic'}
-            </span>
-            <MenuShortcut>{PROJECTION_SHORTCUT}</MenuShortcut>
-          </Menu.RadioItem>
-        ))}
-      </Menu.RadioGroup>
-      <Menu.Separator className="shell-menu-separator" />
-      {VIEW_ANGLES.map((angle) => (
-        <Menu.Item
-          key={angle}
-          className={menuItemClass}
-          data-tinted={viewAngle === angle || undefined}
-          onClick={() => lookFromView(angle)}
-          closeOnClick
-        >
-          <span className="flex-1">{VIEW_LABELS[angle]}</span>
-          <MenuShortcut>{viewShortcut(angle, command)}</MenuShortcut>
-        </Menu.Item>
-      ))}
-    </>
-  )
-}
-
-function MenuShortcut({ children }: { children: ReactNode }) {
-  if (!children) return null
-  return <kbd className="ms-4 font-sans text-[11px] text-faint">{children}</kbd>
-}
-
-/** The view's name in the viewport's corner, as Maya and Blender show it. */
-export function ViewCaption() {
-  const { projection, viewAngle, viewCamera } = useUi((s) => s.viewportSettings)
-  const rigSetup = useUi((s) => s.rigSetup)
-  if (viewCamera || rigSetup) return null
-  return (
-    <p className="pointer-events-none absolute bottom-2 left-2.5 m-0 text-[11px] leading-4 text-ink/60 select-none">
-      {viewCaption(viewAngle, projection)}
-    </p>
-  )
-}
-
 function ShadingItems() {
   const shading = useUi((s) => s.viewportSettings.shading)
   const setSettings = useUi((s) => s.setViewportSettings)
@@ -381,7 +314,7 @@ function ViewportMenu({
   children,
 }: {
   label: string
-  icon: 'guides' | 'shading' | 'views'
+  icon: 'guides' | 'shading'
   active?: boolean
   children: ReactNode
 }) {

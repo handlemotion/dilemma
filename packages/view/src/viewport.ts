@@ -104,6 +104,8 @@ export interface ViewportEvents extends TransformEvents {
   cameraMoveStart(characterId: string): void
   /** A drag started turning the free view, so it no longer looks from a named view. */
   viewTurn(): void
+  /** The camera the view draws from turned to this world rotation, for a view cube to follow. */
+  viewRotate(rotation: Quat): void
 }
 
 export interface ViewportMarquee {
@@ -908,6 +910,17 @@ export class Viewport {
     }
   }
 
+  private reported: Quat | null = null
+
+  /** Tell the app when the camera has turned since it was last told. */
+  private reportRotation(): void {
+    const rotation = this.camera.quaternion.toArray() as Quat
+    const last = this.reported
+    if (last && rotation.every((value, axis) => Math.abs(value - last[axis]!) < 1e-6)) return
+    this.reported = rotation
+    this.events.viewRotate(rotation)
+  }
+
   private tick = (now: number) => {
     this.raf = 0
     const start = performance.now()
@@ -923,6 +936,7 @@ export class Viewport {
       }
     }
     this.camera.updateMatrixWorld()
+    this.reportRotation()
     this.last = start
     this.solveAll()
     this.followViewCamera()

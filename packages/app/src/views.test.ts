@@ -6,7 +6,8 @@ import {
   lookFromView,
   setProjection,
   toggleProjection,
-  viewCaption,
+  toggleIsometric,
+  cubeTransform,
   viewShortcut,
 } from './views.ts'
 
@@ -97,11 +98,48 @@ describe('number-pad keys', () => {
   })
 })
 
-describe('labels', () => {
-  it('name the view and its projection', () => {
-    expect(viewCaption('front', 'orthographic')).toBe('Front · Orthographic')
-    expect(viewCaption(null, 'perspective')).toBe('Perspective')
+describe('shortcuts', () => {
+  it('name the number-pad key of each side view', () => {
     expect(viewShortcut('back', '⌘')).toBe('⌘Num 1')
     expect(viewShortcut('isometric', '⌘')).toBeUndefined()
+  })
+})
+
+describe('the isometric toggle', () => {
+  it('looks isometric and flat, then goes back to a free perspective view', () => {
+    toggleIsometric()
+    expect(settings()).toMatchObject({ viewAngle: 'isometric', projection: 'orthographic' })
+    toggleIsometric()
+    expect(settings()).toMatchObject({
+      viewAngle: null,
+      projection: 'perspective',
+      projectionAuto: false,
+    })
+  })
+
+  it('turns isometric from another named view', () => {
+    lookFromView('front')
+    toggleIsometric()
+    expect(settings().viewAngle).toBe('isometric')
+  })
+})
+
+/** Where a cube side's outward direction, in CSS axes, ends up on screen. */
+function onScreen(transform: string, [x, y, z]: number[]) {
+  const m = transform.slice('matrix3d('.length, -1).split(',').map(Number)
+  return [0, 1, 2].map((row) => m[row]! * x! + m[4 + row]! * y! + m[8 + row]! * z!)
+}
+const close = (values: number[]) => values.map((v) => expect.closeTo(v, 5))
+
+describe('the view cube', () => {
+  it('faces the side the camera looks from toward the viewer', () => {
+    // Looking from the front, the front side (CSS +Z) faces out and the top side (CSS -Y) up.
+    expect(onScreen(cubeTransform([0, 0, 0, 1]), [0, 0, 1])).toEqual(close([0, 0, 1]))
+    expect(onScreen(cubeTransform([0, 0, 0, 1]), [0, -1, 0])).toEqual(close([0, -1, 0]))
+    // From the right, the camera turned 90° about Y: the right side (CSS +X) faces out.
+    const half = Math.SQRT1_2
+    expect(onScreen(cubeTransform([0, half, 0, half]), [1, 0, 0])).toEqual(close([0, 0, 1]))
+    // From the top, the camera tipped down 90° about X: the top side faces out.
+    expect(onScreen(cubeTransform([-half, 0, 0, half]), [0, -1, 0])).toEqual(close([0, 0, 1]))
   })
 })

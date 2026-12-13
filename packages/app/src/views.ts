@@ -1,3 +1,4 @@
+import type { Quat } from '@dilemma/core'
 import type { Projection, ViewAngle } from '@dilemma/view'
 import { useUi } from './ui-store.ts'
 
@@ -93,8 +94,54 @@ export function handleViewKey(event: KeyboardEvent): boolean {
   return true
 }
 
-/** What the corner of the viewport says about the view: "Front · Orthographic". */
-export function viewCaption(angle: ViewAngle | null, projection: Projection): string {
-  const name = projection === 'orthographic' ? 'Orthographic' : 'Perspective'
-  return angle ? `${VIEW_LABELS[angle]} · ${name}` : name
+/** Isometric on, or off back to a free perspective view from where it looks now. */
+export function toggleIsometric(): void {
+  const { viewAngle } = useUi.getState().viewportSettings
+  if (viewAngle !== 'isometric') {
+    lookFromView('isometric')
+    return
+  }
+  useUi.getState().setViewportSettings({
+    viewAngle: null,
+    projection: 'perspective',
+    projectionAuto: false,
+  })
+}
+
+type RotationListener = (rotation: Quat) => void
+const rotationListeners = new Set<RotationListener>()
+let lastRotation: Quat = [0, 0, 0, 1]
+
+/**
+ * The view camera's world rotation, as the viewport reports it each time it turns. The view
+ * cube follows it outside React, so turning the view re-renders nothing.
+ */
+export function reportViewRotation(rotation: Quat): void {
+  lastRotation = rotation
+  for (const listener of rotationListeners) listener(rotation)
+}
+
+export function onViewRotation(listener: RotationListener): () => void {
+  rotationListeners.add(listener)
+  listener(lastRotation)
+  return () => rotationListeners.delete(listener)
+}
+
+/**
+ * The cube's CSS transform for a camera's world rotation: the world as the camera sees it,
+ * the inverse rotation, with Y flipped into CSS's downward axis.
+ */
+export function cubeTransform([x, y, z, w]: Quat): string {
+  // The rotation matrix of the inverse, -x -y -z w, row by row.
+  const [a, b, c] = [-x, -y, -z]
+  const r = [
+    [1 - 2 * (b * b + c * c), 2 * (a * b - c * w), 2 * (a * c + b * w)],
+    [2 * (a * b + c * w), 1 - 2 * (a * a + c * c), 2 * (b * c - a * w)],
+    [2 * (a * c - b * w), 2 * (b * c + a * w), 1 - 2 * (a * a + b * b)],
+  ]
+  const flip = [1, -1, 1]
+  const m = (row: number, column: number) => flip[row]! * flip[column]! * r[row]![column]!
+  // matrix3d lists columns.
+  const columns = [0, 1, 2].flatMap((column) => [m(0, column), m(1, column), m(2, column), 0])
+  return `matrix3d(${[...columns, 0, 0, 0, 1].map((v) => +v.toFixed(6)).join(',')})`
 }

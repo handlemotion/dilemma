@@ -12,8 +12,9 @@ import { useUi, type RigSetupDraft } from '../ui-store.ts'
 import { curveEditCommand, type ChannelEdit } from './curve-channels.ts'
 import { RigSetupGuide } from './rig-review.tsx'
 import { ViewportToaster } from './viewport-notice.tsx'
-import { ViewCaption, ViewportGuides } from './viewport-tools.tsx'
-import { leaveNamedView, setViewTurner } from '../views.ts'
+import { ViewCube } from './view-cube.tsx'
+import { ViewportGuides } from './viewport-tools.tsx'
+import { leaveNamedView, reportViewRotation, setViewTurner } from '../views.ts'
 import { syncSkeletonAssets } from '../skeleton-tools.ts'
 
 let current: Viewport | null = null
@@ -173,6 +174,7 @@ export function ViewportPanel() {
         useUi.getState().setPlaying(false)
       },
       viewTurn: leaveNamedView,
+      viewRotate: reportViewRotation,
     })
     current = viewport
     view.current = viewport
@@ -334,7 +336,7 @@ export function ViewportPanel() {
         />
       </div>
       <ViewportGuides />
-      <ViewCaption />
+      <ViewCube />
       {cameraInset && (
         <figure
           aria-label="Camera view"

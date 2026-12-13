@@ -116,7 +116,7 @@ const HAND_RINGS = [0.36, 0.38, 0.46, 0.3]
 const FOOT_RINGS = [0.4, 0.48, 0.62, 0.62]
 
 /** Thin lines tested against depth, so the body hides them like any object in the scene. */
-const strokeMaterial = (color: string, linewidth = 1.75) =>
+const strokeMaterial = (color: string, linewidth = 1.4) =>
   new LineMaterial({ color, linewidth, allowOverride: false })
 
 interface Marker {
@@ -141,7 +141,7 @@ export class PoseControls {
     right: strokeMaterial('#d23c3c'),
     pinned: strokeMaterial('#12816a'),
     warning: strokeMaterial('#d9802a'),
-    selected: strokeMaterial(SELECTION_COLOR, 2.5),
+    selected: strokeMaterial(SELECTION_COLOR, 2.1),
   }
   private geometries = new Map<Shape, LineSegmentsGeometry>()
   private tetherMaterial = new LineBasicMaterial({

@@ -3,10 +3,31 @@ import { Fragment, type ReactNode } from 'react'
 import { toggleOnionSkin } from '../onion-skin.ts'
 import { COMPOSITION_GRIDS, SHADING_MODES, useUi, type ViewportSettings } from '../ui-store.ts'
 import { ToolTip } from './tool-button.tsx'
+import { PROJECTION_SHORTCUT, toggleProjection } from '../views.ts'
 
 // Artwork © David & Storm GbR – Iconists. Licensed under https://iconists.co/license.
 // Glyphs from @central-icons-react/round-outlined-radius-3-stroke-1.5@1.2.39.
 const glyphs = {
+  // Drawn for Dilemma in the same outline style. Orthographic: a cube face on, sides parallel.
+  orthographic: (
+    <path
+      d="M3.75 9.75H14.25V20.25H3.75V9.75ZM9.75 3.75H20.25V14.25M3.75 9.75L9.75 3.75M14.25 9.75L20.25 3.75M14.25 20.25L20.25 14.25"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  ),
+  // Perspective: a cube whose far side shrinks toward the horizon.
+  perspective: (
+    <path
+      d="M3.75 9.75H14.25V20.25H3.75V9.75ZM12.75 3.75H20.25V11.25H12.75V3.75ZM3.75 9.75L12.75 3.75M14.25 9.75L20.25 3.75M14.25 20.25L20.25 11.25"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  ),
   lock: (
     <>
       <path
@@ -89,6 +110,8 @@ const glyphs = {
 }
 
 const cameraActionClass = 'shell-icon shell-toggle size-6 rounded-sm @max-[340px]:size-5'
+/** A rail button for a mode that stays on: its icon shows the state, with no highlight. */
+const cameraIconClass = 'shell-icon size-6 rounded-sm @max-[340px]:size-5'
 
 const menuItemClass = 'shell-menu-item selection-tint gap-1.5'
 
@@ -122,6 +145,21 @@ export function ViewportActions() {
         onClick={() => setSettings({ cameraFrame: !settings.cameraFrame })}
       >
         <Glyph name="focus" />
+      </button>
+      <button
+        type="button"
+        className={cameraIconClass}
+        aria-label="Orthographic"
+        aria-pressed={settings.projection === 'orthographic'}
+        aria-keyshortcuts="Numpad5"
+        title={
+          settings.projection === 'orthographic'
+            ? `Orthographic. Switch to perspective (${PROJECTION_SHORTCUT})`
+            : `Perspective. Switch to orthographic (${PROJECTION_SHORTCUT})`
+        }
+        onClick={toggleProjection}
+      >
+        <Glyph name={settings.projection} />
       </button>
       <ViewportMenu
         label="Viewport guides"

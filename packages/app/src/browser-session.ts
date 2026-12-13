@@ -1,5 +1,5 @@
-import { migrate, primitiveShape, type DilemmaDocument } from '@dilemma/core'
-import { loadCharacter, primitiveAssets } from '@dilemma/io'
+import { hasSourceFile, isAuthoredSkeleton, migrate, type DilemmaDocument } from '@dilemma/core'
+import { loadCharacter, primitiveAssets, skeletonAssets } from '@dilemma/io'
 import { bridge } from './bridge.ts'
 import { editor } from './editor.ts'
 import { useUi } from './ui-store.ts'
@@ -32,7 +32,9 @@ export async function restoreBrowserWorkspace(): Promise<void> {
       const files = new Map(saved.files)
       const restored = await Promise.all(
         document.characters.map(async (character) => {
-          if (primitiveShape(character.source.uri))
+          if (isAuthoredSkeleton(character))
+            return { id: character.id, assets: skeletonAssets(character), file: null }
+          if (!hasSourceFile(character))
             return { id: character.id, assets: primitiveAssets(character), file: null }
           const file = files.get(character.id)
           if (!file) throw new Error(`Missing source for ${character.name}.`)
@@ -62,7 +64,7 @@ export async function restoreBrowserWorkspace(): Promise<void> {
       try {
         const files: SavedWorkspace['files'] = []
         for (const character of doc.characters) {
-          if (primitiveShape(character.source.uri)) continue
+          if (!hasSourceFile(character)) continue
           const file = sourceFiles.get(character.id)
           if (!file) throw new Error(`Missing source for ${character.name}.`)
           files.push([character.id, file])

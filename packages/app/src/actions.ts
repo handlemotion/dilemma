@@ -1,6 +1,7 @@
 import {
   layerTransformClips,
   addCharacter,
+  isAuthoredSkeleton,
   primitiveShape,
   type PrimitiveShape,
   type Skeleton,
@@ -10,6 +11,7 @@ import {
   primitiveAssets,
   exportGlb,
   loadCharacter,
+  skeletonAssets,
   type CharacterAssets,
 } from '@dilemma/io'
 import { compileClip, compileSkeleton, createPose, placeOnParent, solvePose } from '@dilemma/solve'
@@ -200,6 +202,10 @@ export function openProject(
     const assets = new Map<string, CharacterAssets>()
     const characters = await Promise.all(
       doc.characters.map(async (character, i) => {
+        if (isAuthoredSkeleton(character)) {
+          assets.set(character.id, skeletonAssets(character))
+          return character
+        }
         if (primitiveShape(character.source.uri)) {
           assets.set(character.id, primitiveAssets(character))
           return character

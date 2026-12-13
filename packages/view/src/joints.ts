@@ -10,13 +10,17 @@ import {
   LineSegments,
   Matrix4,
   MeshBasicMaterial,
+  OrthographicCamera,
   PerspectiveCamera,
   SphereGeometry,
   Vector3,
 } from 'three'
+import { metersPerPixel } from './views.ts'
 
 const IDLE = new Color('#0c8ce9')
 const SELECTED = new Color('#fab94c')
+/** How big a highlighted joint is drawn, in screen pixels. */
+const PREVIEW_RADIUS = 6
 
 /** Draws a skeleton as dots and parent-child lines, on top of the mesh. */
 export class JointOverlay {
@@ -86,7 +90,7 @@ export class JointOverlay {
     pose: Pose,
     showSkeleton: boolean,
     previewJoints: readonly number[] | undefined,
-    camera: PerspectiveCamera,
+    camera: PerspectiveCamera | OrthographicCamera,
     viewportHeight: number,
   ): void {
     this.group.visible = showSkeleton || Boolean(previewJoints?.length)
@@ -95,13 +99,11 @@ export class JointOverlay {
     this.preview.visible = Boolean(previewJoints?.length)
     const w = pose.world
     if (previewJoints?.length) {
-      const slope = Math.tan((camera.getEffectiveFOV() * Math.PI) / 360)
-      const radiusPerDepth = (2 * slope * 6) / Math.max(1, viewportHeight)
       this.preview.count = previewJoints.length
       for (const [index, joint] of previewJoints.entries()) {
         const offset = joint * WORLD_STRIDE + 12
         const depth = -this.point.fromArray(w, offset).applyMatrix4(camera.matrixWorldInverse).z
-        const radius = Math.max(depth, 0) * radiusPerDepth
+        const radius = PREVIEW_RADIUS * metersPerPixel(camera, depth, viewportHeight)
         this.matrix.makeScale(radius, radius, radius)
         this.matrix.setPosition(this.point.fromArray(w, offset))
         this.preview.setMatrixAt(index, this.matrix)

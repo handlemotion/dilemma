@@ -12,7 +12,10 @@ import { useUi, type RigSetupDraft } from '../ui-store.ts'
 import { curveEditCommand, type ChannelEdit } from './curve-channels.ts'
 import { RigSetupGuide } from './rig-review.tsx'
 import { ViewportToaster } from './viewport-notice.tsx'
+import { ViewCube } from './view-cube.tsx'
 import { ViewportGuides } from './viewport-tools.tsx'
+import { leaveNamedView, reportViewRotation, setViewTurner } from '../views.ts'
+import { syncSkeletonAssets } from '../skeleton-tools.ts'
 
 let current: Viewport | null = null
 
@@ -170,9 +173,12 @@ export function ViewportPanel() {
       cameraMoveStart() {
         useUi.getState().setPlaying(false)
       },
+      viewTurn: leaveNamedView,
+      viewRotate: reportViewRotation,
     })
     current = viewport
     view.current = viewport
+    setViewTurner((angle) => viewport.lookFrom(angle))
     // lets a script drive the viewport when the app is checked without a person
     if (import.meta.env.DEV) Object.assign(window, { __viewport: viewport })
     viewport.setNavigation(navigationOf(usePreferences.getState()))
@@ -248,6 +254,7 @@ export function ViewportPanel() {
       }
       if (showOnion() && (state.doc !== previous.doc || state.playhead !== previous.playhead))
         updateOnionSkins()
+      if (state.doc !== previous.doc) syncSkeletonAssets(state.doc)
       previous = state
       viewport.setState(displayed(state))
     })
@@ -312,6 +319,7 @@ export function ViewportPanel() {
       offUi()
       offPreferences()
       viewport.dispose()
+      setViewTurner(null)
       view.current = null
       current = null
     }
@@ -328,6 +336,7 @@ export function ViewportPanel() {
         />
       </div>
       <ViewportGuides />
+      <ViewCube />
       {cameraInset && (
         <figure
           aria-label="Camera view"

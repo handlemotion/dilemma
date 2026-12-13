@@ -14,6 +14,7 @@ import type {
   TransformMode,
   TransformPreview,
   ViewportDisplay,
+  ViewAngle,
   ViewportMarquee,
 } from '@dilemma/view'
 import type { CharacterAssets } from '@dilemma/io'
@@ -144,6 +145,10 @@ export interface CurveRows {
 }
 
 export interface ViewportSettings extends ViewportDisplay {
+  /** The named view last looked from, until the view is turned. Null for a free angle. */
+  viewAngle: ViewAngle | null
+  /** The projection is orthographic because a named view made it so: turning goes back to perspective. */
+  projectionAuto: boolean
   cameraFrame: boolean
   compositionGrid: 'none' | 'thirds' | 'golden'
 }
@@ -420,6 +425,9 @@ export const useUi = create<UiState>((set) => ({
   viewportSettings: {
     cameraLocked: false,
     viewCamera: null,
+    projection: 'perspective',
+    viewAngle: null,
+    projectionAuto: false,
     floorGrid: true,
     shading: 'materials',
     skeletonInPose: false,

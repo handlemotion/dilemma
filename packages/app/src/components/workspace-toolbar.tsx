@@ -1,10 +1,16 @@
 import type { MenuAction } from '../../electron/ipc.ts'
 import { ToolTipGroup } from './tool-button.tsx'
-import { CreateTools, ExportTools, HistoryTools, TransformTools } from './transform-tools.tsx'
+import {
+  CreateTools,
+  ExportTools,
+  HistoryTools,
+  SkeletonTools,
+  TransformTools,
+} from './transform-tools.tsx'
 
 /**
- * Left to right: manipulate, create, then history and export. Animation tools live in the
- * bar above the timeline.
+ * Rigging and object tools, left to right: manipulate, create, edit joints, then history and
+ * export. Animation tools live in the bar above the timeline.
  */
 export function WorkspaceToolbar({ run }: { run(action: MenuAction): void }) {
   return (
@@ -17,6 +23,7 @@ export function WorkspaceToolbar({ run }: { run(action: MenuAction): void }) {
       <ToolTipGroup>
         <TransformTools />
         <CreateTools />
+        <SkeletonTools />
         <HistoryTools run={run} />
         <ExportTools run={run} />
       </ToolTipGroup>

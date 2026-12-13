@@ -1,14 +1,8 @@
 import { worldRest, type Vec3 } from '@dilemma/core'
 import { useMemo } from 'react'
 import { useEditorState } from '../editor.ts'
-import { ActionIcon, type ActionIconName } from '../icons/action.tsx'
 import {
-  addChildJoint,
-  insertJointAbove,
-  mirrorSelectedJoints,
   moveSelectedJoint,
-  orientSelectedJoints,
-  removeSelectedJoints,
   renameSelectedJoint,
   reparentSelectedJoint,
   skeletonSelection,
@@ -20,8 +14,8 @@ const ROOT = '-1'
 const AXES = ['X', 'Y', 'Z'] as const
 
 /**
- * Joint editing for a skeleton made in Dilemma: the first selected joint's name, parent and
- * place in the world, and the tools that add, split, remove, mirror and orient joints.
+ * The first selected joint of a skeleton made in Dilemma: its name, parent and place in the
+ * world. The joint tools are in the top toolbar.
  */
 export function SkeletonProperties() {
   const state = useEditorState()
@@ -41,44 +35,9 @@ export function SkeletonProperties() {
     ),
   ]
   const position = worlds[index]!.translation
-  const several = joints.length > 1
   return (
     <section aria-label="Skeleton" className="space-y-2 border-t border-line px-2 py-2">
       <h3 className="text-[11px] font-medium text-muted">Skeleton</h3>
-      <div role="group" aria-label="Joint tools" className="flex items-center gap-0.5">
-        <Tool
-          label="Add Joint"
-          tip="Add a joint below this one"
-          icon="addJoint"
-          onClick={addChildJoint}
-        />
-        <Tool
-          label="Insert Joint"
-          tip="Insert a joint halfway up the bone into this one"
-          icon="insertJoint"
-          disabled={joint.parent < 0}
-          onClick={insertJointAbove}
-        />
-        <Tool
-          label="Mirror Joints"
-          tip="Mirror the selected joints and those below to the other side"
-          icon="mirrorJoint"
-          onClick={mirrorSelectedJoints}
-        />
-        <Tool
-          label="Orient Joints"
-          tip="Orient the selected joints and those below: Y down the bone, Z forward"
-          icon="orientJoint"
-          onClick={orientSelectedJoints}
-        />
-        <Tool
-          label={several ? 'Remove Joints' : 'Remove Joint'}
-          tip={several ? 'Remove the selected joints' : 'Remove this joint'}
-          icon="removeChain"
-          disabled={joints.length >= skeleton.joints.length}
-          onClick={removeSelectedJoints}
-        />
-      </div>
       <label className="grid grid-cols-[4rem_1fr] items-center gap-2 text-xs">
         <span className="text-[11px] text-muted">Name</span>
         <input
@@ -128,32 +87,5 @@ export function SkeletonProperties() {
         </div>
       </div>
     </section>
-  )
-}
-
-function Tool({
-  label,
-  tip,
-  icon,
-  disabled,
-  onClick,
-}: {
-  label: string
-  tip: string
-  icon: ActionIconName
-  disabled?: boolean
-  onClick(): void
-}) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      title={tip}
-      disabled={disabled}
-      className="grid size-6 shrink-0 place-items-center rounded-md text-muted hover:bg-raised hover:text-ink disabled:opacity-50"
-      onClick={onClick}
-    >
-      <ActionIcon name={icon} size={14} />
-    </button>
   )
 }

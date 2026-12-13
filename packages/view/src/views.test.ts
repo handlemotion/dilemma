@@ -61,14 +61,6 @@ describe('named views', () => {
     expect(viewDirection('bottom').y).toBeCloseTo(-1, 6)
   })
 
-  it('looks isometric from the front right, 35.26 degrees up, the same angle to every axis', () => {
-    const iso = viewDirection('isometric')
-    const up = (Math.asin(iso.y) * 180) / Math.PI
-    expect(up).toBeCloseTo(35.264, 3)
-    expect(iso.x).toBeCloseTo(iso.y, 12)
-    expect(iso.z).toBeCloseTo(iso.y, 12)
-  })
-
   it('names the view a direction matches, and none for a free angle', () => {
     for (const angle of VIEW_ANGLES) expect(matchingView(viewDirection(angle))).toBe(angle)
     expect(matchingView(new Vector3(0.3, 0.4, 0.8))).toBeNull()

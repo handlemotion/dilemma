@@ -752,7 +752,7 @@ export class Viewport {
     this.rig.frame(sphere)
   }
 
-  /** Look at the same point from a named view: front, a side, top, bottom or isometric. */
+  /** Look at the same point from a named view: front, a side, top or bottom. */
   lookFrom(angle: ViewAngle): void {
     this.invalidate()
     if (this.viewing || this.setupPreview || this.inset) return

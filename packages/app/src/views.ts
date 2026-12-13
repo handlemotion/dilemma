@@ -16,7 +16,6 @@ export const VIEW_LABELS: Record<ViewAngle, string> = {
   left: 'Left',
   top: 'Top',
   bottom: 'Bottom',
-  isometric: 'Isometric',
 }
 
 /**
@@ -44,8 +43,7 @@ export function viewShortcut(angle: ViewAngle, command: string): string | undefi
 export const PROJECTION_SHORTCUT = 'Num 5'
 
 /**
- * Look from a named view. The side, top and bottom views and isometric look flat
- * (orthographic); turning the view afterwards goes back to perspective, unless orthographic
+ * Look from a named view. Every named view looks flat (orthographic); turning the view afterwards goes back to perspective, unless orthographic
  * was already chosen.
  */
 export function lookFromView(angle: ViewAngle): void {
@@ -92,20 +90,6 @@ export function handleViewKey(event: KeyboardEvent): boolean {
   if (!key) return false
   if (!event.repeat) lookFromView(key.angle)
   return true
-}
-
-/** Isometric on, or off back to a free perspective view from where it looks now. */
-export function toggleIsometric(): void {
-  const { viewAngle } = useUi.getState().viewportSettings
-  if (viewAngle !== 'isometric') {
-    lookFromView('isometric')
-    return
-  }
-  useUi.getState().setViewportSettings({
-    viewAngle: null,
-    projection: 'perspective',
-    projectionAuto: false,
-  })
 }
 
 type RotationListener = (rotation: Quat) => void

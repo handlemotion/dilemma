@@ -2,38 +2,30 @@ import type { ViewAngle } from '@dilemma/view'
 import { useEffect, useRef } from 'react'
 import { bridge } from '../bridge.ts'
 import { useUi } from '../ui-store.ts'
-import {
-  cubeTransform,
-  lookFromView,
-  onViewRotation,
-  PROJECTION_SHORTCUT,
-  toggleProjection,
-  VIEW_LABELS,
-  viewShortcut,
-} from '../views.ts'
+import { cubeTransform, lookFromView, onViewRotation, VIEW_LABELS, viewShortcut } from '../views.ts'
 
-const SIZE = 40
+const SIZE = 28
 const HALF = SIZE / 2
 
 /**
  * Each side of the cube: the view it picks, where it sits on the cube in CSS's axes (Y down,
- * Z toward the viewer, so world +Y is CSS -Y), and its axis color, stronger on the + side.
+ * Z toward the viewer, so world +Y is CSS -Y), and its axis color, the bright shade on the
+ * + side and a deep one on the - side, as saturated as the timeline's layer colors.
  */
 const FACES: readonly { angle: ViewAngle; place: string; color: string }[] = [
-  { angle: 'front', place: '', color: 'rgb(62 99 221 / 0.75)' },
-  { angle: 'back', place: 'rotateY(180deg)', color: 'rgb(62 99 221 / 0.35)' },
-  { angle: 'right', place: 'rotateY(90deg)', color: 'rgb(229 72 77 / 0.75)' },
-  { angle: 'left', place: 'rotateY(-90deg)', color: 'rgb(229 72 77 / 0.35)' },
-  { angle: 'top', place: 'rotateX(90deg)', color: 'rgb(70 167 88 / 0.75)' },
-  { angle: 'bottom', place: 'rotateX(-90deg)', color: 'rgb(70 167 88 / 0.35)' },
+  { angle: 'front', place: '', color: '#3d8bff' },
+  { angle: 'back', place: 'rotateY(180deg)', color: '#1f56c9' },
+  { angle: 'right', place: 'rotateY(90deg)', color: '#ff4f4a' },
+  { angle: 'left', place: 'rotateY(-90deg)', color: '#c42b2b' },
+  { angle: 'top', place: 'rotateX(90deg)', color: '#2fd06a' },
+  { angle: 'bottom', place: 'rotateX(-90deg)', color: '#16954a' },
 ]
 
 /**
  * A cube in the viewport's corner that turns with the view. Click a side to look from it.
- * Below it, a switch between perspective and orthographic.
  */
 export function ViewCube() {
-  const { viewAngle, viewCamera, projection } = useUi((s) => s.viewportSettings)
+  const { viewCamera } = useUi((s) => s.viewportSettings)
   const rigSetup = useUi((s) => s.rigSetup)
   const cube = useRef<HTMLDivElement>(null)
   const hidden = Boolean(viewCamera || rigSetup)
@@ -48,13 +40,8 @@ export function ViewCube() {
     bridge?.platform === 'darwin' || (!bridge && navigator.platform.startsWith('Mac'))
       ? '⌘'
       : 'Ctrl+'
-  const orthographic = projection === 'orthographic'
   return (
-    <div
-      role="group"
-      aria-label="View cube"
-      className="absolute top-2 right-2 flex flex-col items-center gap-1"
-    >
+    <div role="group" aria-label="View cube" className="absolute top-1.5 right-1.5">
       {/* Room for the cube turned to a corner, which reaches √3 times its side. */}
       <div
         className="grid place-items-center"
@@ -71,10 +58,13 @@ export function ViewCube() {
                   type="button"
                   aria-label={name}
                   title={shortcut ? `${name} (${shortcut})` : name}
-                  data-tinted={viewAngle === angle || undefined}
-                  className="selection-tint absolute inset-0 rounded-[3px] border border-white/40 brightness-100 transition-[filter] duration-100 hover:brightness-150"
+                  className="absolute inset-0 transition-[filter] duration-100 hover:brightness-125"
                   style={{
                     background: color,
+                    // Square sides meet edge to edge; a faint dark hairline marks each seam.
+                    boxShadow: 'inset 0 0 0 0.5px rgb(0 0 0 / 0.25)',
+                    // Keeps each side's edge inside its layer, so the turned sides draw smooth.
+                    outline: '1px solid transparent',
                     backfaceVisibility: 'hidden',
                     transform: `${place} translateZ(${HALF}px)`,
                   }}
@@ -85,35 +75,6 @@ export function ViewCube() {
           </div>
         </div>
       </div>
-      <button
-        type="button"
-        aria-label="Orthographic"
-        aria-pressed={orthographic}
-        title={`${orthographic ? 'Orthographic' : 'Perspective'}: switch (${PROJECTION_SHORTCUT})`}
-        className="shell-icon shell-toggle size-6 rounded-sm"
-        onClick={toggleProjection}
-      >
-        <svg aria-hidden="true" width={16} height={16} viewBox="0 0 24 24" fill="none">
-          {orthographic ? (
-            <rect
-              x="5.75"
-              y="5.75"
-              width="12.5"
-              height="12.5"
-              rx="1"
-              stroke="currentColor"
-              strokeWidth="1.5"
-            />
-          ) : (
-            <path
-              d="M8.25 5.75H15.75L19.25 18.25H4.75L8.25 5.75Z"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinejoin="round"
-            />
-          )}
-        </svg>
-      </button>
     </div>
   )
 }

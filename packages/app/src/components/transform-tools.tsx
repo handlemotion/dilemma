@@ -2,7 +2,16 @@ import { Menu } from '@base-ui/react/menu'
 import type { TransformMode } from '@dilemma/view'
 import type { MenuAction } from '../../electron/ipc.ts'
 import { addPrimitive } from '../actions.ts'
-import { addHumanoidSkeleton } from '../skeleton-tools.ts'
+import {
+  addChildJoint,
+  addHumanoidSkeleton,
+  insertJointAbove,
+  mirrorSelectedJoints,
+  orientSelectedJoints,
+  removeSelectedJoints,
+  skeletonEditBlocked,
+  skeletonSelection,
+} from '../skeleton-tools.ts'
 import { addEffectorContact, pinSelection, toggleEffectorPin } from '../animation.ts'
 import { bridge } from '../bridge.ts'
 import { useEditorState } from '../editor.ts'
@@ -96,6 +105,57 @@ export function CreateTools() {
         icon="skeleton"
         blocked={blocked}
         onClick={addHumanoidSkeleton}
+      />
+    </div>
+  )
+}
+
+/** Joint tools for a skeleton made in Dilemma: add, insert, mirror, orient and remove joints. */
+export function SkeletonTools() {
+  const state = useEditorState()
+  const busy = useUi(busyReason)
+  const selection = skeletonSelection(state)
+  const blocked = busy ?? skeletonEditBlocked(state)
+  const several = (selection?.joints.length ?? 0) > 1
+  const root = selection
+    ? selection.character.skeleton.joints[selection.joints[0]!]!.parent < 0
+    : false
+  return (
+    <div role="group" aria-label="Joint tools" data-object-tools>
+      <ToolButton
+        label="Add Joint"
+        tip="Add a joint below the selected one"
+        icon="addJoint"
+        blocked={blocked}
+        onClick={addChildJoint}
+      />
+      <ToolButton
+        label="Insert Joint"
+        tip="Insert a joint halfway up the bone into the selected one"
+        icon="insertJoint"
+        blocked={blocked ?? (root ? 'A root joint has no bone to split' : undefined)}
+        onClick={insertJointAbove}
+      />
+      <ToolButton
+        label="Mirror Joints"
+        tip="Mirror the selected joints and those below to the other side"
+        icon="mirrorJoint"
+        blocked={blocked}
+        onClick={mirrorSelectedJoints}
+      />
+      <ToolButton
+        label="Orient Joints"
+        tip="Orient the selected joints and those below: Y down the bone, Z forward"
+        icon="orientJoint"
+        blocked={blocked}
+        onClick={orientSelectedJoints}
+      />
+      <ToolButton
+        label={several ? 'Remove Joints' : 'Remove Joint'}
+        tip={several ? 'Remove the selected joints' : 'Remove the selected joint'}
+        icon="removeChain"
+        blocked={blocked}
+        onClick={removeSelectedJoints}
       />
     </div>
   )

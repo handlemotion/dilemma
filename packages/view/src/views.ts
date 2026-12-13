@@ -1,21 +1,18 @@
-// Named views (front, side, top, isometric) and the switch between a perspective and an
+// Named views (front, sides, top, bottom) and the switch between a perspective and an
 // orthographic camera. The controls (camera-controls) take either camera; this keeps the
 // two in step so a switch leaves what sits at the target the same size on screen.
 import type CameraControls from 'camera-controls'
 import { MathUtils, OrthographicCamera, PerspectiveCamera, Vector3 } from 'three'
 
-export const VIEW_ANGLES = ['front', 'back', 'right', 'left', 'top', 'bottom', 'isometric'] as const
+export const VIEW_ANGLES = ['front', 'back', 'right', 'left', 'top', 'bottom'] as const
 export type ViewAngle = (typeof VIEW_ANGLES)[number]
 
 export const PROJECTIONS = ['perspective', 'orthographic'] as const
 export type Projection = (typeof PROJECTIONS)[number]
 
-const ISO = 1 / Math.sqrt(3)
-
 /**
  * From the target toward the camera, per view. Characters face +Z (glTF), so the front view
- * looks from +Z and the right view from +X, as in Maya and Blender. Isometric looks down the
- * cube diagonal from the front right, about 35.26 degrees above the ground.
+ * looks from +Z and the right view from +X, as in Maya and Blender.
  */
 const DIRECTIONS: Record<ViewAngle, readonly [number, number, number]> = {
   front: [0, 0, 1],
@@ -24,7 +21,6 @@ const DIRECTIONS: Record<ViewAngle, readonly [number, number, number]> = {
   left: [-1, 0, 0],
   top: [0, 1, 0],
   bottom: [0, -1, 0],
-  isometric: [ISO, ISO, ISO],
 }
 
 /**

@@ -6,7 +6,6 @@ import {
   lookFromView,
   setProjection,
   toggleProjection,
-  toggleIsometric,
   cubeTransform,
   viewShortcut,
 } from './views.ts'
@@ -101,26 +100,6 @@ describe('number-pad keys', () => {
 describe('shortcuts', () => {
   it('name the number-pad key of each side view', () => {
     expect(viewShortcut('back', '⌘')).toBe('⌘Num 1')
-    expect(viewShortcut('isometric', '⌘')).toBeUndefined()
-  })
-})
-
-describe('the isometric toggle', () => {
-  it('looks isometric and flat, then goes back to a free perspective view', () => {
-    toggleIsometric()
-    expect(settings()).toMatchObject({ viewAngle: 'isometric', projection: 'orthographic' })
-    toggleIsometric()
-    expect(settings()).toMatchObject({
-      viewAngle: null,
-      projection: 'perspective',
-      projectionAuto: false,
-    })
-  })
-
-  it('turns isometric from another named view', () => {
-    lookFromView('front')
-    toggleIsometric()
-    expect(settings().viewAngle).toBe('isometric')
   })
 })
 

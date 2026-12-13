@@ -41,7 +41,8 @@ There are five packages under `packages/`, and a package only imports the ones b
 ## Release notes
 
 - A pull request that changes what people get in the app adds one changeset for that pull request: run `pnpm changeset`, pick `@dilemma/app`, and put `pr: #<number>` on the first line of the summary. Use `minor` for something new and `patch` for an improvement or a fix.
-- Write the entry with the humanizer skill and the other writing skills. Use the simplest words an animator would use, and keep it to one or two lines. Go longer only for a truly large ship.
+- Write the summary as `.changeset/README.md` shows: a short title that names what people will notice ("Fingers wrap around objects and feet stay on the ground", not "Rig fixes"), a blank line, one or two plain sentences, and for something new a last line `Headline: <1-3 words>` ("Wrapping and collisions", "Introduces weight painting"). The headlines build the release's title.
+- Write it with the humanizer skill and the other writing skills, in the simplest words an animator would use. No dashes, stock words or file names. `pnpm run check` fails a changeset that breaks these rules.
 - One entry per pull request. Don't group several pull requests into one entry.
 
 ## License and reuse

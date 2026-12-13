@@ -2,11 +2,17 @@
 
 ## 2026.1.1
 
+Updates inside the app
+
 ### Improved and fixed
 
-- Dilemma updates itself: **Dilemma > Check for Updates…** finds the newest release, which downloads in the background and installs when you quit, and **Restart to Update…** installs it right away and opens the project you had open again. ([#84](https://github.com/handlemotion/dilemma/pull/84))
+- **Dilemma updates itself** <!-- headline: Updates inside the app -->
+
+  Choose Dilemma > Check for Updates… to get the newest release. It downloads in the background and installs when you quit, or choose Restart to Update… to install it now and reopen your project. ([#84](https://github.com/handlemotion/dilemma/pull/84))
 
 ## 2026.1.0
+
+Full-body IK, animation layers, shots and FBX import
 
 ### New
 

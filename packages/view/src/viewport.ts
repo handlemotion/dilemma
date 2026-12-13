@@ -1,4 +1,5 @@
 import {
+  colliderShape,
   controlKind,
   isCamera,
   selectedControl,
@@ -13,7 +14,9 @@ import {
   type Vec3,
 } from '@dilemma/core'
 import {
+  collide,
   compileClip,
+  compileCollisions,
   compilePosePreview,
   compileSkeleton,
   controlIndex,
@@ -22,7 +25,9 @@ import {
   solvePose,
   WORLD_STRIDE,
   type CompiledClip,
+  type CompiledCollision,
   type CompiledSkeleton,
+  type Collider,
   type Pose,
   type PosePreview,
 } from '@dilemma/solve'
@@ -179,6 +184,10 @@ interface Entry {
   frustum: LineSegments | null
   /** Solved off the playhead, where a prop it dropped stays. */
   dropPose: Pose | null
+  /** What keeps its parts out of the ground and other objects, applied after the solve. */
+  collisions: readonly CompiledCollision[]
+  /** Its shape as others collide with it, for a cube or a sphere. */
+  collider: Collider | null
 }
 
 const PICK_RADIUS_PX = 12
@@ -249,7 +258,14 @@ export class Viewport {
   private entries = new Map<string, Entry>()
   private assets: ReadonlyMap<string, ViewCharacter> = new Map()
   /** Compiled clips, with the control layout they were indexed against. A refit rig gets a new one. */
-  private clips = new WeakMap<Clip, { layout: readonly ControlId[]; compiled: CompiledClip }>()
+  private clips = new WeakMap<
+    Clip,
+    {
+      layout: readonly ControlId[]
+      compiled: CompiledClip
+      collisions: readonly CompiledCollision[]
+    }
+  >()
   /** The frame `solveFrame` is on, where a prop's parent is already solved. */
   private solving = 0
   private state: EditorState | null = null
@@ -508,7 +524,7 @@ export class Viewport {
       for (const entry of this.entries.values()) {
         const take =
           clip?.characterId === entry.character.id ? clip : sceneClip(state, entry.character.id)
-        entry.clip = take ? this.compiled(take, entry) : null
+        this.useTake(entry, take)
       }
     }
     if (clip !== this.propClip) {
@@ -739,6 +755,7 @@ export class Viewport {
         Object.assign(entry.skeleton, compileSkeleton(next.skeleton, next.rig))
         entry.pose = createPose(entry.skeleton)
         entry.dropPose = null
+        if (entry.collider) entry.collider = { ...entry.collider, pose: entry.pose }
         // Chains add or drop rings, so the controls are drawn again from the new list.
         this.scene.remove(entry.controls.group)
         entry.controls.dispose()
@@ -784,9 +801,12 @@ export class Viewport {
         frustum,
         clip: null,
         dropPose: null,
+        collisions: [],
+        collider: null,
       }
-      const take = sceneClip(state, character.id)
-      if (take) entry.clip = this.compiled(take, entry)
+      const shape = colliderShape(character)
+      if (shape) entry.collider = { shape, pose }
+      this.useTake(entry, sceneClip(state, character.id))
       this.entries.set(character.id, entry)
       added.push(entry)
     }
@@ -1120,7 +1140,11 @@ export class Viewport {
     }
   }
 
-  /** Solve every object at `frame`, the props that ride on others after them. */
+  /**
+   * Solve every object at `frame`, the props that ride on others after them. Collisions apply
+   * once everything is placed, so fingers wrap a prop riding on their hand; props then ride on
+   * the collided joints, and their own collisions apply last.
+   */
   private solveFrame(frame: number, previews: boolean): void {
     this.solving = frame
     for (const riders of [false, true]) {
@@ -1130,9 +1154,30 @@ export class Viewport {
         solvePose(entry.skeleton, entry.clip, frame, entry.pose, preview)
         if (riders)
           placeOnParent(entry.skeleton, entry.clip, frame, entry.pose, this.parentPose, preview)
-        this.placeBones(entry)
       }
     }
+    let collided = false
+    for (const entry of this.entries.values()) {
+      if (entry.clip?.parents || !entry.collisions.length) continue
+      if (collide(entry.skeleton, entry.collisions, frame, entry.pose, this.colliderPose))
+        collided = true
+    }
+    for (const entry of this.entries.values()) {
+      if (!entry.clip?.parents) continue
+      if (collided) {
+        const preview = previews ? this.transformPreviews.get(entry.character.id) : undefined
+        placeOnParent(entry.skeleton, entry.clip, frame, entry.pose, this.parentPose, preview)
+      }
+      if (entry.collisions.length)
+        collide(entry.skeleton, entry.collisions, frame, entry.pose, this.colliderPose)
+    }
+    for (const entry of this.entries.values()) this.placeBones(entry)
+  }
+
+  /** A target object's shape and its pose at the frame being solved. */
+  private colliderPose = (id: string): Collider | null => {
+    const entry = this.entries.get(id)
+    return entry?.collider ?? null
   }
 
   private parentPose = (id: string, frame: number): Pose | null => {
@@ -1209,13 +1254,25 @@ export class Viewport {
     return control ? { ...selected, control } : null
   }
 
-  private compiled(clip: Clip, entry: Entry): CompiledClip {
-    const cached = this.clips.get(clip)
+  /** Solve `entry` from `take`, compiled once per clip and rig layout, or from its rest pose. */
+  private useTake(entry: Entry, take: Clip | undefined | null): void {
+    if (!take) {
+      entry.clip = null
+      entry.collisions = []
+      return
+    }
+    let cached = this.clips.get(take)
     // Controls, pins and contacts are indexed by the rig's layout, so a refit compiles again.
-    if (cached?.layout === entry.skeleton.controlIds) return cached.compiled
-    const compiled = compileClip(clip, entry.skeleton)
-    this.clips.set(clip, { layout: entry.skeleton.controlIds, compiled })
-    return compiled
+    if (cached?.layout !== entry.skeleton.controlIds) {
+      cached = {
+        layout: entry.skeleton.controlIds,
+        compiled: compileClip(take, entry.skeleton),
+        collisions: compileCollisions(take, entry.character, entry.skeleton),
+      }
+      this.clips.set(take, cached)
+    }
+    entry.clip = cached.compiled
+    entry.collisions = cached.collisions
   }
 
   private onResize(): void {

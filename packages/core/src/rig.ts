@@ -530,6 +530,9 @@ export function suggestRig(skeleton: Skeleton): { confirmed: boolean; joints: Ri
   return { joints, confirmed: RIG_ROLES.every((role) => joints[role] !== undefined) }
 }
 
+/** The words that name a finger or a toe. */
+const DIGIT = /^(?:thumb|index|middle|ring|pinky|little|finger|toe|toes)\d*$|^(?:toe_?base)$/
+
 function matchScore(name: string, role: RigRole, leaf: boolean): number {
   const words = name.split(/[^a-z0-9]+/).filter(Boolean)
   const compact = words.join('').replace(/^mixamorig/, '')
@@ -560,6 +563,8 @@ function matchScore(name: string, role: RigRole, leaf: boolean): number {
   if (exact(primary)) return 5
   if (exact(secondary)) return 4
   if (!words.some((word) => word === side || word === short)) return 0
+  // A digit named after the hand or foot, such as HumanIK's RightHandThumb1, is not the hand.
+  if (words.some((word) => DIGIT.test(word))) return 0
   if (words.some((word) => new RegExp(`^${primary}(?:0?1)?$`).test(word))) return 3
   if (words.some((word) => new RegExp(`^${secondary}(?:0?1)?$`).test(word))) return 2
   if (!hand) return new RegExp(`legjoint${short}0?3$`).test(compact) ? 1 : 0

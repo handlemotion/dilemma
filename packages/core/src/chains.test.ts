@@ -10,6 +10,7 @@ import {
   rigControls,
   selectedControl,
   suggestChains,
+  suggestRig,
   validRig,
 } from './rig.ts'
 
@@ -145,4 +146,54 @@ it('fits a chain of two bones as an IK limb that ends in a foot', () => {
   expect(chainProblem(skeleton, rest, [one], one)).toMatch(/two bones/)
   const humanoid = { ...leg, id: 'leg.L' }
   expect(chainProblem(skeleton, rest, [humanoid], humanoid)).toBe('The chain needs its own id.')
+})
+
+it('fits the arms and fingers of a HumanIK character, whose fingers carry the hand’s name', () => {
+  // Maya and MotionBuilder name joints Character1_RightHand, Character1_RightHandThumb1 and so on.
+  const bones: Skeleton['joints'] = []
+  const add = (name: string, parent: number, translation: [number, number, number]) =>
+    bones.push({
+      id: name,
+      name: `Character1_${name}`,
+      parent,
+      rest: { translation, rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+    }) - 1
+  const hips = add('Hips', -1, [0, 1, 0])
+  const spine = add('Spine', hips, [0, 0.1, 0])
+  const chest = add('Spine2', add('Spine1', spine, [0, 0.1, 0]), [0, 0.1, 0])
+  add('Head', add('Neck', chest, [0, 0.2, 0]), [0, 0.1, 0])
+  for (const [side, x] of [
+    ['Left', 1],
+    ['Right', -1],
+  ] as const) {
+    const leg = add(`${side}UpLeg`, hips, [0.1 * x, -0.05, 0])
+    const foot = add(`${side}Foot`, add(`${side}Leg`, leg, [0, -0.45, 0]), [0, -0.42, 0])
+    add(`${side}ToeBase`, foot, [0, -0.06, 0.12])
+    const arm = add(`${side}Arm`, add(`${side}Shoulder`, chest, [0.05 * x, 0.15, 0]), [
+      0.1 * x,
+      0,
+      0,
+    ])
+    const hand = add(`${side}Hand`, add(`${side}ForeArm`, arm, [0.27 * x, 0, 0]), [0.25 * x, 0, 0])
+    for (const finger of ['Thumb', 'Index', 'Middle', 'Ring', 'Pinky']) {
+      let parent = hand
+      for (let i = 1; i <= 4; i++)
+        parent = add(`${side}Hand${finger}${i}`, parent, [0.03 * x, 0, 0])
+    }
+  }
+  const hik: Skeleton = { joints: bones }
+  const { joints: fit, confirmed } = suggestRig(hik)
+  expect(confirmed).toBe(true)
+  const name = (joint: number | undefined) => bones[joint ?? -1]?.name
+  expect(name(fit['arm.R/ik'])).toBe('Character1_RightHand')
+  expect(name(fit['arm.L/ik'])).toBe('Character1_LeftHand')
+  expect(name(fit['leg.R/ik'])).toBe('Character1_RightFoot')
+  const chains = suggestChains(hik, fit)
+  expect(chains.filter(({ id }) => id.endsWith('.R')).map(({ id }) => id)).toEqual([
+    'thumb.R',
+    'index.R',
+    'middle.R',
+    'ring.R',
+    'pinky.R',
+  ])
 })

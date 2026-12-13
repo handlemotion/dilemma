@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { FRAMES, REACH, scene, type Scene } from './combined.fixture.ts'
+import type { Collision } from '@dilemma/core'
+import { collide, compileCollisions, type Collider } from './collide.ts'
 import { placeOnParent } from './parenting.ts'
 import { solvePose } from './pose.ts'
 import {
+  compileSkeleton,
   CONTROL_KINDS,
   WORLD_STRIDE,
   controlIndex,
@@ -172,4 +175,99 @@ describe('the full solve with every feature on at once', () => {
     // millisecond each, that is most of a minute.
     90_000,
   )
+})
+
+/**
+ * Every finger of both hands wraps a ball held at the right hand's reach, and both feet and
+ * their toes keep out of the ground, after the full solve.
+ */
+function collidingFrameOf(source: Scene, pose: Pose, carried: Pose) {
+  const solve = frameOf(source, pose, carried)
+  const parts = source.character.rig.components
+  const fingers = parts.filter(({ id }) => id.startsWith('finger')).map(({ id }) => id)
+  const collisions: Collision[] = [
+    {
+      id: 'grip',
+      parts: fingers,
+      target: { kind: 'object', id: 'ball' },
+      mode: 'wrap',
+      thickness: 0.01,
+    },
+    {
+      id: 'floor',
+      parts: ['leg.L', 'leg.R', 'toe.L', 'toe.R'],
+      target: { kind: 'ground', height: 0.02 },
+      mode: 'push',
+      thickness: 0.01,
+    },
+  ]
+  const compiled = compileCollisions({ collisions }, source.character, source.skeleton)
+  const ballSkeleton = compileSkeleton({
+    joints: [
+      {
+        id: 'ball',
+        name: 'ball',
+        parent: -1,
+        // Just past the right hand's fingers, a little below them.
+        rest: {
+          translation: [REACH[0] - 0.07, REACH[1] - 0.05, REACH[2]],
+          rotation: [0, 0, 0, 1],
+          scale: [0.08, 0.08, 0.08],
+        },
+      },
+    ],
+  })
+  const ball: Collider = { shape: 'sphere', pose: createPose(ballSkeleton) }
+  solvePose(ballSkeleton, null, 0, ball.pose)
+  const objects = () => ball
+  return (frame: number) => {
+    solve(frame)
+    return collide(source.skeleton, compiled, frame, pose, objects)
+  }
+}
+
+describe('the full solve with collisions on top', () => {
+  it('wraps the fingers and keeps the feet up, the same way every time', () => {
+    const source = scenes[70]
+    const pose = createPose(source.skeleton)
+    const solve = collidingFrameOf(source, pose, createPose(source.prop))
+    expect(FRAMES.map((frame) => solve(frame)).every(Boolean)).toBe(true)
+    // The right hand's fingers curl around the ball: they differ from the plain solve.
+    const plain = createPose(source.skeleton)
+    const fingers = source.character.rig.components
+      .filter(({ id }) => id.startsWith('finger') && id.endsWith('.R'))
+      .flatMap(({ joints }) => joints)
+    for (const frame of FRAMES) {
+      solve(frame)
+      solvePose(source.skeleton, source.clip, frame, plain)
+      const moved = fingers.filter((joint) =>
+        [0, 1, 2, 3].some(
+          (i) =>
+            Math.abs(pose.local[joint * 10 + 3 + i]! - plain.local[joint * 10 + 3 + i]!) > 1e-4,
+        ),
+      )
+      expect(moved.length).toBeGreaterThan(5)
+    }
+    const first = FRAMES.map((frame) => (solve(frame), [...pose.world]))
+    const again = FRAMES.toReversed().map((frame) => (solve(frame), [...pose.world]))
+    expect(again.toReversed()).toEqual(first)
+    for (const value of pose.world) expect(Number.isFinite(value)).toBe(true)
+  })
+
+  it('solves the 70-joint scene with collisions in under 2 ms a frame', () => {
+    const source = scenes[70]
+    const solve = collidingFrameOf(source, createPose(source.skeleton), createPose(source.prop))
+    expect(medianMs((i) => solve(FRAMES[i % FRAMES.length]!))).toBeLessThan(2)
+  })
+
+  it('allocates nothing over 10,000 frames with collisions', async () => {
+    const source = scenes[70]
+    const solve = collidingFrameOf(source, createPose(source.skeleton), createPose(source.prop))
+    const frames: unknown[] = [...FRAMES, 'end']
+    const run = (i: number) => solve(frames[i % FRAMES.length] as number)
+    for (let i = 0; i < 10_000; i++) run(i)
+    const growth = await heapGrowth(run, 10_000)
+    expect(growth).not.toBeNull()
+    expect(growth!).toBeLessThan(32_000)
+  }, 90_000)
 })

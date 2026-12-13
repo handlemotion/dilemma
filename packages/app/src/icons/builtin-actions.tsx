@@ -373,6 +373,39 @@ const glyphs = {
       strokeLinejoin="round"
     />
   ),
+  collideGround: (
+    <>
+      <path d="M3.75 19.25H20.25" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      <path
+        d="M16.25 12.5C16.25 14.8472 14.3472 16.75 12 16.75C9.65279 16.75 7.75 14.8472 7.75 12.5C7.75 10.1528 9.65279 8.25 12 8.25C14.3472 8.25 16.25 10.1528 16.25 12.5Z"
+        stroke="currentColor"
+        strokeWidth="1.5"
+      />
+      <path
+        d="M12 3.75V5.75M9.75 4.75L12 3.75L14.25 4.75"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </>
+  ),
+  wrapObject: (
+    <>
+      <path
+        d="M15.25 12C15.25 13.7949 13.7949 15.25 12 15.25C10.2051 15.25 8.75 13.7949 8.75 12C8.75 10.2051 10.2051 8.75 12 8.75C13.7949 8.75 15.25 10.2051 15.25 12Z"
+        stroke="currentColor"
+        strokeWidth="1.5"
+      />
+      <path
+        d="M4.75 9.25C4.75 15.25 8.25 19.25 12 19.25C15.75 19.25 19.25 16.5 19.25 12.75M4.75 9.25V5.75M8.25 6.25V8.75"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </>
+  ),
   addContact: (
     <>
       <path

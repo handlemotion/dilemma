@@ -1,3 +1,4 @@
+import { validCollisions, type Collision } from './collision.ts'
 import { validContacts, type Contact } from './contact.ts'
 import { validParenting } from './parent.ts'
 import {
@@ -5,6 +6,7 @@ import {
   type Shot,
   limbRoot,
   validSceneTiming,
+  type Character,
   type DilemmaDocument,
   type Skeleton,
 } from './document.ts'
@@ -27,6 +29,8 @@ import { validShots } from './sequence.ts'
 const channels = ['translations', 'rotations', 'scales'] as const
 
 const migrations: Record<number, (doc: Record<string, unknown>) => Record<string, unknown>> = {
+  // Version 20 adds collisions to clips. A version 19 clip has none, so it reads as it is.
+  19: (doc) => doc,
   // Version 19 types rig components, so any number of limbs can solve with the body. Keys,
   // pins and contacts on a control the typed rig has no slot for are dropped.
   18: (doc) => {
@@ -206,6 +210,7 @@ function validateDocument(doc: Record<string, unknown>): void {
     })
     if (!validShots(shots)) invalid()
   }
+  const characters = array(doc['characters']) as unknown as Character[]
   const skeletons = new Map<string, number[]>()
   const rigs = new Map<string, Rig | undefined>()
   for (const raw of array(doc['characters'])) {
@@ -326,6 +331,18 @@ function validateDocument(doc: Record<string, unknown>): void {
         integer(span['joint'])
         validateContactTransform(span['offset'])
       }
+    }
+    if (clip['collisions'] !== undefined) {
+      const character = characters.find((entry) => entry.id === characterId)!
+      array(clip['collisions']).forEach(object)
+      if (
+        !validCollisions(
+          { start, end, collisions: clip['collisions'] as Collision[] },
+          character,
+          characters,
+        )
+      )
+        invalid()
     }
     if (clip['limb'] !== undefined) {
       const limb = object(clip['limb'])

@@ -78,10 +78,10 @@ function CollisionRow({
               ? 'Wrapping: chains curl in until they touch. Click to only push out'
               : 'Pushing out only. Click to also curl chains in until they touch'
           }
-          className="grid size-6 shrink-0 place-items-center rounded-md text-muted hover:bg-raised aria-pressed:bg-control aria-pressed:text-ink"
+          className="grid size-6 shrink-0 place-items-center rounded-md text-muted hover:bg-raised hover:text-ink"
           onClick={() => edit({ mode: wrapping ? 'push' : 'wrap' })}
         >
-          <ActionIcon name="wrapObject" size={14} />
+          <ActionIcon name={wrapping ? 'wrapObject' : 'pushObject'} size={14} />
         </button>
         <button
           type="button"

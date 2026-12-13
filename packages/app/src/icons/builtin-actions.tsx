@@ -406,6 +406,23 @@ const glyphs = {
       />
     </>
   ),
+  // Drawn for Dilemma: a ball with arrows pushing out, for a collision that only pushes out.
+  pushObject: (
+    <>
+      <path
+        d="M15.25 12C15.25 13.7949 13.7949 15.25 12 15.25C10.2051 15.25 8.75 13.7949 8.75 12C8.75 10.2051 10.2051 8.75 12 8.75C13.7949 8.75 15.25 10.2051 15.25 12Z"
+        stroke="currentColor"
+        strokeWidth="1.5"
+      />
+      <path
+        d="M5.75 12H3.25M4.75 10.25L3 12L4.75 13.75M18.25 12H20.75M19.25 10.25L21 12L19.25 13.75"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </>
+  ),
   addContact: (
     <>
       <path

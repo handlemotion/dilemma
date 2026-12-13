@@ -128,7 +128,7 @@ export function ViewportActions() {
     >
       <button
         type="button"
-        className={cameraActionClass}
+        className={cameraIconClass}
         aria-label="Lock camera"
         aria-pressed={settings.cameraLocked}
         title={settings.cameraLocked ? 'Unlock camera' : 'Lock camera'}

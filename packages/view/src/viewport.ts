@@ -2,6 +2,7 @@ import {
   colliderShape,
   controlKind,
   isCamera,
+  isAuthoredSkeleton,
   selectedControl,
   sceneClip,
   type Character,
@@ -810,7 +811,8 @@ export class Viewport {
     for (const character of state.doc.characters) {
       if (this.entries.has(character.id)) continue
       const assets = this.assets.get(character.id)
-      if (!assets) continue
+      // Assets drawn for an earlier skeleton wait for the ones built for this one.
+      if (!assets || assets.bones.length !== character.skeleton.joints.length) continue
       const skeleton = compileSkeleton(character.skeleton, character.rig)
       const pose = createPose(skeleton)
       solvePose(skeleton, null, 0, pose)
@@ -1288,8 +1290,11 @@ export class Viewport {
   private showJointOverlay(entry: Entry): boolean {
     if (this.setupPreview)
       return this.setupPreview.picking && this.setupPreview.characterId === entry.character.id
-    // A fitted rig is posed through its controls; its joints show on request.
-    return !entry.character.rig?.confirmed || this.skeletonInPose
+    // A fitted rig is posed through its controls; its joints show on request, unless the
+    // joints are all there is to see, as on a skeleton made in Dilemma.
+    return (
+      !entry.character.rig?.confirmed || this.skeletonInPose || isAuthoredSkeleton(entry.character)
+    )
   }
 
   private selectedPoseControl(entry: Entry): JointRef | null {

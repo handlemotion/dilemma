@@ -197,3 +197,27 @@ it('fits the arms and fingers of a HumanIK character, whose fingers carry the ha
     'pinky.R',
   ])
 })
+
+const mixamoJoint = (name: string, parent: number, y: number) => ({
+  id: name,
+  name: `mixamorig:${name}`,
+  parent,
+  rest: {
+    translation: [0, y, 0] as [number, number, number],
+    rotation: [0, 0, 0, 1] as [number, number, number, number],
+    scale: [1, 1, 1] as [number, number, number],
+  },
+})
+
+it('fits the head of a character with an end joint above it, as Mixamo exports', () => {
+  const mixamo: Skeleton = {
+    joints: [
+      mixamoJoint('Hips', -1, 1),
+      mixamoJoint('Neck', 0, 0.5),
+      mixamoJoint('Head', 1, 0.1),
+      mixamoJoint('HeadTop_End', 2, 0.18),
+    ],
+  }
+  const { joints: fit } = suggestRig(mixamo)
+  expect(mixamo.joints[fit['neck/head'] ?? -1]?.name).toBe('mixamorig:Head')
+})

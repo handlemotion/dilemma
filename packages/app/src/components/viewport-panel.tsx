@@ -14,6 +14,7 @@ import { RigSetupGuide } from './rig-review.tsx'
 import { ViewportToaster } from './viewport-notice.tsx'
 import { ViewCaption, ViewportGuides } from './viewport-tools.tsx'
 import { leaveNamedView, setViewTurner } from '../views.ts'
+import { syncSkeletonAssets } from '../skeleton-tools.ts'
 
 let current: Viewport | null = null
 
@@ -251,6 +252,7 @@ export function ViewportPanel() {
       }
       if (showOnion() && (state.doc !== previous.doc || state.playhead !== previous.playhead))
         updateOnionSkins()
+      if (state.doc !== previous.doc) syncSkeletonAssets(state.doc)
       previous = state
       viewport.setState(displayed(state))
     })

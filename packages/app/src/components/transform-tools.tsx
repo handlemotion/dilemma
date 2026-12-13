@@ -2,6 +2,7 @@ import { Menu } from '@base-ui/react/menu'
 import type { TransformMode } from '@dilemma/view'
 import type { MenuAction } from '../../electron/ipc.ts'
 import { addPrimitive } from '../actions.ts'
+import { addHumanoidSkeleton } from '../skeleton-tools.ts'
 import { addEffectorContact, pinSelection, toggleEffectorPin } from '../animation.ts'
 import { bridge } from '../bridge.ts'
 import { useEditorState } from '../editor.ts'
@@ -88,6 +89,13 @@ export function CreateTools() {
         icon="camera"
         blocked={blocked}
         onClick={() => addPrimitive('camera')}
+      />
+      <ToolButton
+        label="Add Humanoid Skeleton"
+        tip="Add Humanoid Skeleton, rigged"
+        icon="skeleton"
+        blocked={blocked}
+        onClick={addHumanoidSkeleton}
       />
     </div>
   )

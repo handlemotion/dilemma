@@ -8,6 +8,19 @@ import type {
   Vec3,
 } from './document.ts'
 import type { Rig } from './rig.ts'
+import {
+  add,
+  closest,
+  conjugate,
+  dot,
+  multiply,
+  normalize,
+  reflectDirection,
+  reflectRotation,
+  rotate,
+  scaleVec,
+  sub,
+} from './math.ts'
 
 /**
  * Pose tools: mirroring across a character's left and right sides, holding the previous key,
@@ -171,17 +184,6 @@ export function reflectPoint(plane: MirrorPlane, point: Vec3): Vec3 {
   return sub(point, scaleVec(plane.normal, 2 * distance))
 }
 
-/** A direction reflected across the plane. */
-function reflectDirection(normal: Vec3, direction: Vec3): Vec3 {
-  return sub(direction, scaleVec(normal, 2 * dot(normal, direction)))
-}
-
-/** A rotation seen in a mirror: the axis is a pseudovector, so it flips the other way. */
-function reflectRotation(normal: Vec3, [x, y, z, w]: Quat): Quat {
-  const [rx, ry, rz] = reflectDirection(normal, [x, y, z])
-  return [-rx, -ry, -rz, w]
-}
-
 /** The rest data the mirror of one joint needs, see `mirrorRest`. */
 export interface MirrorRest {
   plane: MirrorPlane
@@ -326,51 +328,4 @@ export function layerKeyValue(
   const k = sin < 1e-12 ? 0 : Math.sin(half) / sin
   const offset: Quat = scale === 1 ? [x, y, z, w] : [x * k, y * k, z * k, Math.cos(half)]
   return { value: additive ? offset : normalize(multiply(from, offset)), clamped }
-}
-
-/** The sign of a quaternion nearest `reference`, so a key does not spin the long way. */
-function closest(q: Quat, reference: Quat): Quat {
-  const d = q[0] * reference[0] + q[1] * reference[1] + q[2] * reference[2] + q[3] * reference[3]
-  return d < 0 ? [-q[0], -q[1], -q[2], -q[3]] : q
-}
-
-function multiply(a: Quat, b: Quat): Quat {
-  const [ax, ay, az, aw] = a
-  const [bx, by, bz, bw] = b
-  return [
-    aw * bx + ax * bw + ay * bz - az * by,
-    aw * by - ax * bz + ay * bw + az * bx,
-    aw * bz + ax * by - ay * bx + az * bw,
-    aw * bw - ax * bx - ay * by - az * bz,
-  ]
-}
-
-function conjugate([x, y, z, w]: Quat): Quat {
-  return [-x, -y, -z, w]
-}
-
-function normalize(q: Quat): Quat {
-  const length = Math.hypot(...q) || 1
-  return [q[0] / length, q[1] / length, q[2] / length, q[3] / length]
-}
-
-function rotate(q: Quat, [x, y, z]: Vec3): Vec3 {
-  const [rx, ry, rz] = multiply(multiply(q, [x, y, z, 0]), conjugate(q))
-  return [rx, ry, rz]
-}
-
-function add(a: Vec3, b: Vec3): Vec3 {
-  return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
-}
-
-function sub(a: Vec3, b: Vec3): Vec3 {
-  return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-
-function scaleVec(a: Vec3, s: number): Vec3 {
-  return [a[0] * s, a[1] * s, a[2] * s]
-}
-
-function dot(a: Vec3, b: Vec3): number {
-  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }

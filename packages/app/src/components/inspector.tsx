@@ -23,6 +23,7 @@ import { InspectorSection } from './inspector-section.tsx'
 import { NumberField, type ScrubEdit } from './number-field.tsx'
 import { PoseInspector } from './pose-inspector.tsx'
 import { SceneInspector } from './scene-inspector.tsx'
+import { SkeletonProperties } from './skeleton-inspector.tsx'
 
 const axes = ['X', 'Y', 'Z'] as const
 const properties = [
@@ -89,6 +90,7 @@ function JointInspectorPanel() {
   const showCharacter = selected.some(({ ref }) => ref.characterId !== selected[0]?.ref.characterId)
   return (
     <div>
+      <SkeletonProperties />
       {selected.map(({ ref, character, joint }, index) => {
         const id = JSON.stringify([ref.characterId, ref.joint])
         const clip = active?.characterId === ref.characterId ? active : undefined

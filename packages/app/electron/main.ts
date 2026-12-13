@@ -1,4 +1,4 @@
-import { migrate, primitiveShape } from '@dilemma/core'
+import { hasSourceFile, migrate } from '@dilemma/core'
 import {
   app,
   BrowserWindow,
@@ -78,7 +78,7 @@ async function openProject(file: string): Promise<OpenedProject> {
 function sourcesOf(doc: OpenedProject['doc'], dir: string): Promise<OpenedProject['sources']> {
   return Promise.all(
     doc.characters.map(async (character) => {
-      if (primitiveShape(character.source.uri)) return null
+      if (!hasSourceFile(character)) return null
       const source = path.resolve(dir, character.source.uri)
       try {
         return await allow(source)
@@ -495,7 +495,7 @@ void app.whenReady().then(() => {
       const characters = doc.characters.map((character) => ({
         ...character,
         source: {
-          uri: primitiveShape(character.source.uri)
+          uri: !hasSourceFile(character)
             ? character.source.uri
             : path.relative(path.dirname(file), character.source.uri),
         },

@@ -11,3 +11,4 @@ export {
 } from './gltf.ts'
 export { exportGlb } from './glb.ts'
 export { createPrimitive, primitiveAssets } from './primitive.ts'
+export { skeletonAssets } from './skeleton-assets.ts'

@@ -551,7 +551,12 @@ function matchScore(name: string, role: RigRole, leaf: boolean): number {
     if (/spine0?3/.test(compact)) return 2
     return /torsojoint0?3$|spine0?2/.test(compact) ? 1 : 0
   }
-  if (role === 'neck/head') return words.includes('head') || /^head\d*$/.test(compact) ? 1 : 0
+  if (role === 'neck/head') {
+    if (/^head\d*$/.test(compact)) return 2
+    // The end marker above the head, such as Mixamo's HeadTop_End, is not the head.
+    if (words.some((word) => /^(?:end|top|nub|tip|site)$/.test(word))) return 0
+    return words.includes('head') ? 1 : 0
+  }
   const side = role.includes('.L') ? 'left' : 'right'
   const short = side[0]!
   const hand = role.startsWith('arm')

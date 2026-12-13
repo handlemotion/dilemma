@@ -442,6 +442,65 @@ const glyphs = {
       strokeLinecap="round"
     />
   ),
+  skeleton: (
+    <>
+      <circle cx="12" cy="5" r="2.25" stroke="currentColor" strokeWidth="1.5" />
+      <path
+        d="M12 7.25V14M5.75 10H18.25M12 14L8.75 20.75M12 14L15.25 20.75"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </>
+  ),
+  addJoint: (
+    <>
+      <circle cx="7" cy="17" r="2.25" stroke="currentColor" strokeWidth="1.5" />
+      <path
+        d="M8.6 15.4L13.25 10.75M17.5 4.25V10.25M14.5 7.25H20.5"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+    </>
+  ),
+  insertJoint: (
+    <>
+      <circle cx="12" cy="12" r="2.5" stroke="currentColor" strokeWidth="1.5" />
+      <path
+        d="M4.75 19.25L10.25 13.75M13.75 10.25L19.25 4.75"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+    </>
+  ),
+  mirrorJoint: (
+    <>
+      <circle cx="6.5" cy="12" r="2.25" stroke="currentColor" strokeWidth="1.5" />
+      <circle cx="17.5" cy="12" r="2.25" stroke="currentColor" strokeWidth="1.5" />
+      <path
+        d="M12 3.75V20.25"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeDasharray="2 2.5"
+      />
+    </>
+  ),
+  orientJoint: (
+    <>
+      <circle cx="7.5" cy="16.5" r="2.25" stroke="currentColor" strokeWidth="1.5" />
+      <path
+        d="M9.1 14.9L18.25 5.75M13.75 5.75H18.25V10.25"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </>
+  ),
   addChain: (
     <path
       d="M12 6.75V12M12 12V17.25M12 12H6.75M12 12H17.25"

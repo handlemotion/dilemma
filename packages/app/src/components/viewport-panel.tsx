@@ -12,7 +12,8 @@ import { useUi, type RigSetupDraft } from '../ui-store.ts'
 import { curveEditCommand, type ChannelEdit } from './curve-channels.ts'
 import { RigSetupGuide } from './rig-review.tsx'
 import { ViewportToaster } from './viewport-notice.tsx'
-import { ViewportGuides } from './viewport-tools.tsx'
+import { ViewCaption, ViewportGuides } from './viewport-tools.tsx'
+import { leaveNamedView, setViewTurner } from '../views.ts'
 
 let current: Viewport | null = null
 
@@ -170,9 +171,11 @@ export function ViewportPanel() {
       cameraMoveStart() {
         useUi.getState().setPlaying(false)
       },
+      viewTurn: leaveNamedView,
     })
     current = viewport
     view.current = viewport
+    setViewTurner((angle) => viewport.lookFrom(angle))
     // lets a script drive the viewport when the app is checked without a person
     if (import.meta.env.DEV) Object.assign(window, { __viewport: viewport })
     viewport.setNavigation(navigationOf(usePreferences.getState()))
@@ -312,6 +315,7 @@ export function ViewportPanel() {
       offUi()
       offPreferences()
       viewport.dispose()
+      setViewTurner(null)
       view.current = null
       current = null
     }
@@ -328,6 +332,7 @@ export function ViewportPanel() {
         />
       </div>
       <ViewportGuides />
+      <ViewCaption />
       {cameraInset && (
         <figure
           aria-label="Camera view"

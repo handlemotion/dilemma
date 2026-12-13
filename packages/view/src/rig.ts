@@ -2,8 +2,9 @@
 // Ported from Enclose, apps/desktop/src/components/viewport/rig.tsx
 // (github.com/enclosedev/enclose at b2da08e): its handling of the hand on the view.
 // Changed for Dilemma: plain three.js and camera-controls instead of react-three-fiber and
-// drei, no flat (orthographic) views, meters and Y up, Maya's Alt drags, and the view turns
-// about the selected joints rather than a model's parts. See NOTICE.md.
+// drei, meters and Y up, Maya's Alt drags, the view turns about the selected joints rather
+// than a model's parts, and the camera can be perspective or orthographic (views.ts).
+// See NOTICE.md.
 
 // The camera: how it moves under the hand. Fingers moving across a trackpad pan the
 // view sideways and vertically, a pinch zooms, and a mouse wheel zooms unless Shift is held to pan. A drag
@@ -14,6 +15,7 @@ import {
   Box3,
   MathUtils,
   Matrix4,
+  OrthographicCamera,
   PerspectiveCamera,
   Quaternion,
   Raycaster,
@@ -101,9 +103,11 @@ export class Rig {
   private preferences: NavigationPreferences = DEFAULT_NAVIGATION
   private locked = false
   private stopListening: () => void
+  /** Called as a drag starts to turn the view. */
+  onTurn: () => void = () => {}
 
   constructor(
-    readonly camera: PerspectiveCamera,
+    camera: PerspectiveCamera | OrthographicCamera,
     private canvas: HTMLCanvasElement,
     /** What the view turns about when the pivot is the selection: null for none. */
     private selectionCenter: () => Vector3 | null,
@@ -117,11 +121,43 @@ export class Rig {
     controls.draggingSmoothTime = 0
     controls.minDistance = 0.02
     controls.maxDistance = 500
+    controls.minZoom = 0.002
+    controls.maxZoom = 2000
     // The main button picks joints unless Alt is held.
     controls.mouseButtons.left = ACTION.NONE
     controls.setLookAt(2.2, 1.6, 3.2, 0, 0.9, 0, false)
     this.apply()
     this.stopListening = this.listen()
+  }
+
+  get camera(): PerspectiveCamera | OrthographicCamera {
+    return this.controls.camera
+  }
+
+  /** How a wheel or a zoom drag reaches the controls: an orthographic camera zooms in place. */
+  private get zoomAction(): typeof ACTION.DOLLY | typeof ACTION.ZOOM {
+    return this.camera instanceof OrthographicCamera ? ACTION.ZOOM : ACTION.DOLLY
+  }
+
+  /** Look from `direction` (from the target toward the camera), at the same distance. */
+  lookFrom(direction: Vector3, animate = true): void {
+    if (this.locked) return
+    const target = this.controls.getTarget(new Vector3())
+    const position = direction
+      .clone()
+      .normalize()
+      .multiplyScalar(this.controls.distance)
+      .add(target)
+    this.controls.smoothTime = FRAME_SMOOTH_TIME
+    void this.controls.setLookAt(
+      position.x,
+      position.y,
+      position.z,
+      target.x,
+      target.y,
+      target.z,
+      animate,
+    )
   }
 
   setPreferences(preferences: NavigationPreferences): void {
@@ -162,9 +198,18 @@ export class Rig {
       .sub(this.controls.getTarget(new Vector3())),
   ): void {
     if (this.locked) return
-    const halfFov = MathUtils.degToRad(this.camera.getEffectiveFOV()) / 2
-    const angle = Math.atan(Math.tan(halfFov) * Math.min(width * this.camera.aspect, height))
-    const distance = sphere.radius / Math.sin(angle)
+    const camera = this.camera
+    let distance: number
+    if (camera instanceof OrthographicCamera) {
+      // An orthographic view frames by zooming; how far back the camera sits doesn't show.
+      const halfHeight = Math.min(height * camera.top, width * camera.right)
+      void this.controls.zoomTo(halfHeight / Math.max(sphere.radius, 1e-6), animate)
+      distance = Math.max(this.controls.distance, sphere.radius * 2)
+    } else {
+      const halfFov = MathUtils.degToRad(camera.getEffectiveFOV()) / 2
+      const angle = Math.atan(Math.tan(halfFov) * Math.min(width * camera.aspect, height))
+      distance = sphere.radius / Math.sin(angle)
+    }
     const target = sphere.center
     const position = direction.normalize().multiplyScalar(distance).add(target)
     this.controls.smoothTime = 0.13
@@ -219,7 +264,7 @@ export class Rig {
      * and within the same limits.
      */
     const sendWheel = (
-      action: typeof ACTION.DOLLY | typeof ACTION.TRUCK,
+      action: typeof ACTION.DOLLY | typeof ACTION.ZOOM | typeof ACTION.TRUCK,
       input: WheelEventInit,
     ) => {
       controls.smoothTime = 0
@@ -250,7 +295,10 @@ export class Rig {
       controls.mouseButtons.right = DRAGGED[actions.right]
       controls.smoothTime = 0
       if (does === 'zoom') zooming = { x: event.clientX, y: event.clientY, last: event.clientY }
-      else if (does === 'turn') this.orbitAroundSelection()
+      else if (does === 'turn') {
+        this.orbitAroundSelection()
+        this.onTurn()
+      }
     }
     const drag = (event: PointerEvent) => {
       if (!zooming || this.locked) return
@@ -261,7 +309,7 @@ export class Rig {
       this.onInput()
       // Up the window zooms in, as a wheel turned away does, on where the drag began.
       // (Off a Mac the controls count a wheel's pixels for a third as much.)
-      sendWheel(ACTION.DOLLY, {
+      sendWheel(this.zoomAction, {
         deltaY: down * DRAG_ZOOM * (MAC ? 1 : 3),
         clientX: zooming.x,
         clientY: zooming.y,
@@ -285,7 +333,7 @@ export class Rig {
         (scrolling === 'auto' && !pinch && source(event, performance.now()) === 'fingers')
       const pan = !pinch && (trackpad || event.shiftKey)
       const zoomDirection = wheelReversed ? -1 : 1
-      sendWheel(pan ? ACTION.TRUCK : ACTION.DOLLY, {
+      sendWheel(pan ? ACTION.TRUCK : this.zoomAction, {
         deltaX: pan ? event.deltaX : 0,
         deltaY: event.deltaY * (pan ? 1 : pinch ? PINCH : zoomDirection),
         deltaMode: event.deltaMode,

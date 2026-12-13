@@ -16,3 +16,12 @@ export type {
   MotionPathPart,
   MotionPathTarget,
 } from './motion-path.ts'
+export {
+  matchingView,
+  metersPerPixel,
+  PROJECTIONS,
+  VIEW_ANGLES,
+  viewDirection,
+  type Projection,
+  type ViewAngle,
+} from './views.ts'

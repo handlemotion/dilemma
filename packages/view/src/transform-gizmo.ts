@@ -76,6 +76,11 @@ export class TransformGizmo {
     scene.add(this.proxy, helper)
     this.controls.addEventListener('objectChange', this.onChange)
   }
+  /** Draw and drag the handles for `camera`, after the view swapped its camera. */
+  setCamera(camera: Camera): void {
+    this.camera = camera
+    this.controls.camera = camera
+  }
 
   get dragging(): boolean {
     return this.draggingPointer !== null

@@ -58,6 +58,7 @@ import {
   splitAtPlayhead,
 } from './sequence.ts'
 import { resolveWorkArea, useUi } from './ui-store.ts'
+import { handleViewKey } from './views.ts'
 
 const SIDE_PANEL_LIMIT = 0.34
 const TIMELINE_BAR_HEIGHT = 36
@@ -477,6 +478,10 @@ function useShortcuts(run: (action: MenuAction) => void): void {
       if (layerContext && mod && key === 'd' && !e.altKey) {
         e.preventDefault()
         if (!e.repeat) run('duplicateLayer')
+        return
+      }
+      if (!e.isComposing && handleViewKey(e)) {
+        e.preventDefault()
         return
       }
       const tool =

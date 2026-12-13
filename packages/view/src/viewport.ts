@@ -51,6 +51,7 @@ import {
   Spherical,
   MeshBasicMaterial,
   MeshStandardMaterial,
+  OrthographicCamera,
   PerspectiveCamera,
   Raycaster,
   Scene,
@@ -74,6 +75,7 @@ import { SELECTION_COLOR, SelectionOutline } from './selection-outline.ts'
 import { framingSphere, Rig, type NavigationPreferences } from './rig.ts'
 import { TransformGizmo, type TransformEvents, type TransformMode } from './transform-gizmo.ts'
 import { TranslateDrag } from './translate-drag.ts'
+import { viewDirection, ViewCameras, type Projection, type ViewAngle } from './views.ts'
 
 /** Render resources for one character: its scene and one object per joint, in joint order. */
 export interface ViewCharacter {
@@ -99,6 +101,8 @@ export interface ViewportEvents extends TransformEvents {
   cameraMove(characterId: string, translation: Vec3, rotation: Quat, frame: number): void
   /** The view started moving the camera it looks through; playback should stop here. */
   cameraMoveStart(characterId: string): void
+  /** A drag started turning the free view, so it no longer looks from a named view. */
+  viewTurn(): void
 }
 
 export interface ViewportMarquee {
@@ -126,6 +130,8 @@ export interface ViewportDisplay {
   cameraLocked: boolean
   /** The scene camera the viewport looks through, or null for the free perspective view. */
   viewCamera: string | null
+  /** How the free view projects. Looking through a scene camera is always perspective. */
+  projection: Projection
   floorGrid: boolean
   shading: 'materials' | 'clay' | 'wireframe'
   skeletonInPose: boolean
@@ -218,7 +224,8 @@ export class Viewport {
   private propGeometry = new BoxGeometry(0.075, 0.11, 0.075)
   private propMaterial = new MeshStandardMaterial({ color: '#d0985b', roughness: 0.75 })
   private propClip: Clip | null = null
-  private camera = new PerspectiveCamera(FIELD_OF_VIEW, 1, 0.01, 1000)
+  private cameras = new ViewCameras(new PerspectiveCamera(FIELD_OF_VIEW, 1, 0.01, 1000))
+  private projection: Projection = 'perspective'
   private frustumGeometry = cameraLines()
   private frustumMaterial = new LineBasicMaterial({
     color: '#c3c7d0',
@@ -304,6 +311,7 @@ export class Viewport {
       () => this.selectionCenter(),
       () => this.beginPilot(),
     )
+    this.rig.onTurn = () => events.viewTurn()
     this.gizmo = new TransformGizmo(this.scene, this.camera, canvas, events)
     canvas.addEventListener('pointerdown', this.onPointerDown)
     canvas.addEventListener('pointermove', this.onPointerMove)
@@ -373,13 +381,16 @@ export class Viewport {
     shading,
     skeletonInPose,
     viewCamera,
+    projection,
   }: ViewportDisplay): void {
     this.invalidate()
+    this.projection = projection
     this.skeletonInPose = skeletonInPose
     const lockChanged = cameraLocked !== this.cameraLocked
     this.cameraLocked = cameraLocked
     this.viewCameraId = viewCamera
     this.syncViewCamera()
+    this.applyProjection()
     this.applyRigLock()
     if (lockChanged && this.setupPreview && this.setupSpace) this.frameRigSetup()
     this.grid.visible = floorGrid
@@ -439,13 +450,15 @@ export class Viewport {
       this.cancelTransform('camera inset opened')
       // The inset takes the shot from this view; the work view around it is the free one.
       this.syncViewCamera(null)
+      this.applyProjection('perspective')
       const position = controls.getPosition(new Vector3())
       const target = controls.getTarget(new Vector3())
+      const { perspective } = this.cameras
       const camera = new PerspectiveCamera(
-        this.camera.fov,
+        perspective.fov,
         16 / 9,
-        this.camera.near,
-        this.camera.far,
+        perspective.near,
+        perspective.far,
       )
       camera.position.copy(this.camera.position)
       camera.quaternion.copy(this.camera.quaternion)
@@ -481,6 +494,7 @@ export class Viewport {
     const inset = this.inset
     if (!inset) return
     this.inset = null
+    this.applyProjection()
     this.scene.remove(inset.frustum)
     inset.frustum.geometry.dispose()
     ;(inset.frustum.material as LineBasicMaterial).dispose()
@@ -559,6 +573,7 @@ export class Viewport {
     }
     this.setupPreview = preview
     if (preview) this.syncViewCamera()
+    if (preview && !previous) this.applyProjection()
     if (Boolean(preview) !== Boolean(previous) && this.state) this.paintSelection(this.state)
     this.canvas.style.cursor = preview?.picking ? 'crosshair' : ''
     this.updateGizmo()
@@ -594,7 +609,10 @@ export class Viewport {
     ) {
       this.frameRigSetup()
     }
-    if (!preview) this.syncViewCamera()
+    if (!preview) {
+      this.syncViewCamera()
+      this.applyProjection()
+    }
   }
 
   setRigSetupSpace(space: RigSetupSpace): void {
@@ -729,6 +747,31 @@ export class Viewport {
     // Through a camera, framing moves that camera.
     this.beginPilot()
     this.rig.frame(sphere)
+  }
+
+  /** Look at the same point from a named view: front, a side, top, bottom or isometric. */
+  lookFrom(angle: ViewAngle): void {
+    this.invalidate()
+    if (this.viewing || this.setupPreview || this.inset) return
+    this.rig.lookFrom(viewDirection(angle), this.animateCamera)
+  }
+
+  private get camera(): PerspectiveCamera | OrthographicCamera {
+    return this.cameras.current
+  }
+
+  /**
+   * Project the view as asked, unless it looks through a scene camera, frames a rig setup or
+   * shows the camera inset: those are perspective.
+   */
+  private applyProjection(
+    projection: Projection = this.viewing || this.setupPreview || this.inset
+      ? 'perspective'
+      : this.projection,
+  ): void {
+    if (!this.cameras.setProjection(projection, this.rig.controls)) return
+    this.gizmo.setCamera(this.camera)
+    this.invalidate()
   }
 
   /** Where the view is and which way it looks, for putting a new camera there. */
@@ -1038,6 +1081,8 @@ export class Viewport {
   private syncViewCamera(next = this.lookThrough()?.character.id ?? null): void {
     if (next === this.viewing) return
     if (this.pilot) this.commitPilot()
+    // A scene camera is a lens: the view through it is perspective.
+    if (next) this.applyProjection('perspective')
     const controls = this.rig.controls
     if (!this.viewing) {
       this.perspectiveView = {
@@ -1050,6 +1095,7 @@ export class Viewport {
       void controls.setLookAt(p.x, p.y, p.z, t.x, t.y, t.z, false)
     }
     this.viewing = next
+    this.applyProjection()
     this.invalidate()
     this.cancelTransform('view camera changed')
     this.applyRigLock()
@@ -1280,8 +1326,7 @@ export class Viewport {
     const height = this.canvas.clientHeight
     if (width === 0 || height === 0) return
     this.renderer.setSize(width, height, false)
-    this.camera.aspect = width / height
-    this.camera.updateProjectionMatrix()
+    this.cameras.resize(width / height)
     this.invalidate()
     if (this.setupPreview && this.setupSpace) this.frameRigSetup(false)
   }

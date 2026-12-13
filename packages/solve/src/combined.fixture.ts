@@ -5,6 +5,7 @@ import {
   type JointTrack,
   type ParentSpan,
   type Quat,
+  type Rig,
   type RigChain,
   type Skeleton,
   type Vec3,
@@ -102,6 +103,7 @@ export function humanoid(count: number) {
   )
   return {
     source,
+    rig,
     skeleton: compileSkeleton(source, rig),
     hands: arms.map(({ hand }) => hand),
     feet: legs.map(({ foot }) => foot),
@@ -300,6 +302,8 @@ export interface Scene {
   propClip: CompiledClip
   hand: number
   spine: readonly number[]
+  /** The humanoid as the document has it, for compiling its collisions. */
+  character: { source: { uri: string }; skeleton: Skeleton; rig: Rig }
 }
 
 export function scene(count: number): Scene {
@@ -339,5 +343,13 @@ export function scene(count: number): Scene {
     },
     prop,
   )
-  return { skeleton, clip, prop, propClip, hand, spine: rig.spine }
+  return {
+    skeleton,
+    clip,
+    prop,
+    propClip,
+    hand,
+    spine: rig.spine,
+    character: { source: { uri: 'hero.glb' }, skeleton: rig.source, rig: rig.rig },
+  }
 }

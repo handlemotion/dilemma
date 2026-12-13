@@ -18,6 +18,7 @@ import { beginTransform } from '../animation.ts'
 import { useEditorState } from '../editor.ts'
 import { Icon } from '../icons/central.tsx'
 import { editingLayer, useUi } from '../ui-store.ts'
+import { CollisionProperties } from './collision-inspector.tsx'
 import { InspectorSection } from './inspector-section.tsx'
 import { NumberField, type ScrubEdit } from './number-field.tsx'
 import { PoseInspector } from './pose-inspector.tsx'
@@ -105,6 +106,7 @@ function JointInspectorPanel() {
           />
         )
       })}
+      {!showCharacter && selected[0] && <CollisionProperties character={selected[0].character} />}
     </div>
   )
 }

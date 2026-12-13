@@ -3,6 +3,12 @@ import type { MenuAction } from '../../electron/ipc.ts'
 import { keySelection, resetSelection, resetTarget } from '../animation.ts'
 import { editor, useEditorState } from '../editor.ts'
 import { motionPathSources } from '../motion-path.ts'
+import {
+  collideWithGround,
+  groundBlocked,
+  wrapAroundObject,
+  wrapBlocked,
+} from '../collision-tools.ts'
 import { parentBlocked, parentToJoint, unparent, unparentBlocked } from '../parent-tools.ts'
 import {
   copyBlocked,
@@ -469,6 +475,39 @@ export function ParentTools() {
         icon="unparent"
         blocked={release}
         onClick={() => unparent()}
+      />
+    </div>
+  )
+}
+
+export function CollisionTools() {
+  const state = useEditorState()
+  useBusy()
+  const ground = groundBlocked(state)
+  const wrap = wrapBlocked(state)
+  return (
+    <div role="group" aria-label="Collisions">
+      <ToolButton
+        label="Collide with Ground"
+        hint={
+          ground
+            ? undefined
+            : 'Keeps the feet, hands or object above the ground. The keys stay as they are'
+        }
+        icon="collideGround"
+        blocked={ground}
+        onClick={() => collideWithGround()}
+      />
+      <ToolButton
+        label="Wrap Around Object"
+        hint={
+          wrap
+            ? undefined
+            : 'Curls the fingers in until they touch the cube or sphere, and pushes out any inside it'
+        }
+        icon="wrapObject"
+        blocked={wrap}
+        onClick={() => wrapAroundObject()}
       />
     </div>
   )

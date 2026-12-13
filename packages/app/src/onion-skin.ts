@@ -11,7 +11,7 @@ import {
 } from '@dilemma/solve'
 import type { OnionSkin } from '@dilemma/view'
 import { keyframeInDirection } from './components/timeline-tracks.ts'
-import { parentPoses } from './parent-poses.ts'
+import { parentPoses, sceneCollisions } from './parent-poses.ts'
 import { useUi, type OnionSkinSettings } from './ui-store.ts'
 
 /** Past this many solved frames for one clip, its cache starts over. */
@@ -24,6 +24,8 @@ interface Solver {
   frames: Map<number, Float64Array>
   /** The scene a prop's ghosts were solved in, since they move with what it rides on. */
   scene: Pick<EditorState, 'doc' | 'sceneClips'> | null
+  /** Applies the clip's collisions, or null when it has none. */
+  collisions: ((frame: number, pose: Pose) => void) | null
 }
 
 const NO_TAKES: EditorState['sceneClips'] = new Map()
@@ -99,22 +101,25 @@ function solved(
       pose: createPose(skeleton),
       frames: new Map(),
       scene: null,
+      collisions: null,
     }
     byCharacter.set(character, solver)
   }
   // Picking another take changes what the prop rides on without changing the document.
   if (
-    solver.clip.parents &&
+    (solver.clip.parents || clip.collisions?.length) &&
     (solver.scene?.doc !== scene.doc || solver.scene.sceneClips !== scene.sceneClips)
   ) {
     solver.frames.clear()
     solver.scene = scene
+    solver.collisions = sceneCollisions(scene, character, clip, solver.skeleton)
   }
   let world = solver.frames.get(frame)
   if (!world) {
     solvePose(solver.skeleton, solver.clip, frame, solver.pose)
     if (solver.scene)
       placeOnParent(solver.skeleton, solver.clip, frame, solver.pose, parentPoses(solver.scene))
+    solver.collisions?.(frame, solver.pose)
     world = solver.pose.world.slice()
     if (solver.frames.size >= CACHED_FRAMES) solver.frames.clear()
     solver.frames.set(frame, world)

@@ -27,6 +27,7 @@ import { ActionIcon } from '../icons/action.tsx'
 import { Icon } from '../icons/central.tsx'
 import { openRigSetup } from '../rig-setup.ts'
 import { useUi } from '../ui-store.ts'
+import { CollisionProperties } from './collision-inspector.tsx'
 import { NumberField } from './number-field.tsx'
 import { contactBounds } from './timeline-contacts.ts'
 
@@ -147,6 +148,7 @@ export function PoseInspector({ character }: { character: Character }) {
         </div>
       )}
       {clip && contact && <ContactProperties key={contact.id} clip={clip} contact={contact} />}
+      <CollisionProperties character={character} />
       {selected === LOOK_CONTROL && (
         <div role="group" aria-label="Look weight" className="px-2">
           <h3 className="pb-0.5 text-[11px] font-medium text-muted">Look weight</h3>

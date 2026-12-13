@@ -1,3 +1,4 @@
+import { collisionParts, validCollisions, type Collision } from './collision.ts'
 import { validContacts, type Contact } from './contact.ts'
 import { validParenting, type ParentSpan } from './parent.ts'
 import {
@@ -177,16 +178,27 @@ export function clipForRig(clip: Clip, rig: Rig | undefined): Clip {
   )
   const keptKeys = keys.filter(([id]) => controls.has(id))
   const keptPins = pins.filter(([id]) => effectors.has(id))
+  // A collision keeps the parts the rig still has, and goes when it has none left.
+  const parts = new Set(collisionParts(rig))
+  const collisions = clip.collisions?.flatMap((collision) => {
+    if (!collision.parts.length) return [collision]
+    const kept = collision.parts.filter((part) => parts.has(part))
+    if (kept.length === collision.parts.length) return [collision]
+    return kept.length ? [{ ...collision, parts: kept }] : []
+  })
   if (
     keptKeys.length === keys.length &&
     keptPins.length === pins.length &&
-    contacts?.length === clip.contacts?.length
+    contacts?.length === clip.contacts?.length &&
+    collisions?.every((collision, index) => collision === clip.collisions![index]) !== false &&
+    collisions?.length === clip.collisions?.length
   )
     return clip
   const next = { ...clip }
   if (clip.controls) next.controls = Object.fromEntries(keptKeys)
   if (clip.pins) next.pins = Object.fromEntries(keptPins)
   if (contacts) next.contacts = contacts
+  if (collisions) next.collisions = collisions
   return next
 }
 
@@ -411,6 +423,84 @@ function editParents(
   })
 }
 
+/** The clip without parent spans on, or collisions with, the object `id`. */
+function withoutObject(clip: Clip, id: string): Clip {
+  const next = withParents(
+    clip,
+    (clip.parents ?? []).filter((span) => span.characterId !== id),
+  )
+  if (!clip.collisions) return next
+  const collisions = clip.collisions.filter(
+    ({ target }) => target.kind !== 'object' || target.id !== id,
+  )
+  if (collisions.length) next.collisions = collisions
+  else delete next.collisions
+  return next
+}
+
+/** Add, replace or, without `collision`, remove the collision `id`. */
+export function setCollision(target: Clip | string, id: string, collision?: Collision): Command {
+  const label = collision ? 'Set collision' : 'Remove collision'
+  const clipId = typeof target === 'string' ? target : target.id
+  return editClip(clipId, label, (current, doc) => {
+    const clip = current ?? (typeof target === 'string' ? undefined : target)
+    const character = doc.characters.find((entry) => entry.id === clip?.characterId)
+    if (!clip || !character) throw new Error('The clip has no character.')
+    if (collision && collision.id !== id) throw new Error('The collision id does not match.')
+    const existing = clip.collisions ?? []
+    if (!collision && !existing.some((entry) => entry.id === id))
+      throw new Error(`No collision ${id}.`)
+    const collisions = collision
+      ? existing.some((entry) => entry.id === id)
+        ? existing.map((entry) => (entry.id === id ? collision : entry))
+        : [...existing, collision]
+      : existing.filter((entry) => entry.id !== id)
+    const next = { ...clip }
+    if (collisions.length) next.collisions = collisions
+    else delete next.collisions
+    if (!validCollisions(next, character, doc.characters)) {
+      throw new Error(
+        'A collision needs parts the rig has, a thickness up to 1 m, weights from 0 to 1, and the ground or another cube or sphere.',
+      )
+    }
+    return next
+  })
+}
+
+/** Key how much of a collision applies, from 0 to 1. At 0 its parts clip freely. */
+export function setCollisionWeightKey(
+  target: Clip | string,
+  id: string,
+  frame: number,
+  weight: number,
+): Command {
+  return editPoseClip(target, 'Set collision weight key', (source, _character, timing) => {
+    const clip = includeSceneFrames(source, timing, frame)
+    const collision = clip.collisions?.find((entry) => entry.id === id)
+    if (!collision) throw new Error(`No collision ${id}.`)
+    if (!Number.isInteger(frame) || frame < clip.start || frame > clip.end) {
+      throw new Error('The key must be on an integer frame within the clip.')
+    }
+    if (!(weight >= 0 && weight <= 1)) throw new Error('The collision weight runs from 0 to 1.')
+    const keys = collision.weight ?? []
+    const existing = keys.find((key) => key.frame === frame)
+    const previous = keys.findLast((key) => key.frame < frame)
+    const key: CurveKey = existing
+      ? { ...existing, value: weight }
+      : { frame, value: weight, interpolation: previous?.interpolation ?? 'linear' }
+    const next: Collision = {
+      ...collision,
+      weight: [...keys.filter((entry) => entry.frame !== frame), key].toSorted(
+        (a, b) => a.frame - b.frame,
+      ),
+    }
+    return {
+      ...clip,
+      collisions: clip.collisions!.map((entry) => (entry.id === id ? next : entry)),
+    }
+  })
+}
+
 function withParents(clip: Clip, parents: ParentSpan[]): Clip {
   const next = { ...clip }
   if (parents.length) next.parents = parents
@@ -443,8 +533,12 @@ export function removeCharacter(id: string): Command {
         clip.characterId === id ? [{ clip, position }] : [],
       )
       // Props riding on the object lose those spans and play their own keys there.
+      // Collisions with the object go too.
       const riders = doc.clips.filter(
-        (clip) => clip.characterId !== id && clip.parents?.some((span) => span.characterId === id),
+        (clip) =>
+          clip.characterId !== id &&
+          (clip.parents?.some((span) => span.characterId === id) ||
+            clip.collisions?.some(({ target }) => target.kind === 'object' && target.id === id)),
       )
       const restore = insertCharacter(character, clips, index)
       return {
@@ -455,12 +549,7 @@ export function removeCharacter(id: string): Command {
             clip.characterId === id
               ? []
               : riders.includes(clip)
-                ? [
-                    withParents(
-                      clip,
-                      clip.parents!.filter((span) => span.characterId !== id),
-                    ),
-                  ]
+                ? [withoutObject(clip, id)]
                 : [clip],
           ),
         },

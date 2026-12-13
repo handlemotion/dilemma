@@ -2,32 +2,13 @@ import { Menu } from '@base-ui/react/menu'
 import { Fragment, type ReactNode } from 'react'
 import { toggleOnionSkin } from '../onion-skin.ts'
 import { COMPOSITION_GRIDS, SHADING_MODES, useUi, type ViewportSettings } from '../ui-store.ts'
+import { ActionIcon } from '../icons/action.tsx'
 import { ToolTip } from './tool-button.tsx'
 import { PROJECTION_SHORTCUT, toggleProjection } from '../views.ts'
 
 // Artwork © David & Storm GbR – Iconists. Licensed under https://iconists.co/license.
 // Glyphs from @central-icons-react/round-outlined-radius-3-stroke-1.5@1.2.39.
 const glyphs = {
-  // Drawn for Dilemma in the same outline style. Orthographic: a cube face on, sides parallel.
-  orthographic: (
-    <path
-      d="M3.75 9.75H14.25V20.25H3.75V9.75ZM9.75 3.75H20.25V14.25M3.75 9.75L9.75 3.75M14.25 9.75L20.25 3.75M14.25 20.25L20.25 14.25"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  ),
-  // Perspective: a cube whose far side shrinks toward the horizon.
-  perspective: (
-    <path
-      d="M3.75 9.75H14.25V20.25H3.75V9.75ZM12.75 3.75H20.25V11.25H12.75V3.75ZM3.75 9.75L12.75 3.75M14.25 9.75L20.25 3.75M14.25 20.25L20.25 11.25"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  ),
   lock: (
     <>
       <path
@@ -78,25 +59,6 @@ const glyphs = {
       <path d="M15.5 3.75V20.25" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
       <path d="M3.75 8.5H20.25" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
       <path d="M3.75 15.5H20.25" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-    </>
-  ),
-  // Drawn to match the Central line set: 24px grid, 1.5 stroke, rounded ends.
-  onionSkin: (
-    <>
-      <circle cx="16.5" cy="12" r="5" stroke="currentColor" strokeWidth="1.5" />
-      <path
-        d="M14.25 7.54A5 5 0 1 0 14.25 16.46"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
-      <path
-        d="M9.75 7.54A5 5 0 1 0 9.75 16.46"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        opacity="0.5"
-      />
     </>
   ),
   shading: (
@@ -159,7 +121,7 @@ export function ViewportActions() {
         }
         onClick={toggleProjection}
       >
-        <Glyph name={settings.projection} />
+        <ActionIcon name={settings.projection} size={16} />
       </button>
       <ViewportMenu
         label="Viewport guides"
@@ -180,7 +142,7 @@ export function ViewportActions() {
           aria-keyshortcuts="O"
           onClick={toggleOnionSkin}
         >
-          <Glyph name="onionSkin" />
+          <ActionIcon name="onionSkin" size={16} />
         </button>
       </ToolTip>
     </div>

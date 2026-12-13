@@ -76,28 +76,6 @@ const glyphs = {
       />
     </>
   ),
-  // Drawn to match the Central line set: 24px grid, 1.5 stroke, rounded corners.
-  camera: (
-    <>
-      <rect
-        x="2.75"
-        y="6.75"
-        width="12.5"
-        height="10.5"
-        rx="3"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M15.25 10.5L19.9 7.92C20.5 7.6 21.25 8.03 21.25 8.72V15.28C21.25 15.97 20.5 16.4 19.9 16.08L15.25 13.5"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </>
-  ),
   move: (
     <path
       d="M9.00003 5.24955L9.87871 4.37087C11.0503 3.19929 12.9498 3.19929 14.1214 4.37087L15 5.24955M5.25003 8.99955L4.37136 9.87822C3.19978 11.0498 3.19978 12.9493 4.37136 14.1209L5.25003 14.9995M18.75 8.99955L19.6287 9.87822C20.8003 11.0498 20.8003 12.9493 19.6287 14.1209L18.75 14.9995M15 18.7495L14.1214 19.6282C12.9498 20.7998 11.0503 20.7998 9.87871 19.6282L9.00003 18.7495"
@@ -281,18 +259,6 @@ const glyphs = {
       />
     </>
   ),
-  eulerFilter: (
-    <>
-      <path
-        d="M3.75 18.25C9.5 18.25 12.5 7.75 20.25 7.75"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <circle cx="6.5" cy="6.5" r="2" stroke="currentColor" strokeWidth="1.5" />
-    </>
-  ),
   resetTransforms: (
     <>
       <path
@@ -355,74 +321,6 @@ const glyphs = {
       <path d="M21 12H3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="square" />
     </>
   ),
-  parentToJoint: (
-    <path
-      d="M10.5 13.5L13.5 10.5M8.25 11.25L6.5 13C5.25736 14.2426 5.25736 16.2574 6.5 17.5C7.74264 18.7426 9.75736 18.7426 11 17.5L12.75 15.75M15.75 12.75L17.5 11C18.7426 9.75736 18.7426 7.74264 17.5 6.5C16.2574 5.25736 14.2426 5.25736 13 6.5L11.25 8.25"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  ),
-  unparent: (
-    <path
-      d="M8.25 11.25L6.5 13C5.25736 14.2426 5.25736 16.2574 6.5 17.5C7.74264 18.7426 9.75736 18.7426 11 17.5L12.75 15.75M15.75 12.75L17.5 11C18.7426 9.75736 18.7426 7.74264 17.5 6.5C16.2574 5.25736 14.2426 5.25736 13 6.5L11.25 8.25M9.25 3.75V6M3.75 9.25H6M14.75 20.25V18M20.25 14.75H18"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  ),
-  collideGround: (
-    <>
-      <path d="M3.75 19.25H20.25" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-      <path
-        d="M16.25 12.5C16.25 14.8472 14.3472 16.75 12 16.75C9.65279 16.75 7.75 14.8472 7.75 12.5C7.75 10.1528 9.65279 8.25 12 8.25C14.3472 8.25 16.25 10.1528 16.25 12.5Z"
-        stroke="currentColor"
-        strokeWidth="1.5"
-      />
-      <path
-        d="M12 3.75V5.75M9.75 4.75L12 3.75L14.25 4.75"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </>
-  ),
-  wrapObject: (
-    <>
-      <path
-        d="M15.25 12C15.25 13.7949 13.7949 15.25 12 15.25C10.2051 15.25 8.75 13.7949 8.75 12C8.75 10.2051 10.2051 8.75 12 8.75C13.7949 8.75 15.25 10.2051 15.25 12Z"
-        stroke="currentColor"
-        strokeWidth="1.5"
-      />
-      <path
-        d="M4.75 9.25C4.75 15.25 8.25 19.25 12 19.25C15.75 19.25 19.25 16.5 19.25 12.75M4.75 9.25V5.75M8.25 6.25V8.75"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </>
-  ),
-  // Drawn for Dilemma: a ball with arrows pushing out, for a collision that only pushes out.
-  pushObject: (
-    <>
-      <path
-        d="M15.25 12C15.25 13.7949 13.7949 15.25 12 15.25C10.2051 15.25 8.75 13.7949 8.75 12C8.75 10.2051 10.2051 8.75 12 8.75C13.7949 8.75 15.25 10.2051 15.25 12Z"
-        stroke="currentColor"
-        strokeWidth="1.5"
-      />
-      <path
-        d="M5.75 12H3.25M4.75 10.25L3 12L4.75 13.75M18.25 12H20.75M19.25 10.25L21 12L19.25 13.75"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </>
-  ),
   addContact: (
     <>
       <path
@@ -458,65 +356,6 @@ const glyphs = {
       strokeWidth="1.5"
       strokeLinecap="round"
     />
-  ),
-  skeleton: (
-    <>
-      <circle cx="12" cy="5" r="2.25" stroke="currentColor" strokeWidth="1.5" />
-      <path
-        d="M12 7.25V14M5.75 10H18.25M12 14L8.75 20.75M12 14L15.25 20.75"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </>
-  ),
-  addJoint: (
-    <>
-      <circle cx="7" cy="17" r="2.25" stroke="currentColor" strokeWidth="1.5" />
-      <path
-        d="M8.6 15.4L13.25 10.75M17.5 4.25V10.25M14.5 7.25H20.5"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
-    </>
-  ),
-  insertJoint: (
-    <>
-      <circle cx="12" cy="12" r="2.5" stroke="currentColor" strokeWidth="1.5" />
-      <path
-        d="M4.75 19.25L10.25 13.75M13.75 10.25L19.25 4.75"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
-    </>
-  ),
-  mirrorJoint: (
-    <>
-      <circle cx="6.5" cy="12" r="2.25" stroke="currentColor" strokeWidth="1.5" />
-      <circle cx="17.5" cy="12" r="2.25" stroke="currentColor" strokeWidth="1.5" />
-      <path
-        d="M12 3.75V20.25"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeDasharray="2 2.5"
-      />
-    </>
-  ),
-  orientJoint: (
-    <>
-      <circle cx="7.5" cy="16.5" r="2.25" stroke="currentColor" strokeWidth="1.5" />
-      <path
-        d="M9.1 14.9L18.25 5.75M13.75 5.75H18.25V10.25"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </>
   ),
   addChain: (
     <path
@@ -640,7 +479,41 @@ const glyphs = {
   ),
 }
 
-export type ActionIconName = keyof typeof glyphs
+/** Central's frame glyph, as the viewport bar draws Camera focus. */
+const frame = (
+  <path
+    d="M2.75 5.75H15.25C16.9069 5.75 18.25 7.09315 18.25 8.75V21.25M5.75 2.75V15.25C5.75 16.9069 7.09315 18.25 8.75 18.25H21.25"
+    stroke="currentColor"
+    strokeWidth="1.5"
+    strokeLinecap="round"
+  />
+)
+
+/**
+ * Actions drawn with a Central icon that only the licensed set carries (see
+ * central-icons/actions.jsx). Without it, they show the nearest Central glyph above.
+ */
+const nearest = {
+  camera: frame,
+  eulerFilter: glyphs.motionPathView,
+  parentToJoint: glyphs.pinEffector,
+  unparent: glyphs.removeContact,
+  collideGround: glyphs.addContact,
+  wrapObject: glyphs.sphere,
+  pushObject: glyphs.fitCurves,
+  skeleton: glyphs.rigMapping,
+  addJoint: glyphs.addChain,
+  insertJoint: glyphs.splitShot,
+  mirrorJoint: glyphs.mirrorPose,
+  orientJoint: glyphs.matchWorld,
+  onionSkin: glyphs.newClip,
+  perspective: glyphs.cube,
+  orthographic: frame,
+}
+
+const all = { ...glyphs, ...nearest }
+
+export type ActionIconName = keyof typeof all
 
 export function ActionIcon({ name, size = 20 }: { name: ActionIconName; size?: number }) {
   return (
@@ -652,7 +525,7 @@ export function ActionIcon({ name, size = 20 }: { name: ActionIconName; size?: n
       viewBox="0 0 24 24"
       fill="none"
     >
-      {glyphs[name]}
+      {all[name]}
     </svg>
   )
 }

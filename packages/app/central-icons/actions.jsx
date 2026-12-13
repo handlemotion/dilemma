@@ -27,7 +27,7 @@ import { IconFootsteps } from '@central-icons-react/round-outlined-radius-3-stro
 import { IconFormSquare } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconFormSquare'
 import { IconGhost } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconGhost'
 import { IconGlobe } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconGlobe'
-import { IconGrab } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconGrab'
+import { IconHand5Finger } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconHand5Finger'
 import { IconKeyframe } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconKeyframe'
 import { IconLayersTwo } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconLayersTwo'
 import { IconPin2 } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconPin2'
@@ -78,7 +78,7 @@ const glyphs = {
   parentToJoint: IconChainLink1,
   unparent: IconBrokenChainLink1,
   collideGround: IconShield,
-  wrapObject: IconGrab,
+  wrapObject: IconHand5Finger,
   pushObject: IconArrowExpandHor,
   skeleton: IconBathMan1,
   addJoint: IconBezierAdd,

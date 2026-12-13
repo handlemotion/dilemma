@@ -33,6 +33,7 @@ There are five packages under `packages/`, and a package only imports the ones b
 13. Buttons must be icon-only. Visible button text is prohibited. Give each button an accessible name and a tooltip. Group buttons only when their actions are related. The one exception is a navigation crumb, such as the scene crumb above the timeline, which shows the name of the place it goes to.
 14. Colors that mark meaning, such as axes, layers and track kinds, are rich and saturated, as bright as the timeline's layer colors (`#4089e5`, `#ce584a`, `#29937d`). Don't use washed-out, translucent or grayed versions; a darker shade of the same hue marks a secondary state.
 15. A toggle for a mode that stays on, such as loop playback or orthographic view, shows its state by changing its icon, with no highlight fill.
+16. Icons come only from Central, `@central-icons-react/round-outlined-radius-3-stroke-1.5` (filled glyphs from the matching filled set). Never draw, trace, edit or approximate an icon, not even "in the Central style". A new action gets a Central icon chosen by name in `packages/app/central-icons/actions.jsx`; the built-in set in `packages/app/src/icons/builtin-actions.tsx` holds only Central glyphs, and an action it has no copy for points at the nearest one in `nearest`. A test fails an action without a Central icon.
 
 ## Writing docs and comments
 

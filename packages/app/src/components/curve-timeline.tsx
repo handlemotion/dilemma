@@ -17,15 +17,9 @@ import {
   type Quat,
   type Vec3,
 } from '@dilemma/core'
-import {
-  compileClip,
-  compileSkeleton,
-  createPose,
-  LOCAL_STRIDE,
-  sampleClip,
-  solvePose,
-} from '@dilemma/solve'
+import { compileClip, LOCAL_STRIDE, sampleClip, solvePose } from '@dilemma/solve'
 import { useLayoutEffect, useMemo, useRef } from 'react'
+import { cachedClip, cachedPose, cachedSkeleton } from '../compiled-cache.ts'
 import { deleteKeys, filterEulerCurves } from '../animation.ts'
 import { controlValue } from '../pose-tools.ts'
 import { commitWorkArea, editor } from '../editor.ts'
@@ -235,9 +229,9 @@ export function CurveWorkspace({
     if (control) {
       if (!missingAxis && !bakedRotation) return sampled
       // A control's shown value is what the solve gives it, with or without keys.
-      const skeleton = compileSkeleton(character.skeleton, character.rig)
-      const pose = createPose(skeleton)
-      solvePose(skeleton, compileClip(clip, skeleton), frame, pose)
+      const skeleton = cachedSkeleton(character)
+      const pose = cachedPose(character)
+      solvePose(skeleton, cachedClip(clip, skeleton), frame, pose)
       const value = controlValue(
         skeleton,
         pose,
@@ -251,14 +245,14 @@ export function CurveWorkspace({
     }
     if (property === 'ikTarget') {
       if (!missingAxis) return sampled
-      const skeleton = compileSkeleton(character.skeleton, character.rig)
-      const pose = createPose(skeleton)
-      solvePose(skeleton, compileClip(clip, skeleton), frame, pose)
+      const skeleton = cachedSkeleton(character)
+      const pose = cachedPose(character)
+      solvePose(skeleton, cachedClip(clip, skeleton), frame, pose)
       return [pose.ik.target[0]!, pose.ik.target[1]!, pose.ik.target[2]!]
     }
     if (!missingAxis && !bakedRotation) return sampled
     const editable = clipForLayer(clip, group.layerId)
-    const skeleton = compileSkeleton(character.skeleton, character.rig)
+    const skeleton = cachedSkeleton(character)
     const local = skeleton.rest.slice()
     if (additive) {
       // An additive layer's missing axes hold no offset; only its own keys count.

@@ -1,5 +1,7 @@
+import type { CompiledCollision } from './collide.ts'
 import type { PosePreview } from './pose.ts'
 import {
+  CURVE_STRIDE,
   LOCAL_STRIDE,
   WORLD_STRIDE,
   type CompiledChannel,
@@ -20,6 +22,17 @@ const MISC = {
   authored: 14,
   lookTarget: 18,
   forward: 21,
+}
+
+/**
+ * What `solveScene` resolved in JS before the call: the parent joint's world matrix then the
+ * span's offset (23 slots) or null, the collisions, and a block per collision (`COLLIDER_WORDS`
+ * slots: present, shape, the target's world matrix).
+ */
+export interface SceneInput {
+  ride: Float64Array | null
+  collisions: readonly CompiledCollision[]
+  colliders: Float64Array
 }
 
 interface Work {
@@ -50,6 +63,7 @@ interface Work {
 export class PoseBridge {
   private skeletons = new WeakMap<CompiledSkeleton, number>()
   private clips = new WeakMap<CompiledClip, number>()
+  private collisions = new WeakMap<readonly CompiledCollision[], number>()
   private works = new WeakMap<Pose, Work>()
   private epoch: number
   private readonly arena: Arena
@@ -183,6 +197,45 @@ export class PoseBridge {
     return ptr
   }
 
+  /** A count, then a descriptor per collision, see `Collision::read` in collide.rs. */
+  private collisionList(list: readonly CompiledCollision[]): number {
+    let ptr = this.collisions.get(list)
+    if (ptr === undefined) {
+      const { arena } = this
+      const at = (a: Int32Array | Uint8Array | Float64Array) => arena.copy(a).byteOffset
+      ptr = this.words([
+        list.length,
+        ...list.map((c) =>
+          this.words([
+            Number(c.target !== null),
+            c.height,
+            Number(c.wrap),
+            c.thickness,
+            c.weight ? at(c.weight) : 0,
+            c.weight ? c.weight.length / CURVE_STRIDE : 0,
+            Number(c.whole),
+            c.shape,
+            at(c.limbs),
+            c.limbs.length,
+            at(c.limbClearances),
+            at(c.limbJoints),
+            at(c.limbStarts),
+            at(c.hinges),
+            c.hinges.length,
+            at(c.ends),
+            at(c.curls),
+            at(c.axes),
+            at(c.clearances),
+            at(c.hingeJoints),
+            at(c.hingeStarts),
+          ]),
+        ),
+      ])
+      this.collisions.set(list, ptr)
+    }
+    return ptr
+  }
+
   private preview(preview: PosePreview, controls: number): number {
     const { arena } = this
     const target = arena.copy(
@@ -240,19 +293,33 @@ export class PoseBridge {
     frame: number,
     pose: Pose,
     preview?: PosePreview,
+    scene?: SceneInput,
   ): void {
     if (this.arena.epoch !== this.epoch) {
       this.epoch = this.arena.epoch
       this.skeletons = new WeakMap()
       this.clips = new WeakMap()
+      this.collisions = new WeakMap()
       this.works = new WeakMap()
     }
     const desc = this.skeleton(skeleton)
     const work = this.work(skeleton, pose, desc)
     const clipPtr = clip ? this.clip(clip) : 0
+    const collisions = scene?.collisions.length ? this.collisionList(scene.collisions) : 0
     const mark = this.arena.mark()
     const previewPtr = preview ? this.preview(preview, skeleton.controls.length) : 0
-    this.exports.solve_pose(desc, clipPtr, frame, previewPtr, work.ws.byteOffset)
+    const ride = scene?.ride ? this.arena.copy(scene.ride).byteOffset : 0
+    const colliders = collisions ? this.arena.copy(scene!.colliders).byteOffset : 0
+    this.exports.solve_pose(
+      desc,
+      clipPtr,
+      frame,
+      previewPtr,
+      work.ws.byteOffset,
+      ride,
+      collisions,
+      colliders,
+    )
     this.arena.release(mark)
     this.copyOut(skeleton, pose, work)
   }

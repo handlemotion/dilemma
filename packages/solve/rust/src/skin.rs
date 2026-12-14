@@ -24,7 +24,11 @@ pub unsafe extern "C" fn skin_positions(
     let after = crate::f64s(after, 16);
     let out = core::slice::from_raw_parts_mut(out, count * 3);
     for i in 0..count {
-        let p = [positions[i * 3] as f64, positions[i * 3 + 1] as f64, positions[i * 3 + 2] as f64];
+        let p = [
+            positions[i * 3] as f64,
+            positions[i * 3 + 1] as f64,
+            positions[i * 3 + 2] as f64,
+        ];
         let mut s = [0.0f64; 3];
         for k in 0..4 {
             let w = skin_weight[i * 4 + k] as f64;

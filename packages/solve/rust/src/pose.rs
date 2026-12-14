@@ -5,10 +5,12 @@
 //! The pose lives in one workspace of f64 slots, carved in the order of `Pose::carve`.
 
 use crate::body::Body;
+use crate::collide::{collide, COLLIDER_WORDS};
 use crate::contacts::{blend_rotation, sample_contact};
 use crate::layout::{LOCAL_STRIDE as LS, WORLD_STRIDE as WS};
 use crate::limb::{apply_limb, can_solve_limb, multiply_quaternion, rotate, V3};
 use crate::math::{clamp, exp, norm as hypot, truthy};
+use crate::parenting::place_on_parent;
 use crate::sample::{
     compute_world, compute_world_all, joint_rotation, sample_channel, sample_clip, sample_curve,
     Channel,
@@ -719,6 +721,9 @@ pub unsafe extern "C" fn solve_pose(
     frame: f64,
     preview: usize,
     workspace: usize,
+    parent: usize,
+    collisions: usize,
+    colliders: usize,
 ) {
     let sk = Skeleton::read(skeleton);
     let clip = if clip == 0 {
@@ -734,4 +739,29 @@ pub unsafe extern "C" fn solve_pose(
     let slab = core::slice::from_raw_parts_mut(workspace as *mut f64, workspace_len(&sk));
     let mut pose = Pose::carve(sk, slab);
     solve(sk, clip.as_ref(), frame, preview.as_ref(), &mut pose);
+    if parent != 0 {
+        // A block of the parent joint's world matrix and the span's offset, 23 slots.
+        let block = f64s(parent as *const f64, 23);
+        place_on_parent(block, pose.local, pose.authored, pose.control_local);
+        pose.update_world();
+    }
+    if collisions != 0 {
+        // A count, then a descriptor pointer per collision; a collider block per collision.
+        let n = f64s(collisions as *const f64, 1)[0] as usize;
+        let descriptors = f64s((collisions + 8) as *const f64, n);
+        let blocks = f64s(colliders as *const f64, n * COLLIDER_WORDS);
+        let mut fk = pose.fk;
+        collide(
+            sk.parents,
+            pose.local,
+            pose.world,
+            &mut fk,
+            pose.ik_tip,
+            descriptors,
+            frame,
+            blocks,
+        );
+        pose.fk = fk;
+        pose.misc[5..13].copy_from_slice(&fk);
+    }
 }

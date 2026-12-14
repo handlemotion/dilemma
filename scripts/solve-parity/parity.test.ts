@@ -8,6 +8,7 @@ import {
   setSolverBackend,
   solverBackend,
   solvePose,
+  solveScene,
   solveWasm,
   WORLD_STRIDE,
   type SolveWasm,
@@ -18,7 +19,8 @@ import { MeshBVH, StaticGeometryGenerator } from 'three-mesh-bvh'
 import { Ray, Vector3 } from 'three'
 import { beforeAll, describe, expect, it } from 'vitest'
 import type { MathGolden, PoseGolden } from './cases.ts'
-import { firstMismatch, loadSolveWasm, readGolden, SOLVE_TOLERANCE } from './parity.ts'
+import { collisionScene } from './collision-scene.ts'
+import { firstMismatch, loadSolveWasm, readGolden, SOLVE_TOLERANCE, TOLERANCE } from './parity.ts'
 import { skinnedSheet } from './skin-mesh.ts'
 
 let wasm: SolveWasm
@@ -258,5 +260,44 @@ describe('solvePose through wasm', () => {
       setSolverBackend('ts')
       expect(firstMismatch(snapshot(actual), snapshot(expected), SOLVE_TOLERANCE)).toBeNull()
     }
+  })
+})
+
+describe('collide and parenting through wasm', () => {
+  it.each([70, 150])('solveScene matches TypeScript on a %i joint rig', (count) => {
+    const s = collisionScene(count)
+    const expected = createPose(s.skeleton)
+    const actual = createPose(s.skeleton)
+    const options = { collisions: s.collisions, objects: s.objects }
+    let moved = 0
+    for (const frame of [0, ...FRAMES, 200]) {
+      solveScene(s.skeleton, s.clip, frame, expected, options)
+      solvePose(s.skeleton, s.clip, frame, actual)
+      if (firstMismatch(actual.world, expected.world, 1e-12) !== null) moved++
+      setSolverBackend('wasm', wasm)
+      solveScene(s.skeleton, s.clip, frame, actual, options)
+      setSolverBackend('ts')
+      expect(firstMismatch(snapshot(actual), snapshot(expected), SOLVE_TOLERANCE)).toBeNull()
+    }
+    // The collisions really move the pose, or this proves nothing.
+    expect(moved).toBeGreaterThan(5)
+  })
+
+  it('rides the sword on the hand and lifts it off the ground', () => {
+    const s = collisionScene(70)
+    const hero = createPose(s.skeleton)
+    const expected = createPose(s.prop)
+    const actual = createPose(s.prop)
+    for (const frame of [0, 5, 12, 30, 119, 120, 150]) {
+      solvePose(s.skeleton, s.clip, frame, hero)
+      const options = { parentPose: () => hero, collisions: s.swordCollisions }
+      solveScene(s.prop, s.propClip, frame, expected, options)
+      setSolverBackend('wasm', wasm)
+      solveScene(s.prop, s.propClip, frame, actual, options)
+      setSolverBackend('ts')
+      expect(firstMismatch(snapshot(actual), snapshot(expected), TOLERANCE)).toBeNull()
+    }
+    // It rode, and was lifted to the floor's height.
+    expect(expected.world[13]).toBeGreaterThan(1.2)
   })
 })

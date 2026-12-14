@@ -80,6 +80,7 @@ import {
   sampleClip,
   solvePose,
 } from '@dilemma/solve'
+import { cachedClip, cachedPose, cachedSkeleton } from './compiled-cache.ts'
 import { bakeLimbDrag, bakesToFk } from './bake.ts'
 import {
   channelEdits,
@@ -394,7 +395,7 @@ export function layerKeys(
   const covered = (joint: number, channel: TransformChannel) =>
     above.some((upper) => upper.tracks.some((track) => track.joint === joint && track[channel]))
   if (keysAsShown(layer) && !keys.some(({ joint, key }) => covered(joint, key.channel))) return keys
-  const skeleton = compileSkeleton(character.skeleton)
+  const skeleton = cachedSkeleton({ skeleton: character.skeleton })
   const below = skeleton.rest.slice()
   sampleClip(compileClip({ ...clipForLayer(clip, layer.id), tracks: [] }, skeleton), frame, below)
   const mode = layer.mode ?? 'override'
@@ -631,8 +632,8 @@ export function resetSelection(): void {
     const type = controlKind(control)
     let value: ControlKey['value'] = type === 'rotation' ? rest.rotation : rest.translation
     if (type === 'target' || type === 'bend') {
-      const skeleton = compileSkeleton(character.skeleton, character.rig)
-      const pose = createPose(skeleton)
+      const skeleton = cachedSkeleton(character)
+      const pose = cachedPose(character)
       solvePose(skeleton, null, frame, pose)
       const offset = controlIndex(skeleton, control) * 3
       const positions = pose.controlPositions
@@ -945,8 +946,8 @@ function captureEffector(
   frame: number,
 ): EffectorPin | undefined {
   const ui = useUi.getState()
-  const skeleton = compileSkeleton(character.skeleton, character.rig)
-  const pose = createPose(skeleton)
+  const skeleton = cachedSkeleton(character)
+  const pose = cachedPose(character)
   const edits =
     frame === keyFrame()
       ? ui.unkeyedTransforms
@@ -955,7 +956,7 @@ function captureEffector(
       : []
   solvePose(
     skeleton,
-    clip ? compileClip(clip, skeleton) : null,
+    clip ? cachedClip(clip, skeleton) : null,
     frame,
     pose,
     edits.length ? compilePosePreview(skeleton, edits) : undefined,
@@ -1053,8 +1054,8 @@ export function keySelection(): void {
   if (!lead || !character || ui.transformDraft) return
   ui.setPlaying(false)
   const frame = keyFrame()
-  const skeleton = compileSkeleton(character.skeleton, character.rig)
-  const compiled = clip?.characterId === character.id ? compileClip(clip, skeleton) : null
+  const skeleton = cachedSkeleton(character)
+  const compiled = clip?.characterId === character.id ? cachedClip(clip, skeleton) : null
   const unkeyed = ui.unkeyedTransforms
     .filter(({ joint }) => joint.characterId === character.id)
     .map(({ joint, key }) => ({ joint: joint.joint, key }))

@@ -33,9 +33,7 @@ import {
   type Vec3,
 } from '@dilemma/core'
 import {
-  compileClip,
   compilePosePreview,
-  compileSkeleton,
   controlIndex,
   createPose,
   jointPosition,
@@ -47,6 +45,7 @@ import {
   type CompiledSkeleton,
   type Pose,
 } from '@dilemma/solve'
+import { cachedClip, cachedSkeleton } from './compiled-cache.ts'
 import { activeClip, limbJoints, runKey } from './animation.ts'
 import { bakeLimbDrag, bakesToFk } from './bake.ts'
 import {
@@ -138,7 +137,7 @@ export function solveShown(
   extra: readonly { joint: number; key: PoseKey }[] = [],
   staged = true,
 ) {
-  const skeleton = compileSkeleton(character.skeleton, character.rig)
+  const skeleton = cachedSkeleton(character)
   const pose = createPose(skeleton)
   const edits = [
     ...(staged ? useUi.getState().unkeyedTransforms : [])
@@ -146,7 +145,7 @@ export function solveShown(
       .map(({ joint, key }) => ({ joint: joint.joint, key })),
     ...extra,
   ]
-  const compiled = clip ? compileClip(clip, skeleton) : null
+  const compiled = clip ? cachedClip(clip, skeleton) : null
   const preview = edits.length ? compilePosePreview(skeleton, edits) : undefined
   solvePose(skeleton, compiled, frame, pose, preview)
   placeOnParent(skeleton, compiled, frame, pose, parentPoses(editor.getState()), preview)

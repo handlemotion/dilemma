@@ -19,17 +19,10 @@ import {
   type KeyChannel,
   type Vec3,
 } from '@dilemma/core'
-import {
-  compileClip,
-  compileSkeleton,
-  createPose,
-  LOCAL_STRIDE,
-  placeOnParent,
-  solvePose,
-  WORLD_STRIDE,
-} from '@dilemma/solve'
+import { LOCAL_STRIDE, placeOnParent, solvePose, WORLD_STRIDE } from '@dilemma/solve'
 import type { MotionPathData, MotionPathKey, MotionPathPart, MotionPathTarget } from '@dilemma/view'
 import type { ChannelEdit } from './components/curve-channels.ts'
+import { cachedClip, cachedPose, cachedSkeleton } from './compiled-cache.ts'
 import { parentPoses } from './parent-poses.ts'
 import { activeShot, viewTiming } from './sequence.ts'
 import { resolveWorkArea, useUi } from './ui-store.ts'
@@ -184,9 +177,9 @@ export function sampleMotionPaths(
   }
   for (const group of groups.values()) {
     const { character, clip } = group[0]!
-    const skeleton = compileSkeleton(character.skeleton, character.rig)
-    const compiled = compileClip(clip, skeleton)
-    const pose = createPose(skeleton)
+    const skeleton = cachedSkeleton(character)
+    const compiled = cachedClip(clip, skeleton)
+    const pose = cachedPose(character)
     const solve = (frame: number) => {
       solvePose(skeleton, compiled, frame, pose)
       placeOnParent(skeleton, compiled, frame, pose, parents)
@@ -311,9 +304,9 @@ export function beginPathEdit(state: EditorState, target: MotionPathTarget): Pat
   if (index < 0) return null
   const prev = frames[index - 1]
   const next = frames[index + 1]
-  const skeleton = compileSkeleton(character.skeleton, character.rig)
-  const compiled = compileClip(clip, skeleton)
-  const pose = createPose(skeleton)
+  const skeleton = cachedSkeleton(character)
+  const compiled = cachedClip(clip, skeleton)
+  const pose = cachedPose(character)
   const inherited = new Map<number, Vec3>()
   const local = joint.joint * LOCAL_STRIDE
   // An additive layer's unkeyed axes hold no offset rather than the pose they sit on, and a

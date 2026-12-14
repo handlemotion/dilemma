@@ -20,10 +20,9 @@ export function readGolden<T>(name: string): T {
 export const TOLERANCE = 1e-9
 
 /**
- * Parity tolerance for a full pose solve. The body solve differences its reach cost at a 1e-6
- * step, so a last-bit difference in a sin or an atan2 grows about a million times: moving one
- * input of the TypeScript solve by one ulp already moves its own result by 5e-9. Wasm and
- * TypeScript agree to 8e-9 on the fixtures, so 1e-7 leaves room without hiding a real bug.
+ * Parity tolerance for a full pose solve. The body solve is an iterative fit, so a last-bit
+ * difference in a sin or an atan2 grows over its steps. Wasm and TypeScript agree to 1.5e-8 on
+ * the fixtures, so 1e-7 leaves room without hiding a real bug.
  */
 export const SOLVE_TOLERANCE = 1e-7
 

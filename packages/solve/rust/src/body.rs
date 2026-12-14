@@ -1,18 +1,18 @@
 //! Port of `body.ts`: bring the limb roots into reach by moving the hips and turning the spine
-//! and shoulders, with a fixed number of penalized Gauss-Newton steps. Every loop and every
-//! constant matches the TypeScript, so the two agree step for step.
+//! and shoulders, with penalized Gauss-Newton steps. Every loop and every constant matches the
+//! TypeScript, so the two agree step for step.
 
 use crate::layout::{LOCAL_STRIDE as LS, WORLD_STRIDE as WS};
-use crate::limb::{limb_root, multiply_quaternion, to_parent_space};
+use crate::limb::{cross, limb_root, linear_inverse, multiply_quaternion, to_parent_space};
 use crate::math::{clamp, exp, max, min, norm as hypot, truthy};
 use crate::pose::{update_probe, Pose};
 
 /// The most passes a step's box-constrained solve takes, per parameter.
 const PASSES_PER_PARAMETER: usize = 4;
-/// Gauss-Newton steps a solve takes, always all of them.
+/// The most Gauss-Newton steps a solve takes.
 const ITERATIONS: usize = 16;
-/// The forward-difference step for the Jacobian, as a share of each parameter's range.
-const PROBE: f64 = 1e-6;
+/// A solve stops once a step moves no parameter by more than this share of its range.
+const CONVERGED: f64 = 1e-5;
 /// What moving a parameter through its whole range costs, against a squared distance out of reach.
 const STIFFNESS: f64 = 1e-10;
 /// The hips translation's penalty relative to a spine or shoulder turn's, so the torso leans.
@@ -38,7 +38,7 @@ pub struct Body<'a> {
     pub parameters: &'a mut [f64],
     limits: &'a mut [f64],
     errors: &'a mut [f64],
-    probe: &'a mut [f64],
+    fars: &'a mut [f64],
     jacobian: &'a mut [f64],
     aim_jacobian: &'a mut [f64],
     damping: &'a mut [f64],
@@ -50,7 +50,6 @@ pub struct Body<'a> {
     gradient: &'a mut [f64],
     columns: &'a mut [f64],
     aims: &'a mut [f64],
-    probe_aims: &'a mut [f64],
     sides: &'a mut [f64],
     targeted: &'a mut [f64],
     coupling: &'a mut [f64],
@@ -65,6 +64,8 @@ pub struct Body<'a> {
     predicted: f64,
     along: f64,
     proximity: f64,
+    /// The furthest any parameter moved in the last search, as a share of its range.
+    moved: f64,
 }
 
 fn take<'a>(slab: &mut &'a mut [f64], n: usize) -> &'a mut [f64] {
@@ -84,7 +85,7 @@ impl<'a> Body<'a> {
             + p * p * 2
             + p * 5
             + l * p
-            + l * 3 * 2
+            + l * 3
             + l * 6
             + l * l * 2
     }
@@ -94,7 +95,7 @@ impl<'a> Body<'a> {
             parameters: take(s, p),
             limits: take(s, p),
             errors: take(s, l),
-            probe: take(s, l),
+            fars: take(s, l),
             jacobian: take(s, l * p),
             aim_jacobian: take(s, l * 3 * p),
             damping: take(s, p * p),
@@ -106,7 +107,6 @@ impl<'a> Body<'a> {
             gradient: take(s, p),
             columns: take(s, l * p),
             aims: take(s, l * 3),
-            probe_aims: take(s, l * 3),
             sides: take(s, l),
             targeted: take(s, l),
             coupling: take(s, l * l),
@@ -120,6 +120,7 @@ impl<'a> Body<'a> {
             predicted: 0.0,
             along: 0.0,
             proximity: 0.0,
+            moved: 0.0,
         }
     }
 }
@@ -136,6 +137,32 @@ fn stiffness(i: usize, everything: usize) -> f64 {
     }
 }
 
+/// The right Jacobian of the rotation about `p`, as its three columns: for a small turn `d`,
+/// the rotation about `p + d` is the rotation about `p` followed by the rotation about `J d`.
+fn right_jacobian(p: &[f64]) -> [[f64; 3]; 3] {
+    let t2 = p[0] * p[0] + p[1] * p[1] + p[2] * p[2];
+    let t = t2.sqrt();
+    let (a, b) = if t < 1e-2 {
+        let t4 = t2 * t2;
+        (
+            0.5 - t2 / 24.0 + t4 / 720.0,
+            1.0 / 6.0 - t2 / 120.0 + t4 / 5040.0,
+        )
+    } else {
+        ((1.0 - t.cos()) / t2, (t - t.sin()) / (t2 * t))
+    };
+    let mut out = [[0.0; 3]; 3];
+    for axis in 0..3 {
+        let mut unit = [0.0; 3];
+        unit[axis] = 1.0;
+        let swirl = cross(p, &unit);
+        for k in 0..3 {
+            out[axis][k] = unit[k] - a * swirl[k] + b * (p[k] * p[axis] - t2 * unit[k]);
+        }
+    }
+    out
+}
+
 impl<'a> Pose<'a> {
     /// Bring the limb roots into reach before the analytic limb pass. A pose whose targets are
     /// all in reach keeps its authored body.
@@ -149,7 +176,7 @@ impl<'a> Pose<'a> {
         if hips < 0 || !self.target_weights.iter().any(|&w| w > 0.0) {
             return;
         }
-        self.reach_cost(false, true);
+        self.reach_cost(true);
         // Exactly zero, not small: a small error gets a small correction, so the answer stays continuous.
         if self.body.cost == 0.0 {
             return;
@@ -168,6 +195,9 @@ impl<'a> Pose<'a> {
             }
             step(&mut self.body, self.target_weights);
             self.search(hips);
+            if self.body.moved <= CONVERGED {
+                break;
+            }
         }
         // Probes only kept the joints the reach cost reads up to date.
         self.update_world();
@@ -219,47 +249,101 @@ impl<'a> Pose<'a> {
     }
 
     /// The derivatives of each limb's signed distance out of reach by each parameter, per unit
-    /// of its range, by forward differences at a fixed step.
+    /// of its range, and of its aim. A parameter moves a limb root's parent space only through
+    /// the world matrix of that parent, so the derivative of the aim is the target's motion
+    /// against a joint's turn or the hips' shift, taken back through the parent's inverse.
     fn differentiate(&mut self, hips: i32) {
         let sk = self.sk;
         let count = self.body.parameters.len();
         let limbs = self.body.errors.len();
-        let mut slot = 0;
-        while slot * 3 < count {
-            let joint = sk.body_joints.get(slot).copied().unwrap_or(hips);
-            let from = sk.probe_starts[slot] as usize;
-            let to = sk.probe_starts[slot + 1] as usize;
-            for axis in 0..3 {
-                let index = slot * 3 + axis;
-                let limit = self.body.limits[index];
-                if falsy(limit) {
-                    for limb in 0..limbs {
-                        self.body.jacobian[limb * count + index] = 0.0;
-                        for k in 0..3 {
-                            self.body.aim_jacobian[(limb * 3 + k) * count + index] = 0.0;
-                        }
-                    }
+        self.body.jacobian.fill(0.0);
+        self.body.aim_jacobian.fill(0.0);
+        for limb in 0..limbs {
+            if falsy(self.target_weights[limb]) {
+                continue;
+            }
+            let reach = hypot(&self.body.aims[limb * 3..limb * 3 + 3]);
+            let tip = sk.tips[limb] as usize;
+            let parent = sk.parents[sk.parents[sk.parents[tip] as usize] as usize];
+            if !(reach > 0.0) || parent < 0 {
+                continue;
+            }
+            let Some(inverse) = linear_inverse(self.world, parent as usize * WS) else {
+                continue;
+            };
+            let scale = 1.0 / self.body.fars[limb];
+            let side = self.body.sides[limb];
+            let target = [
+                self.targets[limb * 3],
+                self.targets[limb * 3 + 1],
+                self.targets[limb * 3 + 2],
+            ];
+            for slot in 0..count / 3 {
+                let joint = sk.body_joints.get(slot).copied().unwrap_or(hips);
+                let mut up = parent;
+                while up >= 0 && up != joint {
+                    up = sk.parents[up as usize];
+                }
+                if up < 0 {
                     continue;
                 }
-                let old = self.body.parameters[index];
-                self.body.parameters[index] = old + PROBE * limit;
-                self.apply_body_parameter(joint, hips, index);
-                update_probe(self, from, to);
-                self.reach_cost(true, false);
-                let b = &mut self.body;
-                for limb in 0..limbs {
-                    b.jacobian[limb * count + index] = (b.probe[limb] - b.errors[limb]) / PROBE;
-                    for k in 0..3 {
-                        let at = limb * 3 + k;
-                        b.aim_jacobian[at * count + index] =
-                            (b.probe_aims[at] - b.aims[at]) / PROBE;
+                let o = joint as usize * WS;
+                // The target's motion in world space for a unit move of each of the joint's parameters.
+                let mut moves = [[0.0; 3]; 3];
+                if joint == hips {
+                    let above = sk.parents[hips as usize];
+                    for axis in 0..3 {
+                        moves[axis] = if above < 0 {
+                            let mut unit = [0.0; 3];
+                            unit[axis] = 1.0;
+                            unit
+                        } else {
+                            let at = above as usize * WS + axis * 4;
+                            [self.world[at], self.world[at + 1], self.world[at + 2]]
+                        };
+                    }
+                } else {
+                    let mut at = target;
+                    if !to_parent_space(&mut at, self.world, o) {
+                        continue;
+                    }
+                    let l = joint as usize * LS + 7;
+                    let s = [self.local[l], self.local[l + 1], self.local[l + 2]];
+                    let u = [s[0] * at[0], s[1] * at[1], s[2] * at[2]];
+                    let p = &self.body.parameters[slot * 3..slot * 3 + 3];
+                    let right = right_jacobian(p);
+                    for axis in 0..3 {
+                        let v = cross(&right[axis], &u);
+                        let mut w = [0.0; 3];
+                        for i in 0..3 {
+                            let c = v[i] / s[i];
+                            for k in 0..3 {
+                                w[k] += self.world[o + i * 4 + k] * c;
+                            }
+                        }
+                        moves[axis] = w;
                     }
                 }
-                b.parameters[index] = old;
-                self.apply_body_parameter(joint, hips, index);
+                for axis in 0..3 {
+                    let index = slot * 3 + axis;
+                    let limit = self.body.limits[index];
+                    if falsy(limit) {
+                        continue;
+                    }
+                    let w = &moves[axis];
+                    let mut radial = 0.0;
+                    for k in 0..3 {
+                        let g = -(inverse[k * 3] * w[0]
+                            + inverse[k * 3 + 1] * w[1]
+                            + inverse[k * 3 + 2] * w[2])
+                            * scale
+                            * limit;
+                        self.body.aim_jacobian[(limb * 3 + k) * count + index] = g;
+                        radial += self.body.aims[limb * 3 + k] * g;
+                    }
+                    self.body.jacobian[limb * count + index] = side * (radial / reach);
+                }
             }
-            update_probe(self, from, to);
-            slot += 1;
         }
     }
 
@@ -286,18 +370,10 @@ impl<'a> Pose<'a> {
     /// Write each limb's signed distance out of reach, in limb lengths, to the errors (or the
     /// probe's), and the weighted sum of the squared positive ones to `cost`. A limb is
     /// measured against the end of its reach nearer its target, chosen afresh when `choose`.
-    fn reach_cost(&mut self, probing: bool, choose: bool) {
+    fn reach_cost(&mut self, choose: bool) {
         let sk = self.sk;
-        let errors = core::mem::take(if probing {
-            &mut self.body.probe
-        } else {
-            &mut self.body.errors
-        });
-        let aim = core::mem::take(if probing {
-            &mut self.body.probe_aims
-        } else {
-            &mut self.body.aims
-        });
+        let errors = core::mem::take(&mut self.body.errors);
+        let aim = core::mem::take(&mut self.body.aims);
         let mut cost = 0.0;
         for limb in 0..errors.len() {
             errors[limb] = 0.0;
@@ -333,6 +409,7 @@ impl<'a> Pose<'a> {
             let lower = scale * hypot(&difference);
             let near = (upper - lower).abs();
             let far = upper + lower;
+            self.body.fars[limb] = far;
             for i in 0..3 {
                 aim[limb * 3 + i] /= far;
             }
@@ -354,13 +431,8 @@ impl<'a> Pose<'a> {
             }
         }
         self.body.cost = cost;
-        if probing {
-            self.body.probe = errors;
-            self.body.probe_aims = aim;
-        } else {
-            self.body.errors = errors;
-            self.body.aims = aim;
-        }
+        self.body.errors = errors;
+        self.body.aims = aim;
     }
 
     /// Move along the step by a length blended from trial lengths by how low each takes the
@@ -390,6 +462,13 @@ impl<'a> Pose<'a> {
         }
         self.body.along = length / total;
         self.move_along(hips);
+        let mut moved = 0.0;
+        for i in 0..count {
+            if truthy(self.body.limits[i]) {
+                moved = max(moved, ((self.body.parameters[i] - self.body.start[i]) / self.body.limits[i]).abs());
+            }
+        }
+        self.body.moved = moved;
     }
 
     /// Set the parameters `along` of the way from `start` to `delta`, recompose the joints the
@@ -426,7 +505,7 @@ impl<'a> Pose<'a> {
             sk.probe_starts[slots] as usize,
             sk.probe_starts[slots + 1] as usize,
         );
-        self.reach_cost(false, true);
+        self.reach_cost(true);
         self.body.objective = self.body.cost + penalty;
     }
 }

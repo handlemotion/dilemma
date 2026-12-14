@@ -176,6 +176,29 @@ pub fn to_parent_space(point: &mut V3, world: &[f64], o: usize) -> bool {
     true
 }
 
+/// The inverse of the linear part of the world matrix at `o`, row-major, or None when singular.
+pub fn linear_inverse(world: &[f64], o: usize) -> Option<[f64; 9]> {
+    let (ax, ay, az) = (world[o], world[o + 1], world[o + 2]);
+    let (bx, by, bz) = (world[o + 4], world[o + 5], world[o + 6]);
+    let (cx, cy, cz) = (world[o + 8], world[o + 9], world[o + 10]);
+    let (nx, ny, nz) = (by * cz - bz * cy, bz * cx - bx * cz, bx * cy - by * cx);
+    let determinant = ax * nx + ay * ny + az * nz;
+    if determinant == 0.0 || !determinant.is_finite() {
+        return None;
+    }
+    Some([
+        nx / determinant,
+        ny / determinant,
+        nz / determinant,
+        (cy * az - cz * ay) / determinant,
+        (cz * ax - cx * az) / determinant,
+        (cx * ay - cy * ax) / determinant,
+        (ay * bz - az * by) / determinant,
+        (az * bx - ax * bz) / determinant,
+        (ax * by - ay * bx) / determinant,
+    ])
+}
+
 /// Scale `v` to unit length unless its length is at most `tolerance`.
 fn normalize(v: &mut V3, tolerance: f64) -> bool {
     let length = hypot(v);

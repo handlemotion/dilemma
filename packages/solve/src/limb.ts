@@ -129,6 +129,37 @@ export function applyLimb(
   return true
 }
 
+/**
+ * The inverse of the linear part of the world matrix at `o`, row-major into `out`, or false when
+ * it is singular.
+ */
+export function linearInverse(world: Float64Array, o: number, out: Float64Array): boolean {
+  const ax = world[o]!,
+    ay = world[o + 1]!,
+    az = world[o + 2]!
+  const bx = world[o + 4]!,
+    by = world[o + 5]!,
+    bz = world[o + 6]!
+  const cx = world[o + 8]!,
+    cy = world[o + 9]!,
+    cz = world[o + 10]!
+  const nx = by * cz - bz * cy
+  const ny = bz * cx - bx * cz
+  const nz = bx * cy - by * cx
+  const determinant = ax * nx + ay * ny + az * nz
+  if (!determinant || !Number.isFinite(determinant)) return false
+  out[0] = nx / determinant
+  out[1] = ny / determinant
+  out[2] = nz / determinant
+  out[3] = (cy * az - cz * ay) / determinant
+  out[4] = (cz * ax - cx * az) / determinant
+  out[5] = (cx * ay - cy * ax) / determinant
+  out[6] = (ay * bz - az * by) / determinant
+  out[7] = (az * bx - ax * bz) / determinant
+  out[8] = (ax * by - ay * bx) / determinant
+  return true
+}
+
 export function toParentSpace(point: Float64Array, world: Float64Array, o: number): boolean {
   const ax = world[o]!,
     ay = world[o + 1]!,

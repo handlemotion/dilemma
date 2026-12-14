@@ -59,7 +59,7 @@ export interface CompiledSkeleton {
   /** The way the head faces, as a unit vector in the head joint's own frame. */
   lookForward: Float64Array
   /**
-   * The joints a body solve probe recomposes, parents first: for `bodyJoints[k]`
+   * The joints the body solve recomposes after moving a body joint, parents first: for `bodyJoints[k]`
    * (k = bodyJoints.length for the hips), `probeJoints[probeStarts[k]..probeStarts[k + 1])`.
    */
   probeJoints: Int32Array
@@ -85,7 +85,6 @@ export interface Pose {
     /** Each parameter's range: the most it moves either way. */
     limits: Float64Array
     errors: Float64Array
-    probe: Float64Array
     /** The reach errors' derivatives, one row of parameters per limb. */
     jacobian: Float64Array
     /** Each limb's root-to-target vector's derivatives, three rows of parameters per limb. */
@@ -108,7 +107,7 @@ export interface Pose {
     /** Per-limb scratch for the step's complementarity problem, sized for the rig's limbs. */
     limbs: {
       aims: Float64Array
-      probeAims: Float64Array
+      fars: Float64Array
       sides: Float64Array
       targeted: Int32Array
       coupling: Float64Array
@@ -324,7 +323,6 @@ export function createPose(skeleton: CompiledSkeleton): Pose {
       parameters: new Float64Array(parameters),
       limits: new Float64Array(parameters),
       errors: new Float64Array(skeleton.effectors.length),
-      probe: new Float64Array(skeleton.effectors.length),
       jacobian: new Float64Array(skeleton.effectors.length * parameters),
       aimJacobian: new Float64Array(skeleton.effectors.length * 3 * parameters),
       damping: new Float64Array(parameters * parameters),
@@ -337,7 +335,7 @@ export function createPose(skeleton: CompiledSkeleton): Pose {
       columns: new Float64Array(skeleton.effectors.length * parameters),
       limbs: {
         aims: new Float64Array(skeleton.effectors.length * 3),
-        probeAims: new Float64Array(skeleton.effectors.length * 3),
+        fars: new Float64Array(skeleton.effectors.length),
         sides: new Float64Array(skeleton.effectors.length),
         targeted: new Int32Array(skeleton.effectors.length),
         coupling: new Float64Array(skeleton.effectors.length ** 2),

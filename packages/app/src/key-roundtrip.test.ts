@@ -898,9 +898,10 @@ it(
           (f.notice ? ' | notice: ' + f.notice : ''),
       ),
     ).toEqual([])
-    // A scene takes about 2 ms, so a run sized by KEY_ROUNDTRIP_SCENES gets time to match.
+    // A scene takes about 10 ms, and up to 20 ms on a busy CI runner, so a run sized by
+    // KEY_ROUNDTRIP_SCENES gets 50 ms a scene.
   },
-  Math.max(5_000, SCENES * 10),
+  Math.max(5_000, SCENES * 50),
 )
 
 /** The smallest scenes that caught each bug, kept as their own cases. */

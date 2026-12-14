@@ -10,6 +10,7 @@ import {
   type CompiledTrack,
   type Pose,
 } from './skeleton.ts'
+import type { RangeRequest, RangeScene } from './range.ts'
 import type { Arena, SolveExports } from './wasm.ts'
 
 /** Slots of the workspace's scalar block, see `pose.rs`. */
@@ -65,6 +66,7 @@ export class PoseBridge {
   private clips = new WeakMap<CompiledClip, number>()
   private collisions = new WeakMap<readonly CompiledCollision[], number>()
   private works = new WeakMap<Pose, Work>()
+  private ranges = new WeakMap<CompiledSkeleton, Float64Array>()
   private epoch: number
   private readonly arena: Arena
   private readonly exports: SolveExports
@@ -287,6 +289,55 @@ export class PoseBridge {
     return work
   }
 
+  /** Drop every address after the arena started over. */
+  private fresh(): void {
+    if (this.arena.epoch === this.epoch) return
+    this.epoch = this.arena.epoch
+    this.skeletons = new WeakMap()
+    this.clips = new WeakMap()
+    this.collisions = new WeakMap()
+    this.works = new WeakMap()
+    this.ranges = new WeakMap()
+  }
+
+  range(
+    { skeleton, clip, frames, joints, matrices, collisions = [] }: RangeRequest,
+    scene?: RangeScene,
+  ): Float64Array {
+    this.fresh()
+    const { arena } = this
+    const desc = this.skeleton(skeleton)
+    let ws = this.ranges.get(skeleton)
+    if (!ws) {
+      ws = arena.f64(this.exports.workspace_len_of(desc))
+      ws.fill(0)
+      this.ranges.set(skeleton, ws)
+    }
+    const clipPtr = clip ? this.clip(clip) : 0
+    const list = collisions.length ? this.collisionList(collisions) : 0
+    const mark = arena.mark()
+    const at = (a: Float64Array | Int32Array | null | undefined) =>
+      a ? arena.copy(a).byteOffset : 0
+    const out = arena.f64(frames.length * joints.length * (matrices ? 16 : 3))
+    this.exports.solve_range(
+      desc,
+      clipPtr,
+      at(frames),
+      frames.length,
+      ws.byteOffset,
+      at(scene?.rides),
+      list,
+      list ? at(scene?.colliders) : 0,
+      at(joints),
+      joints.length,
+      Number(matrices),
+      out.byteOffset,
+    )
+    const result = out.slice()
+    arena.release(mark)
+    return result
+  }
+
   solve(
     skeleton: CompiledSkeleton,
     clip: CompiledClip | null,
@@ -295,13 +346,7 @@ export class PoseBridge {
     preview?: PosePreview,
     scene?: SceneInput,
   ): void {
-    if (this.arena.epoch !== this.epoch) {
-      this.epoch = this.arena.epoch
-      this.skeletons = new WeakMap()
-      this.clips = new WeakMap()
-      this.collisions = new WeakMap()
-      this.works = new WeakMap()
-    }
+    this.fresh()
     const desc = this.skeleton(skeleton)
     const work = this.work(skeleton, pose, desc)
     const clipPtr = clip ? this.clip(clip) : 0

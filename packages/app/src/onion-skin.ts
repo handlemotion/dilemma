@@ -1,6 +1,7 @@
 import { isCamera, type Character, type Clip, type EditorState } from '@dilemma/core'
 import {
   compileClip,
+  compileCollisions,
   compileSkeleton,
   createPose,
   placeOnParent,
@@ -8,10 +9,12 @@ import {
   type CompiledClip,
   type CompiledSkeleton,
   type Pose,
+  WORLD_STRIDE,
 } from '@dilemma/solve'
 import type { OnionSkin } from '@dilemma/view'
 import { keyframeInDirection } from './components/timeline-tracks.ts'
-import { parentPoses, sceneCollisions } from './parent-poses.ts'
+import { colliderPoses, parentPoses, sceneCollisions } from './parent-poses.ts'
+import { beginRange, solveRangeAsync } from './solve-client.ts'
 import { useUi, type OnionSkinSettings } from './ui-store.ts'
 
 /** Past this many solved frames for one clip, its cache starts over. */
@@ -84,12 +87,12 @@ export function onionSkins(
   return [...past.map(ghost('past')), ...future.map(ghost('future'))]
 }
 
-function solved(
+/** The solver for a clip and character, with its cache dropped when the scene it rode in changed. */
+function solverFor(
   clip: Clip,
   character: Character,
-  frame: number,
   scene: Pick<EditorState, 'doc' | 'sceneClips'>,
-): Float64Array {
+): Solver {
   let byCharacter = solvers.get(clip)
   if (!byCharacter) solvers.set(clip, (byCharacter = new WeakMap()))
   let solver = byCharacter.get(character)
@@ -114,6 +117,21 @@ function solved(
     solver.scene = scene
     solver.collisions = sceneCollisions(scene, character, clip, solver.skeleton)
   }
+  return solver
+}
+
+function remember(solver: Solver, frame: number, world: Float64Array): void {
+  if (solver.frames.size >= CACHED_FRAMES) solver.frames.clear()
+  solver.frames.set(frame, world)
+}
+
+function solved(
+  clip: Clip,
+  character: Character,
+  frame: number,
+  scene: Pick<EditorState, 'doc' | 'sceneClips'>,
+): Float64Array {
+  const solver = solverFor(clip, character, scene)
   let world = solver.frames.get(frame)
   if (!world) {
     solvePose(solver.skeleton, solver.clip, frame, solver.pose)
@@ -121,8 +139,55 @@ function solved(
       placeOnParent(solver.skeleton, solver.clip, frame, solver.pose, parentPoses(solver.scene))
     solver.collisions?.(frame, solver.pose)
     world = solver.pose.world.slice()
-    if (solver.frames.size >= CACHED_FRAMES) solver.frames.clear()
-    solver.frames.set(frame, world)
+    remember(solver, frame, world)
   }
   return world
+}
+
+/**
+ * `onionSkins` with the frames that are not cached yet solved in the worker, in one range.
+ * Null when a newer request took over.
+ */
+export async function onionSkinsAsync(
+  {
+    doc,
+    playhead,
+    sceneClips = NO_TAKES,
+  }: Pick<EditorState, 'doc' | 'playhead'> & Partial<Pick<EditorState, 'sceneClips'>>,
+  settings: OnionSkinSettings,
+): Promise<OnionSkin[] | null> {
+  const generation = beginRange('onion-skins')
+  const clip = doc.clips.find(({ id }) => id === playhead.clipId)
+  const character = clip && doc.characters.find(({ id }) => id === clip.characterId)
+  if (!clip || !character || character.hidden || isCamera(character)) return []
+  const scene = { doc, sceneClips }
+  const { past, future } = onionFrames(clip, character, playhead.frame, settings)
+  const solver = solverFor(clip, character, scene)
+  const missing = [...new Set([...past, ...future])].filter((frame) => !solver.frames.has(frame))
+  if (missing.length) {
+    const { skeleton } = solver
+    const collisions = compileCollisions(clip, character, skeleton)
+    const out = await solveRangeAsync('onion-skins', generation, {
+      request: {
+        skeleton,
+        clip: solver.clip,
+        frames: Float64Array.from(missing),
+        joints: Int32Array.from({ length: skeleton.count }, (_, i) => i),
+        matrices: true,
+        collisions,
+      },
+      parentPose: solver.scene ? parentPoses(scene) : undefined,
+      objects: collisions.length ? colliderPoses(scene) : undefined,
+    })
+    if (!out) return null
+    const width = skeleton.count * WORLD_STRIDE
+    missing.forEach((frame, i) => remember(solver, frame, out.slice(i * width, (i + 1) * width)))
+  }
+  const ghost = (side: OnionSkin['side']) => (frame: number, index: number) => ({
+    characterId: character.id,
+    world: solver.frames.get(frame) ?? solved(clip, character, frame, scene),
+    side,
+    distance: index + 1,
+  })
+  return [...past.map(ghost('past')), ...future.map(ghost('future'))]
 }

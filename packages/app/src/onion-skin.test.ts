@@ -1,7 +1,7 @@
 import { WORLD_STRIDE } from '@dilemma/solve'
 import type { Character, Clip, EditorState } from '@dilemma/core'
 import { expect, test } from 'vitest'
-import { onionFrames, onionSkins } from './onion-skin.ts'
+import { onionFrames, onionSkins, onionSkinsAsync } from './onion-skin.ts'
 
 const rest = { translation: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } as const
 const character: Character = {
@@ -117,4 +117,14 @@ test('a carried prop ghosts along the take its carrier plays', () => {
 
 test('a hidden object has no ghosts', () => {
   expect(onionSkins(state(5, clip, true), settings)).toEqual([])
+})
+
+test('the async ghosts are the sync ghosts, and a newer request wins', async () => {
+  const sync = onionSkins(state(10), { ...settings, at: 'keys' })
+  const later = onionSkinsAsync(state(11), settings)
+  const latest = await onionSkinsAsync(state(10), { ...settings, at: 'keys' })
+  expect(await later).toBeNull()
+  expect(latest!.map(({ world }) => Array.from(world))).toEqual(
+    sync.map(({ world }) => Array.from(world)),
+  )
 })

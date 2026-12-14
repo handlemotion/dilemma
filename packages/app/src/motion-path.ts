@@ -19,12 +19,13 @@ import {
   type KeyChannel,
   type Vec3,
 } from '@dilemma/core'
-import { LOCAL_STRIDE, placeOnParent, solvePose, WORLD_STRIDE } from '@dilemma/solve'
+import { LOCAL_STRIDE, solvePose, WORLD_STRIDE } from '@dilemma/solve'
 import type { MotionPathData, MotionPathKey, MotionPathPart, MotionPathTarget } from '@dilemma/view'
 import type { ChannelEdit } from './components/curve-channels.ts'
 import { cachedClip, cachedPose, cachedSkeleton } from './compiled-cache.ts'
 import { parentPoses } from './parent-poses.ts'
 import { activeShot, viewTiming } from './sequence.ts'
+import { beginRange, solveRangeAsync } from './solve-client.ts'
 import { resolveWorkArea, useUi } from './ui-store.ts'
 
 /** Paths drawn at once, so a wide selection can't stall the viewport. */
@@ -159,17 +160,21 @@ function linearPart(world: ArrayLike<number>, joint: number): Mat3 {
   ]
 }
 
-/** Sample the selected joints' paths over the Preview range, with their keys and handles. */
-export function sampleMotionPaths(
+/**
+ * Sample the selected joints' paths over the Preview range, with their keys and handles. The
+ * frames are solved in the worker. Null when a newer refresh took over before this one finished.
+ */
+export async function sampleMotionPaths(
   state: EditorState,
   workArea: ReturnType<typeof useUi.getState>['workArea'],
-): MotionPathData[] {
+): Promise<MotionPathData[] | null> {
+  const generation = beginRange('motion-paths')
   const sources = motionPathSources(state)
   if (!sources.length) return []
   const timing = viewTiming(state.doc, activeShot(state.doc))
   const { start, end } = resolveWorkArea(timing, workArea ?? state.doc.workArea)
   const paths: MotionPathData[] = []
-  const parents = parentPoses(state)
+  const parentPose = parentPoses(state)
   const groups = new Map<string, PathSource[]>()
   for (const source of sources) {
     const id = source.character.id + '\n' + source.clip.id
@@ -179,30 +184,17 @@ export function sampleMotionPaths(
     const { character, clip } = group[0]!
     const skeleton = cachedSkeleton(character)
     const compiled = cachedClip(clip, skeleton)
-    const pose = cachedPose(character)
-    const solve = (frame: number) => {
-      solvePose(skeleton, compiled, frame, pose)
-      placeOnParent(skeleton, compiled, frame, pose, parents)
-    }
     const span = end - start
     const samples = Math.max(
       2,
       Math.min(span * 4 + 1, Math.floor(SOLVE_BUDGET / skeleton.count), 2000),
     )
     const step = span / (samples - 1 || 1)
-    const lines = group.map(() => new Float32Array(samples * 3))
-    for (let i = 0; i < samples; i++) {
-      solve(start + i * step)
-      group.forEach(({ joint }, j) => {
-        const o = joint.joint * WORLD_STRIDE + 12
-        lines[j]!.set(pose.world.subarray(o, o + 3), i * 3)
-      })
-    }
-    group.forEach((source, j) => {
+    // What each source keys, which frames those are, and the curves a path edit would move.
+    const plans = group.map((source) => {
       const { joint } = source
       const control = selectedControl(character.skeleton, character.rig, joint)
       const owner = control ? undefined : translationOwner(clip, joint.joint)
-      const rest = character.skeleton.joints[joint.joint]!.rest.translation
       const curves = owner ? axisCurves(owner.channel, 'translations') : undefined
       const frames = new Set<number>()
       if (curves) for (const frame of unionFrames(curves)) frames.add(frame)
@@ -216,21 +208,56 @@ export function sampleMotionPaths(
           for (const frame of keyFrames(channel)) frames.add(frame)
       }
       const all = [...frames].toSorted((a, b) => a - b)
+      return { source, curves, all, keyed: all.filter((frame) => frame >= start && frame <= end) }
+    })
+    // One range per group: the samples, then every keyed frame of every path.
+    const keyFramesAll = [...new Set(plans.flatMap((plan) => plan.keyed))]
+    const frames = Float64Array.from([
+      ...Array.from({ length: samples }, (_, i) => start + i * step),
+      ...keyFramesAll,
+    ])
+    const rows = new Map(keyFramesAll.map((frame, i) => [frame, samples + i]))
+    // Each joint's world matrix, and its parent's for the handles.
+    const solved = [
+      ...new Set(group.flatMap(({ joint }) => [joint.joint, skeleton.parents[joint.joint] ?? -1])),
+    ].filter((joint) => joint >= 0)
+    const slot = new Map(solved.map((joint, i) => [joint, i]))
+    const out = await solveRangeAsync('motion-paths', generation, {
+      request: {
+        skeleton,
+        clip: compiled,
+        frames,
+        joints: Int32Array.from(solved),
+        matrices: true,
+      },
+      parentPose,
+    })
+    if (!out) return null
+    const matrix = (row: number, joint: number) =>
+      out.subarray(
+        (row * solved.length + slot.get(joint)!) * WORLD_STRIDE,
+        (row * solved.length + slot.get(joint)!) * WORLD_STRIDE + WORLD_STRIDE,
+      )
+    for (const { source, curves, all } of plans) {
+      const { joint } = source
+      const rest = character.skeleton.joints[joint.joint]!.rest.translation
+      const line = new Float32Array(samples * 3)
+      for (let i = 0; i < samples; i++) line.set(matrix(i, joint.joint).subarray(12, 15), i * 3)
       const parent = skeleton.parents[joint.joint] ?? -1
       const keys = all.flatMap((frame, index): MotionPathKey[] => {
         if (frame < start || frame > end) return []
-        solve(frame)
-        const o = joint.joint * WORLD_STRIDE + 12
-        const position: Vec3 = [pose.world[o]!, pose.world[o + 1]!, pose.world[o + 2]!]
+        const row = rows.get(frame)!
+        const world = matrix(row, joint.joint)
+        const position: Vec3 = [world[12]!, world[13]!, world[14]!]
         const key: MotionPathKey = { frame, position }
         if (!curves) return [key]
-        const linear = linearPart(pose.world, parent)
+        const linear = linearPart(parent < 0 ? world : matrix(row, parent), parent < 0 ? -1 : 0)
         const handle = (neighbor: number | undefined) => {
           if (neighbor === undefined) return undefined
           const offset = handleOffset(curves, rest, frame, neighbor)
           if (length(offset) < 1e-6) return undefined
-          const world = transform(linear, offset)
-          return [position[0] + world[0], position[1] + world[1], position[2] + world[2]] as const
+          const moved = transform(linear, offset)
+          return [position[0] + moved[0], position[1] + moved[1], position[2] + moved[2]] as const
         }
         // A side curves when any axis leaves (or reaches) this key on a Bézier segment.
         const curvedSide = (side: 'in' | 'out') =>
@@ -250,15 +277,8 @@ export function sampleMotionPaths(
           },
         ]
       })
-      paths.push({
-        joint,
-        start,
-        end,
-        points: lines[j]!,
-        keys,
-        editable: Boolean(curves),
-      })
-    })
+      paths.push({ joint, start, end, points: line, keys, editable: Boolean(curves) })
+    }
   }
   return paths
 }

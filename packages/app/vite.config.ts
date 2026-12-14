@@ -13,6 +13,13 @@ export default defineConfig({
   },
   base: './',
   plugins: [react(), tailwindcss()],
-  build: { outDir: '../dist/renderer', emptyOutDir: true, target: 'chrome140' },
+  build: {
+    outDir: '../dist/renderer',
+    emptyOutDir: true,
+    target: 'chrome140',
+    // The solver's wasm module rides in the bundle as a data URL, so loading it needs no file
+    // access from the packaged app's file:// page.
+    assetsInlineLimit: (file) => (file.endsWith('.wasm') ? true : undefined),
+  },
   server: { port: 5199, strictPort: false },
 })

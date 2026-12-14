@@ -7,6 +7,7 @@ import {
   type CompiledSkeleton,
   type Pose,
 } from './skeleton.ts'
+import type { RangeRequest, RangeScene } from './range.ts'
 import { PoseBridge, type SceneInput } from './wasm-pose.ts'
 
 /**
@@ -50,6 +51,20 @@ export interface SolveExports {
     out: number,
   ): void
   workspace_len_of(skeleton: number): number
+  solve_range(
+    skeleton: number,
+    clip: number,
+    frames: number,
+    count: number,
+    workspace: number,
+    rides: number,
+    collisions: number,
+    colliders: number,
+    joints: number,
+    jointCount: number,
+    matrices: number,
+    out: number,
+  ): void
   solve_pose(
     skeleton: number,
     clip: number,
@@ -166,6 +181,17 @@ export class SolveWasm {
       if (!(error instanceof Error) || !error.message.includes('memory is full')) throw error
       this.arena.reset()
       this.bridge.solve(skeleton, clip, frame, pose, preview, scene)
+    }
+  }
+
+  /** `solveRange` in one wasm call, see `range.ts`. */
+  solveRange = (request: RangeRequest, scene?: RangeScene): Float64Array => {
+    try {
+      return this.bridge.range(request, scene)
+    } catch (error) {
+      if (!(error instanceof Error) || !error.message.includes('memory is full')) throw error
+      this.arena.reset()
+      return this.bridge.range(request, scene)
     }
   }
 

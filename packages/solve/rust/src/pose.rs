@@ -712,6 +712,48 @@ pub unsafe extern "C" fn workspace_len_of(skeleton: usize) -> usize {
     workspace_len(&Skeleton::read(skeleton))
 }
 
+/// Words of one frame's ride block in `solve_range`: a present flag, then the 23 of `solve_pose`.
+const RIDE_WORDS: usize = 24;
+
+/// One frame: the clip's solve, then the parent placement and the collisions.
+unsafe fn solve_frame(
+    sk: Skeleton,
+    clip: Option<&Clip>,
+    frame: f64,
+    preview: Option<&Preview>,
+    pose: &mut Pose,
+    parent: usize,
+    collisions: usize,
+    colliders: usize,
+) {
+    solve(sk, clip, frame, preview, pose);
+    if parent != 0 {
+        // A block of the parent joint's world matrix and the span's offset, 23 slots.
+        let block = f64s(parent as *const f64, 23);
+        place_on_parent(block, pose.local, pose.authored, pose.control_local);
+        pose.update_world();
+    }
+    if collisions != 0 {
+        // A count, then a descriptor pointer per collision; a collider block per collision.
+        let n = f64s(collisions as *const f64, 1)[0] as usize;
+        let descriptors = f64s((collisions + 8) as *const f64, n);
+        let blocks = f64s(colliders as *const f64, n * COLLIDER_WORDS);
+        let mut fk = pose.fk;
+        collide(
+            sk.parents,
+            pose.local,
+            pose.world,
+            &mut fk,
+            pose.ik_tip,
+            descriptors,
+            frame,
+            blocks,
+        );
+        pose.fk = fk;
+        pose.misc[5..13].copy_from_slice(&fk);
+    }
+}
+
 /// `solvePose`: descriptors for the skeleton, clip (0 for none) and preview (0 for none), a frame
 /// and a zeroed workspace of `workspace_len_of` slots, which holds the pose afterwards.
 #[no_mangle]
@@ -738,30 +780,85 @@ pub unsafe extern "C" fn solve_pose(
     };
     let slab = core::slice::from_raw_parts_mut(workspace as *mut f64, workspace_len(&sk));
     let mut pose = Pose::carve(sk, slab);
-    solve(sk, clip.as_ref(), frame, preview.as_ref(), &mut pose);
-    if parent != 0 {
-        // A block of the parent joint's world matrix and the span's offset, 23 slots.
-        let block = f64s(parent as *const f64, 23);
-        place_on_parent(block, pose.local, pose.authored, pose.control_local);
-        pose.update_world();
-    }
-    if collisions != 0 {
-        // A count, then a descriptor pointer per collision; a collider block per collision.
-        let n = f64s(collisions as *const f64, 1)[0] as usize;
-        let descriptors = f64s((collisions + 8) as *const f64, n);
-        let blocks = f64s(colliders as *const f64, n * COLLIDER_WORDS);
-        let mut fk = pose.fk;
-        collide(
-            sk.parents,
-            pose.local,
-            pose.world,
-            &mut fk,
-            pose.ik_tip,
-            descriptors,
+    solve_frame(
+        sk,
+        clip.as_ref(),
+        frame,
+        preview.as_ref(),
+        &mut pose,
+        parent,
+        collisions,
+        colliders,
+    );
+}
+
+/// Many frames in one call. `frames` holds `count` frame numbers. `rides` (0 for none) holds
+/// `RIDE_WORDS` per frame: a flag, then the block `solve_pose` takes as its parent. `colliders`
+/// holds one collider block per collision per frame. Per frame `out` gets the world matrix
+/// (16 slots) of each of `joint_count` joints listed in `joints` (i32), or only its position
+/// (3 slots) when `matrices` is 0. The workspace carries over between frames, as a reused
+/// `Pose` does in the TypeScript loop.
+#[no_mangle]
+pub unsafe extern "C" fn solve_range(
+    skeleton: usize,
+    clip: usize,
+    frames: usize,
+    count: usize,
+    workspace: usize,
+    rides: usize,
+    collisions: usize,
+    colliders: usize,
+    joints: usize,
+    joint_count: usize,
+    matrices: usize,
+    out: usize,
+) {
+    let sk = Skeleton::read(skeleton);
+    let clip = if clip == 0 {
+        None
+    } else {
+        Some(Clip::read(clip))
+    };
+    let slab = core::slice::from_raw_parts_mut(workspace as *mut f64, workspace_len(&sk));
+    let mut pose = Pose::carve(sk, slab);
+    let frames = f64s(frames as *const f64, count);
+    let joints: &[i32] = raw(joints, joint_count);
+    let width = if matrices != 0 { 16 } else { 3 };
+    let per_collisions = if collisions != 0 {
+        f64s(collisions as *const f64, 1)[0] as usize * COLLIDER_WORDS
+    } else {
+        0
+    };
+    let out = core::slice::from_raw_parts_mut(out as *mut f64, count * joint_count * width);
+    for (i, &frame) in frames.iter().enumerate() {
+        let ride = if rides != 0 && f64s((rides + i * RIDE_WORDS * 8) as *const f64, 1)[0] != 0.0 {
+            rides + (i * RIDE_WORDS + 1) * 8
+        } else {
+            0
+        };
+        let blocks = if collisions != 0 {
+            colliders + i * per_collisions * 8
+        } else {
+            0
+        };
+        solve_frame(
+            sk,
+            clip.as_ref(),
             frame,
+            None,
+            &mut pose,
+            ride,
+            collisions,
             blocks,
         );
-        pose.fk = fk;
-        pose.misc[5..13].copy_from_slice(&fk);
+        for (j, &joint) in joints.iter().enumerate() {
+            let w = joint as usize * WS;
+            let at = (i * joint_count + j) * width;
+            if matrices != 0 {
+                out[at..at + 16].copy_from_slice(&pose.world[w..w + 16]);
+            } else {
+                out[at..at + 3].copy_from_slice(&pose.world[w + 12..w + 15]);
+            }
+        }
     }
 }

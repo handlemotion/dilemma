@@ -5,7 +5,8 @@ import { useCallback, useEffect, useRef } from 'react'
 import { beginTransform, moveCamera, selectJoints } from '../animation.ts'
 import { editor, useEditorState } from '../editor.ts'
 import { beginPathEdit, pathEdit, sampleMotionPaths, type PathEditStart } from '../motion-path.ts'
-import { onionSkins } from '../onion-skin.ts'
+import { onionSkinsAsync } from '../onion-skin.ts'
+import { beginRange } from '../solve-client.ts'
 import { navigationOf, usePreferences } from '../preferences.ts'
 import { chainsStep, pickRigJoint, rigSetupSteps } from '../rig-setup.ts'
 import { useUi, type RigSetupDraft } from '../ui-store.ts'
@@ -191,18 +192,23 @@ export function ViewportPanel() {
     viewport.setState(previous)
     viewport.setRigSetupPreview(setupPreview(useUi.getState().rigSetup))
     let trailUpdate = 0
+    let closed = false
     const showPaths = () => useUi.getState().motionPaths !== 'off'
     function updateMotionPaths() {
       if (trailUpdate) cancelAnimationFrame(trailUpdate)
       if (!showPaths() || useUi.getState().rigSetup) {
         trailUpdate = 0
+        beginRange('motion-paths')
         viewport.setMotionPaths([])
         return
       }
       trailUpdate = requestAnimationFrame(() => {
         trailUpdate = 0
         const ui = useUi.getState()
-        viewport.setMotionPaths(sampleMotionPaths(drafted(), ui.workArea))
+        // The paths on screen stay until the worker answers; a newer refresh makes this one null.
+        void sampleMotionPaths(drafted(), ui.workArea).then((paths) => {
+          if (paths && !closed) viewport.setMotionPaths(paths)
+        })
       })
     }
     /** The shown state with the curve edits in flight, so a path follows its own drag. */
@@ -218,7 +224,14 @@ export function ViewportPanel() {
       return onionSkin.shown && !playing && !rigSetup
     }
     function updateOnionSkins() {
-      viewport.setOnionSkins(showOnion() ? onionSkins(drafted(), useUi.getState().onionSkin) : [])
+      if (!showOnion()) {
+        beginRange('onion-skins')
+        viewport.setOnionSkins([])
+        return
+      }
+      void onionSkinsAsync(drafted(), useUi.getState().onionSkin).then((skins) => {
+        if (skins && !closed) viewport.setOnionSkins(skins)
+      })
     }
     if (showOnion()) updateOnionSkins()
     if (guide.current) reserveGuideSpace(viewport, surface, guide.current)
@@ -313,6 +326,9 @@ export function ViewportPanel() {
     if (useUi.getState().motionPaths === 'camera') viewport.setCameraInset(inset.current)
     const stats = setInterval(() => useUi.getState().setFps(viewport.stats.fps), 500)
     return () => {
+      closed = true
+      beginRange('motion-paths')
+      beginRange('onion-skins')
       clearInterval(stats)
       if (trailUpdate) cancelAnimationFrame(trailUpdate)
       offEditor()

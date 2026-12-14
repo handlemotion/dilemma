@@ -8,6 +8,9 @@ import {
   setSolverBackend,
   solverBackend,
   solvePose,
+  sceneRange,
+  solveRange,
+  solveRangeInThread,
   solveScene,
   solveWasm,
   WORLD_STRIDE,
@@ -299,5 +302,52 @@ describe('collide and parenting through wasm', () => {
     }
     // It rode, and was lifted to the floor's height.
     expect(expected.world[13]).toBeGreaterThan(1.2)
+  })
+})
+
+describe('solveRange', () => {
+  const frames = Float64Array.from([0, 1.25, 5, 12.5, 30, 119, 120, 150, 200])
+  const joints = Int32Array.from([0, 3, 10, 20, 40])
+
+  it.each([70, 150])('matches solveScene frame by frame on a %i joint rig', (count) => {
+    const s = collisionScene(count)
+    const request = { skeleton: s.skeleton, clip: s.clip, frames, joints, matrices: true }
+    const collisions = { ...request, collisions: s.collisions }
+    const ranged = sceneRange(s.clip, frames, s.collisions, undefined, s.objects)
+    // A worker gets a structured clone of the skeleton, the clip and the collisions.
+    const sent = structuredClone(collisions)
+    setSolverBackend('wasm', wasm)
+    const actual = solveRange(sent, structuredClone(ranged))
+    // The same code in one thread: bit for bit.
+    const sameCode = solveRangeInThread(collisions, { objects: s.objects })
+    setSolverBackend('ts')
+    const expected = solveRangeInThread(collisions, { objects: s.objects })
+    expect(firstMismatch(actual, sameCode, 0)).toBeNull()
+    expect(firstMismatch(actual, expected, SOLVE_TOLERANCE)).toBeNull()
+    const plain = solveRangeInThread(request)
+    expect(firstMismatch(actual, plain, 1e-12)).not.toBeNull()
+  })
+
+  it('gives positions, and rides a prop on its parent', () => {
+    const s = collisionScene(70)
+    const hero = createPose(s.skeleton)
+    const parentPose = () => hero
+    solvePose(s.skeleton, s.clip, 30, hero)
+    const request = {
+      skeleton: s.prop,
+      clip: s.propClip,
+      frames: Float64Array.from([0, 30, 119, 120, 150]),
+      joints: Int32Array.from([0]),
+      matrices: false,
+      collisions: s.swordCollisions,
+    }
+    const ranged = sceneRange(s.propClip, request.frames, s.swordCollisions, parentPose)
+    expect(ranged.rides).not.toBeNull()
+    setSolverBackend('wasm', wasm)
+    const actual = solveRange(request, ranged)
+    setSolverBackend('ts')
+    const expected = solveRangeInThread(request, { parentPose })
+    expect(actual.length).toBe(request.frames.length * 3)
+    expect(firstMismatch(actual, expected, TOLERANCE)).toBeNull()
   })
 })

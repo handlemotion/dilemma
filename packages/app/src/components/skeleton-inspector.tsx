@@ -5,6 +5,7 @@ import {
   moveSelectedJoint,
   renameSelectedJoint,
   reparentSelectedJoint,
+  sameSkeletonSelection,
   skeletonSelection,
 } from '../skeleton-tools.ts'
 import { InspectorSelect } from './inspector-select.tsx'
@@ -18,8 +19,7 @@ const AXES = ['X', 'Y', 'Z'] as const
  * world. The joint tools are in the top toolbar.
  */
 export function SkeletonProperties() {
-  const state = useEditorState()
-  const selection = skeletonSelection(state)
+  const selection = useEditorState(skeletonSelection, sameSkeletonSelection)
   const skeleton = selection?.character.skeleton
   const worlds = useMemo(() => (skeleton ? worldRest(skeleton) : []), [skeleton])
   if (!selection || !skeleton) return null

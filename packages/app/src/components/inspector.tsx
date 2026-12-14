@@ -48,8 +48,10 @@ function toKey(channel: TransformChannel, values: Vec3): TransformKey {
 }
 
 export function Inspector() {
-  const { doc, selection, playhead } = useEditorState()
-  const clip = doc.clips.find((item) => item.id === playhead.clipId)
+  const doc = useEditorState((s) => s.doc)
+  const selection = useEditorState((s) => s.selection)
+  const clipId = useEditorState((s) => s.playhead.clipId)
+  const clip = doc.clips.find((item) => item.id === clipId)
   if (!selection.joints.length) return <SceneInspector timing={doc.sceneTiming} />
   const characterId = selection.joints[0]?.characterId ?? clip?.characterId
   const character = doc.characters.find((item) => item.id === characterId) ?? doc.characters[0]

@@ -17,11 +17,12 @@ const RATE_WINDOW_MS = 500
 export function usePlayback(): void {
   const playing = useUi((s) => s.playing)
   const atScene = useUi((s) => s.atScene)
-  const doc = useEditorState((s) => s.doc)
+  const shots = useEditorState((s) => s.doc.shots)
+  const savedArea = useEditorState((s) => s.doc.workArea)
   const timing = useViewTiming()
   const workArea = useUi((s) => s.workArea)
-  const editLength = sequenceLength(doc.shots)
-  const area = resolveWorkArea(timing, workArea ?? doc.workArea)
+  const editLength = sequenceLength(shots)
+  const area = resolveWorkArea(timing, workArea ?? savedArea)
   const start = atScene ? 0 : area.start
   const end = atScene ? Math.max(0, editLength - 1) : area.end
   const fps = timing.fps

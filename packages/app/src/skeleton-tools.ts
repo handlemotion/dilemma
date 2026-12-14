@@ -109,6 +109,19 @@ export function skeletonSelection(
   return joints.length ? { character, joints } : null
 }
 
+/** Whether two picks of the same selection are the same character and joints. */
+export function sameSkeletonSelection(
+  a: ReturnType<typeof skeletonSelection>,
+  b: ReturnType<typeof skeletonSelection>,
+): boolean {
+  if (!a || !b) return a === b
+  return (
+    a.character === b.character &&
+    a.joints.length === b.joints.length &&
+    a.joints.every((joint, i) => joint === b.joints[i])
+  )
+}
+
 /** Why the joint tools can't run now, or nothing when they can. */
 export function skeletonEditBlocked(state: Pick<EditorState, 'doc' | 'selection'>) {
   return skeletonSelection(state) ? undefined : 'Select joints of a skeleton made in Dilemma'

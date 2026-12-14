@@ -1,6 +1,5 @@
 import {
   primitiveShape,
-  axisCurves,
   CURVE_AXES,
   rotationAxes,
   type CurveAxis,
@@ -27,6 +26,7 @@ import {
   type Vec3,
   type Quat,
 } from '@dilemma/core'
+import { sharedAxisCurves } from './axis-curves.ts'
 
 /** Track rows match the header and the bar above the timeline, so every row lines up at 36 px. */
 export const TIMELINE_HEADER_HEIGHT = 36
@@ -233,7 +233,7 @@ export function timelineRows(
         if (channel) for (const f of keyFrames(channel)) frames.add(f)
         if (always.includes(jointIndex)) {
           // The Transform group: a property row that opens into its X, Y and Z rows.
-          const curves = axisCurves(channel, property)
+          const curves = sharedAxisCurves(channel, property)
           const header: TimelineRowId = `transform:${JSON.stringify([layer?.id ?? null, jointIndex, property])}`
           children.push({
             id: header,
@@ -261,7 +261,7 @@ export function timelineRows(
           continue
         }
         if (!channel) continue
-        const curves = axisCurves(channel, property)
+        const curves = sharedAxisCurves(channel, property)
         const rest =
           property === 'rotations'
             ? rotationAxes(joint.rest.rotation)

@@ -241,7 +241,9 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
         1,
     )
     setFullWidth((width) => (width === natural ? width : natural))
-  })
+    // Measuring forces a layout, so it runs when the bar's controls or its room change, and
+    // not on every playhead step.
+  }, [character?.id, clip?.id, showCurves, keyStepsHidden, layersWidth])
   const timelineBody = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const timecodeField = useRef<HTMLInputElement>(null)

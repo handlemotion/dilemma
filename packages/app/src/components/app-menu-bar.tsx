@@ -17,7 +17,11 @@ const itemClass = 'shell-menu-item selection-tint justify-between gap-6'
 const separatorClass = 'shell-menu-separator'
 
 export function AppMenuBar({ run }: { run(action: MenuAction): void }) {
-  const { doc, playhead, selection, canUndo, canRedo } = useEditorState()
+  const doc = useEditorState((s) => s.doc)
+  const selection = useEditorState((s) => s.selection)
+  const clipId = useEditorState((s) => s.playhead.clipId)
+  const canUndo = useEditorState((s) => s.canUndo)
+  const canRedo = useEditorState((s) => s.canRedo)
   const poseUndo = useUi((s) => s.poseUndo.length > 0)
   const poseRedo = useUi((s) => s.poseRedo.length > 0)
   const loading = useUi((s) => s.loading)
@@ -31,10 +35,10 @@ export function AppMenuBar({ run }: { run(action: MenuAction): void }) {
   const canDeleteKeys = useUi((state) =>
     state.timelineMode === 'curves' && state.curveTarget
       ? state.curveSelection.length > 0
-      : state.selectedContact?.clipId === playhead.clipId ||
+      : state.selectedContact?.clipId === clipId ||
         Boolean(state.timelineRange && state.timelineRange.rowId !== 'preview'),
   )
-  const active = doc.clips.find((clip) => clip.id === playhead.clipId)
+  const active = doc.clips.find((clip) => clip.id === clipId)
   const curveTarget = useUi((state) => (state.timelineMode === 'curves' ? state.curveTarget : null))
   const canFilter =
     !!active && curveTarget?.clipId === active.id && canEulerFilter(active, curveTarget.channels)
@@ -87,12 +91,12 @@ export function AppMenuBar({ run }: { run(action: MenuAction): void }) {
         <Menu.Separator className={separatorClass} />
         <Command
           label="Export GLB…"
-          disabled={fileDisabled || !playhead.clipId}
+          disabled={fileDisabled || !clipId}
           onClick={() => run('exportGlb')}
         />
         <Command
           label="Export FBX…"
-          disabled={fileDisabled || !playhead.clipId}
+          disabled={fileDisabled || !clipId}
           onClick={() => run('exportFbx')}
         />
       </AppMenu>

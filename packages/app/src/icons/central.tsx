@@ -1,3 +1,4 @@
+import { memo } from 'react'
 // Artwork © David & Storm GbR – Iconists. Licensed under https://iconists.co/license.
 // Glyphs from @central-icons-react/round-outlined-radius-3-stroke-1.5@1.2.39.
 // Checkmark, pause, play, and skip use @central-icons-react/round-filled-radius-1-stroke-1.5@1.2.39.
@@ -334,7 +335,8 @@ const glyphs = {
 
 export type IconName = keyof typeof glyphs
 
-export function Icon({
+/** Memoized: a list of rows draws hundreds of them, and their props rarely change. */
+export const Icon = memo(function Icon({
   name,
   size = 16,
   className,
@@ -355,4 +357,4 @@ export function Icon({
       {glyphs[name]}
     </svg>
   )
-}
+})

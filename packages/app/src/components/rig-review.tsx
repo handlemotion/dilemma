@@ -35,10 +35,12 @@ import { InspectorSelect, type InspectorSelectItem } from './inspector-select.ts
 import { ToolButton } from './tool-button.tsx'
 
 export function RigReviewTool() {
-  const { doc, playhead, selection } = useEditorState()
+  const doc = useEditorState((s) => s.doc)
+  const selection = useEditorState((s) => s.selection)
+  const clipId = useEditorState((s) => s.playhead.clipId)
   const loading = useUi((s) => s.loading)
   const setupId = useUi((s) => s.rigSetup?.characterId)
-  const activeId = doc.clips.find((clip) => clip.id === playhead.clipId)?.characterId
+  const activeId = doc.clips.find((clip) => clip.id === clipId)?.characterId
   const preferredId = setupId ?? selection.joints[0]?.characterId ?? activeId
   const character =
     doc.characters.find(({ id }) => id === preferredId) ??

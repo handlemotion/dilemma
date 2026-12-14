@@ -11,9 +11,13 @@ import {
   type SolveWasm,
 } from '@dilemma/solve'
 import { scene } from '@dilemma/solve/fixture'
+import { MeshPicker } from '@dilemma/view/picking'
+import { MeshBVH, StaticGeometryGenerator } from 'three-mesh-bvh'
+import { Ray, Vector3 } from 'three'
 import { beforeAll, describe, expect, it } from 'vitest'
 import type { MathGolden, PoseGolden } from './cases.ts'
 import { firstMismatch, loadSolveWasm, readGolden } from './parity.ts'
+import { skinnedSheet } from './skin-mesh.ts'
 
 let wasm: SolveWasm
 beforeAll(async () => {
@@ -130,5 +134,58 @@ describe('layout and backend flag', () => {
     expect(solveWasm()).toBe(wasm)
     setSolverBackend('ts')
     expect(solveWasm()).toBeNull()
+  })
+})
+
+describe('picking skin', () => {
+  // Positions are float32 in the mesh. The Rust skin gives the same float32 values as
+  // StaticGeometryGenerator (a 90k vertex mesh matches exactly), so 1e-9 holds.
+  const F32 = 1e-9
+
+  it('skins like StaticGeometryGenerator', () => {
+    const { mesh, pose } = skinnedSheet(60)
+    for (const t of [0, 1.7]) {
+      pose(t)
+      mesh.skeleton.update()
+      const generator = new StaticGeometryGenerator(mesh)
+      generator.applyWorldTransforms = true
+      const want = generator.generate().attributes['position']!.array as Float32Array
+
+      setSolverBackend('wasm', wasm)
+      const picker = new MeshPicker(mesh, mesh.skeleton.bones)
+      picker.pick(new Ray(new Vector3(0, 1, 5), new Vector3(0, 0, -1)))
+      setSolverBackend('ts')
+      const got = (
+        picker as unknown as {
+          posed: Map<unknown, { geometry: { attributes: { position: { array: Float32Array } } } }>
+        }
+      ).posed
+        .values()
+        .next().value!.geometry.attributes.position.array
+      expect(firstMismatch(got, want, F32)).toBeNull()
+    }
+  })
+
+  it('picks the same hits', () => {
+    const { mesh, bones, pose } = skinnedSheet(60)
+    const ts = new MeshPicker(mesh, bones)
+    setSolverBackend('wasm', wasm)
+    const rust = new MeshPicker(mesh, bones)
+    rust.pick(new Ray(new Vector3(), new Vector3(0, 0, -1)))
+    setSolverBackend('ts')
+    let hits = 0
+    for (const t of [0, 0.9, 2.2]) {
+      pose(t)
+      for (let i = 0; i < 40; i++) {
+        const ray = new Ray(new Vector3(-1 + i * 0.05, 0.1 + i * 0.04, 6), new Vector3(0, 0, -1))
+        const a = ts.pick(ray.clone())
+        const b = rust.pick(ray.clone())
+        expect(b?.joint).toBe(a?.joint)
+        expect(b ? b.distance : 0).toBeCloseTo(a ? a.distance : 0, 5)
+        if (a) hits++
+      }
+    }
+    expect(hits).toBeGreaterThan(20)
+    void MeshBVH
   })
 })

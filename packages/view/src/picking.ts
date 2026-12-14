@@ -1,18 +1,35 @@
 import { MeshBVH, StaticGeometryGenerator } from 'three-mesh-bvh'
+import { solveWasm, type SolveWasm } from '@dilemma/solve'
 import {
   BufferGeometry,
   DoubleSide,
+  BufferAttribute,
+  Matrix4,
   Vector3,
   type Object3D,
   type Ray,
   type SkinnedMesh,
 } from 'three'
 
+/** A mesh skinned by the Rust solve: its bone matrices and the positions it writes, in wasm memory. */
+interface WasmSkin {
+  wasm: SolveWasm
+  positions: Float32Array
+  skinIndex: Uint16Array
+  skinWeight: Float32Array
+  bones: Float64Array
+  after: Float64Array
+  out: Float32Array
+}
+
 interface Posed {
-  generator: StaticGeometryGenerator
+  generator: StaticGeometryGenerator | null
+  skin: WasmSkin | null
   geometry: BufferGeometry
   bvh: MeshBVH
 }
+
+const scratch = new Matrix4()
 
 export interface MeshHit {
   /** Joint index: the bone that weighs most on the vertex nearest the hit. */
@@ -61,13 +78,24 @@ export class MeshPicker {
     mesh.skeleton.update()
     let posed = this.posed.get(mesh)
     if (!posed) {
+      const skin = wasmSkin(mesh)
+      if (skin) {
+        const geometry = new BufferGeometry()
+        geometry.setAttribute('position', new BufferAttribute(skin.out, 3))
+        if (mesh.geometry.index) geometry.index = mesh.geometry.index.clone()
+        skinOnWasm(mesh, skin)
+        posed = { generator: null, skin, geometry, bvh: new MeshBVH(geometry) }
+        this.posed.set(mesh, posed)
+        return posed
+      }
       const generator = new StaticGeometryGenerator(mesh)
       generator.applyWorldTransforms = true
       const geometry = generator.generate()
-      posed = { generator, geometry, bvh: new MeshBVH(geometry) }
+      posed = { generator, skin: null, geometry, bvh: new MeshBVH(geometry) }
       this.posed.set(mesh, posed)
     } else {
-      posed.generator.generate(posed.geometry)
+      if (posed.skin) skinOnWasm(mesh, posed.skin)
+      else posed.generator!.generate(posed.geometry)
       posed.bvh.refit()
     }
     return posed
@@ -105,4 +133,55 @@ export class MeshPicker {
     const object = mesh.skeleton.bones[bone]
     return object ? (this.boneIndex.get(object) ?? null) : null
   }
+}
+
+/**
+ * Copies of a mesh's bind pose in wasm memory, or null when the Rust solve is off or the mesh
+ * needs what it does not do (morph targets, a mirrored world matrix, a missing skin).
+ */
+function wasmSkin(mesh: SkinnedMesh): WasmSkin | null {
+  const wasm = solveWasm()
+  const { position, skinIndex, skinWeight } = mesh.geometry.attributes
+  if (!wasm || !position || !skinIndex || !skinWeight) return null
+  if (mesh.morphTargetInfluences?.length || mesh.matrixWorld.determinant() < 0) return null
+  const count = position.count
+  const positions = wasm.arena.f32(count * 3)
+  const indices = wasm.arena.copy(new Uint16Array(count * 4))
+  const weights = wasm.arena.f32(count * 4)
+  for (let i = 0; i < count; i++) {
+    for (let k = 0; k < 3; k++) positions[i * 3 + k] = position.getComponent(i, k)
+    for (let k = 0; k < 4; k++) {
+      indices[i * 4 + k] = skinIndex.getComponent(i, k)
+      weights[i * 4 + k] = skinWeight.getComponent(i, k)
+    }
+  }
+  return {
+    wasm,
+    positions,
+    skinIndex: indices,
+    skinWeight: weights,
+    bones: wasm.arena.f64(mesh.skeleton.bones.length * 16),
+    after: wasm.arena.f64(16),
+    out: wasm.arena.f32(count * 3),
+  }
+}
+
+/** Skins the whole mesh in Rust into `skin.out`, in world space. */
+function skinOnWasm(mesh: SkinnedMesh, skin: WasmSkin): void {
+  const { bones, boneInverses } = mesh.skeleton
+  for (let i = 0; i < bones.length; i++) {
+    scratch
+      .multiplyMatrices(bones[i]!.matrixWorld, boneInverses[i]!)
+      .multiply(mesh.bindMatrix)
+      .toArray(skin.bones, i * 16)
+  }
+  scratch.multiplyMatrices(mesh.matrixWorld, mesh.bindMatrixInverse).toArray(skin.after)
+  skin.wasm.skinPositions(
+    skin.positions,
+    skin.skinIndex,
+    skin.skinWeight,
+    skin.bones,
+    skin.after,
+    skin.out,
+  )
 }

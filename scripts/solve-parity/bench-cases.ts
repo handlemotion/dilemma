@@ -1,7 +1,11 @@
 import { bezierInto, hypotInto, rotationAxisInto } from '@dilemma/core'
 import { createPose, solvePose } from '@dilemma/solve'
 import { FRAMES, scene } from '@dilemma/solve/fixture'
+import { MeshPicker } from '@dilemma/view/picking'
+import { Ray, Vector3 } from 'three'
+import { setSolverBackend } from '@dilemma/solve'
 import { loadSolveWasm } from './parity.ts'
+import { skinnedSheet } from './skin-mesh.ts'
 
 export interface Bench {
   name: string
@@ -34,7 +38,27 @@ export async function cases(): Promise<Bench[]> {
   const { skeleton, clip } = scene(70)
   const pose = createPose(skeleton)
 
+  // One pick on a heavy mesh (300 x 300 = 90k vertices, 70 bones): the pose changes each run.
+  const sheet = skinnedSheet(300)
+  const tsPicker = new MeshPicker(sheet.mesh, sheet.bones)
+  setSolverBackend('wasm', wasm)
+  const rustPicker = new MeshPicker(sheet.mesh, sheet.bones)
+  rustPicker.pick(new Ray(new Vector3(0, 1, 5), new Vector3(0, 0, -1)))
+  setSolverBackend('ts')
+  const ray = new Ray(new Vector3(0, 1, 5), new Vector3(0, 0, -1))
+  let t = 0
+  const pick = (picker: MeshPicker) => () => {
+    sheet.pose((t += 0.1))
+    picker.pick(ray)
+  }
+
   return [
+    {
+      name: 'MeshPicker.pick 90k vertices',
+      heavy: true,
+      ts: pick(tsPicker),
+      wasm: pick(rustPicker),
+    },
     {
       name: `bezierInto x${N}`,
       ts: () => {

@@ -64,7 +64,7 @@ export function placeOnParent(
 }
 
 /** Whether a preview sets the root's position or rotation, the channels a drop holds. */
-function movesRoot(preview: PosePreview | undefined): boolean {
+export function movesRoot(preview: PosePreview | undefined): boolean {
   if (!preview) return false
   for (let i = 0; i < 7; i++) if (!Number.isNaN(preview.local[i]!)) return true
   return false

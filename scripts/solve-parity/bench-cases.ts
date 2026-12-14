@@ -1,9 +1,10 @@
 import { bezierInto, hypotInto, rotationAxisInto } from '@dilemma/core'
-import { createPose, solvePose } from '@dilemma/solve'
+import { createPose, solvePose, solveScene } from '@dilemma/solve'
 import { FRAMES, scene } from '@dilemma/solve/fixture'
 import { MeshPicker } from '@dilemma/view/picking'
 import { Ray, Vector3 } from 'three'
 import { setSolverBackend } from '@dilemma/solve'
+import { collisionScene } from './collision-scene.ts'
 import { loadSolveWasm } from './parity.ts'
 import { skinnedSheet } from './skin-mesh.ts'
 
@@ -83,6 +84,26 @@ export async function cases(): Promise<Bench[]> {
         for (let i = 0; i < N; i++) wasm.rotationAxisInto(wvecs, i * 4, i % 3, wout, i)
       },
     },
+    ...[70, 150].map((count): Bench => {
+      // The same solves with a ground and a ball colliding, as the viewport runs them.
+      const s = collisionScene(count)
+      const pose = createPose(s.skeleton)
+      const options = { collisions: s.collisions, objects: s.objects }
+      const run = () => {
+        for (let i = 0; i < 400; i++)
+          solveScene(s.skeleton, s.clip, FRAMES[i % FRAMES.length]!, pose, options)
+      }
+      return {
+        name: `solvePose with collisions ${count} joints x400`,
+        heavy: true,
+        ts: run,
+        wasm: () => {
+          setSolverBackend('wasm', wasm)
+          run()
+          setSolverBackend('ts')
+        },
+      }
+    }),
     ...[70, 150].map((count): Bench => {
       // A motion path refresh: hundreds of solves in a row.
       const { skeleton, clip } = scene(count)

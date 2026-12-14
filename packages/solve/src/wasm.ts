@@ -7,7 +7,7 @@ import {
   type CompiledSkeleton,
   type Pose,
 } from './skeleton.ts'
-import { PoseBridge } from './wasm-pose.ts'
+import { PoseBridge, type SceneInput } from './wasm-pose.ts'
 
 /**
  * The Rust solve (`packages/solve/rust`) compiled to WebAssembly, and the flag that picks it.
@@ -56,6 +56,9 @@ export interface SolveExports {
     frame: number,
     preview: number,
     workspace: number,
+    parent: number,
+    collisions: number,
+    colliders: number,
   ): void
 }
 
@@ -154,14 +157,15 @@ export class SolveWasm {
     frame: number,
     pose: Pose,
     preview?: PosePreview,
+    scene?: SceneInput,
   ): void => {
     try {
-      this.bridge.solve(skeleton, clip, frame, pose, preview)
+      this.bridge.solve(skeleton, clip, frame, pose, preview, scene)
     } catch (error) {
       // Memory is a bump arena: when it fills, start over and copy what is still in use again.
       if (!(error instanceof Error) || !error.message.includes('memory is full')) throw error
       this.arena.reset()
-      this.bridge.solve(skeleton, clip, frame, pose, preview)
+      this.bridge.solve(skeleton, clip, frame, pose, preview, scene)
     }
   }
 

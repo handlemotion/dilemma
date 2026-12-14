@@ -6,13 +6,15 @@
 //! are named like the TypeScript function in snake case.
 
 mod body;
+mod collide;
 mod contacts;
 mod layout;
 mod limb;
 mod math;
-mod skin;
+mod parenting;
 mod pose;
 mod sample;
+mod skin;
 
 /// First byte JS may use. Rust's stack and data sit below it.
 #[no_mangle]

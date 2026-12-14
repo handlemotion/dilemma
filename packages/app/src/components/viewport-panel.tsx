@@ -191,24 +191,18 @@ export function ViewportPanel() {
     let previous = editor.getState()
     viewport.setState(previous)
     viewport.setRigSetupPreview(setupPreview(useUi.getState().rigSetup))
-    let trailUpdate = 0
     let closed = false
     const showPaths = () => useUi.getState().motionPaths !== 'off'
     function updateMotionPaths() {
-      if (trailUpdate) cancelAnimationFrame(trailUpdate)
       if (!showPaths() || useUi.getState().rigSetup) {
-        trailUpdate = 0
         beginRange('motion-paths')
         viewport.setMotionPaths([])
         return
       }
-      trailUpdate = requestAnimationFrame(() => {
-        trailUpdate = 0
-        const ui = useUi.getState()
-        // The paths on screen stay until the worker answers; a newer refresh makes this one null.
-        void sampleMotionPaths(drafted(), ui.workArea).then((paths) => {
-          if (paths && !closed) viewport.setMotionPaths(paths)
-        })
+      // Sent now, not on the next frame, so the solve runs while React renders. The paths on
+      // screen stay until the worker answers; a newer refresh makes this one null.
+      void sampleMotionPaths(drafted(), useUi.getState().workArea).then((paths) => {
+        if (paths && !closed) viewport.setMotionPaths(paths)
       })
     }
     /** The shown state with the curve edits in flight, so a path follows its own drag. */
@@ -330,7 +324,6 @@ export function ViewportPanel() {
       beginRange('motion-paths')
       beginRange('onion-skins')
       clearInterval(stats)
-      if (trailUpdate) cancelAnimationFrame(trailUpdate)
       offEditor()
       offUi()
       offPreferences()

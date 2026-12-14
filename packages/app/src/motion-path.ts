@@ -19,9 +19,16 @@ import {
   type KeyChannel,
   type Vec3,
 } from '@dilemma/core'
-import { LOCAL_STRIDE, solvePose, WORLD_STRIDE } from '@dilemma/solve'
+import {
+  LOCAL_STRIDE,
+  solvePose,
+  WORLD_STRIDE,
+  type CompiledClip,
+  type CompiledSkeleton,
+} from '@dilemma/solve'
 import type { MotionPathData, MotionPathKey, MotionPathPart, MotionPathTarget } from '@dilemma/view'
 import type { ChannelEdit } from './components/curve-channels.ts'
+import { changedFrames } from './clip-dirty.ts'
 import { cachedClip, cachedPose, cachedSkeleton } from './compiled-cache.ts'
 import { parentPoses } from './parent-poses.ts'
 import { activeShot, viewTiming } from './sequence.ts'
@@ -32,6 +39,45 @@ import { resolveWorkArea, useUi } from './ui-store.ts'
 const MAX_PATHS = 8
 /** Joint solves spent sampling one character's paths. */
 const SOLVE_BUDGET = 60_000
+/** Frames kept per clip in the world-matrix cache. */
+const CACHE_FRAMES = 6000
+
+/**
+ * Every joint's world matrix at the frames already solved for a clip. A frame solves on its own,
+ * so an edit only drops the frames it can change and a new selection reads what is kept.
+ */
+interface FrameCache {
+  skeleton: CompiledSkeleton
+  clip: Clip
+  frames: Map<number, Float64Array>
+}
+const frameCaches = new Map<string, FrameCache>()
+
+function frameCache(
+  id: string,
+  skeleton: CompiledSkeleton,
+  clip: Clip,
+  compiled: CompiledClip,
+): FrameCache {
+  let cache = frameCaches.get(id)
+  if (!cache || cache.skeleton !== skeleton) {
+    cache = { skeleton, clip, frames: new Map() }
+    if (frameCaches.size >= 16) frameCaches.clear()
+    frameCaches.set(id, cache)
+  } else if (compiled.parents) {
+    // What a parent does depends on where the other object is, which the clip does not say.
+    cache.frames.clear()
+  } else {
+    const span = changedFrames(cache.clip, clip)
+    if (span)
+      for (const frame of cache.frames.keys())
+        if (frame >= span[0] && frame <= span[1]) cache.frames.delete(frame)
+    cache.clip = clip
+  }
+  if (cache.frames.size > CACHE_FRAMES) cache.frames.clear()
+  return cache
+}
+
 /** The step, in frames, for one-sided slopes at a key. */
 const EPSILON = 1 / 64
 
@@ -216,42 +262,44 @@ export async function sampleMotionPaths(
       ...Array.from({ length: samples }, (_, i) => start + i * step),
       ...keyFramesAll,
     ])
-    const rows = new Map(keyFramesAll.map((frame, i) => [frame, samples + i]))
-    // Each joint's world matrix, and its parent's for the handles.
-    const solved = [
-      ...new Set(group.flatMap(({ joint }) => [joint.joint, skeleton.parents[joint.joint] ?? -1])),
-    ].filter((joint) => joint >= 0)
-    const slot = new Map(solved.map((joint, i) => [joint, i]))
-    const out = await solveRangeAsync('motion-paths', generation, {
-      request: {
-        skeleton,
-        clip: compiled,
-        frames,
-        joints: Int32Array.from(solved),
-        matrices: true,
-      },
-      parentPose,
-    })
-    if (!out) return null
-    const matrix = (row: number, joint: number) =>
-      out.subarray(
-        (row * solved.length + slot.get(joint)!) * WORLD_STRIDE,
-        (row * solved.length + slot.get(joint)!) * WORLD_STRIDE + WORLD_STRIDE,
+    // Frames not solved yet, for every joint, so a later selection needs no solve.
+    const cache = frameCache(character.id + '\n' + clip.id, skeleton, clip, compiled)
+    const missing = [...new Set(frames)].filter((frame) => !cache.frames.has(frame))
+    if (missing.length) {
+      const out = await solveRangeAsync('motion-paths', generation, {
+        request: {
+          skeleton,
+          clip: compiled,
+          frames: Float64Array.from(missing),
+          joints: Int32Array.from({ length: skeleton.count }, (_, i) => i),
+          matrices: true,
+        },
+        parentPose,
+      })
+      if (!out) return null
+      const width = skeleton.count * WORLD_STRIDE
+      // A newer edit may have moved the cache on while this solved.
+      if (cache.clip !== clip) return null
+      missing.forEach((frame, i) =>
+        cache.frames.set(frame, out.subarray(i * width, (i + 1) * width)),
       )
+    }
+    const matrix = (frame: number, joint: number) =>
+      cache.frames.get(frame)!.subarray(joint * WORLD_STRIDE, (joint + 1) * WORLD_STRIDE)
     for (const { source, curves, all } of plans) {
       const { joint } = source
       const rest = character.skeleton.joints[joint.joint]!.rest.translation
       const line = new Float32Array(samples * 3)
-      for (let i = 0; i < samples; i++) line.set(matrix(i, joint.joint).subarray(12, 15), i * 3)
+      for (let i = 0; i < samples; i++)
+        line.set(matrix(frames[i]!, joint.joint).subarray(12, 15), i * 3)
       const parent = skeleton.parents[joint.joint] ?? -1
       const keys = all.flatMap((frame, index): MotionPathKey[] => {
         if (frame < start || frame > end) return []
-        const row = rows.get(frame)!
-        const world = matrix(row, joint.joint)
+        const world = matrix(frame, joint.joint)
         const position: Vec3 = [world[12]!, world[13]!, world[14]!]
         const key: MotionPathKey = { frame, position }
         if (!curves) return [key]
-        const linear = linearPart(parent < 0 ? world : matrix(row, parent), parent < 0 ? -1 : 0)
+        const linear = linearPart(parent < 0 ? world : matrix(frame, parent), parent < 0 ? -1 : 0)
         const handle = (neighbor: number | undefined) => {
           if (neighbor === undefined) return undefined
           const offset = handleOffset(curves, rest, frame, neighbor)

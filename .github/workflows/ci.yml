@@ -29,11 +29,14 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
+      - name: Install Rust wasm target
+        run: rustup target add wasm32-unknown-unknown
       - run: pnpm install --frozen-lockfile
         env:
           CENTRAL_LICENSE_KEY: ${{ secrets.CENTRAL_LICENSE_KEY }}
       - name: Fetch Khronos sample characters
         run: pnpm fetch-assets
+      - run: pnpm run build:wasm
       - run: pnpm run typecheck
       - run: pnpm run lint
       - run: pnpm run format:check

@@ -43,3 +43,7 @@ Each release also publishes the zipped apps and an update feed per architecture 
 ## License
 
 Dilemma is AGPL-3.0-only. See [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md).
+
+## Rust solve (WebAssembly)
+
+The pose solve is being ported to Rust in `packages/solve/rust`, compiled to `packages/solve/wasm/solve.wasm`. The TypeScript solve stays the default. Install the target once with `rustup target add wasm32-unknown-unknown`, then `pnpm run build:wasm` builds it (`pnpm run check` does too). `pnpm run goldens` rewrites the reference outputs in `packages/solve/goldens`, and `pnpm run bench:solve` compares TypeScript with wasm.

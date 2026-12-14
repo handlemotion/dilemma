@@ -8,3 +8,4 @@ fixtures/ufbx/
 *.log
 .DS_Store
 .env*
+packages/solve/wasm/

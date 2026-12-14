@@ -32,13 +32,24 @@ let fileQueue = Promise.resolve()
 /** Keeps unsaved work in the app's recovery file. Starts once a launch's recovery is settled. */
 let autosave: Autosaver | null = null
 
-const unsubscribeProject = editor.subscribe(({ doc }) => {
-  if (doc === observedDoc) return
-  observedDoc = doc
-  const dirty = JSON.stringify(doc) !== savedProject
+/** Compares the open document with the saved one, which costs a serialization of the whole document. */
+function settleDirty() {
+  const dirty = JSON.stringify(observedDoc) !== savedProject
+  if (dirty === useUi.getState().projectDirty) return
   useUi.setState({ projectDirty: dirty })
   if (dirty) autosave?.edited()
   else autosave?.saved()
+}
+let settling: ReturnType<typeof setTimeout> | undefined
+const unsubscribeProject = editor.subscribe(({ doc }) => {
+  if (doc === observedDoc) return
+  observedDoc = doc
+  // An edit marks the project changed at once. Whether it is back to what was saved, as after an
+  // undo, is worked out a moment later, off the path of the edit.
+  if (!useUi.getState().projectDirty) useUi.setState({ projectDirty: true })
+  autosave?.edited()
+  clearTimeout(settling)
+  settling = setTimeout(settleDirty, 250)
 })
 const unsubscribeDirty = useUi.subscribe((ui, before) => {
   if (ui.projectPath !== before.projectPath) bridge?.setProjectPath(ui.projectPath)

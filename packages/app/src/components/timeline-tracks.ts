@@ -215,15 +215,17 @@ export function timelineRows(
         : []
     const frames = new Set<number>()
     const children: TimelineRow[] = []
+    const byJoint = new Map<number, JointTrack>()
+    for (const track of tracks) if (!byJoint.has(track.joint)) byJoint.set(track.joint, track)
     const color = layer?.muted ? '#9093a2' : palette[index % palette.length]!
     const order = [
       ...tracks.map((track) => track.joint),
-      ...always.filter((joint) => !tracks.some((track) => track.joint === joint)),
+      ...always.filter((joint) => !byJoint.has(joint)),
     ]
     for (const jointIndex of order) {
       const joint = joints[jointIndex]
       if (!joint) continue
-      const track = tracks.find((entry) => entry.joint === jointIndex)
+      const track = byJoint.get(jointIndex)
       const prefix = joints.length === 1 ? '' : joint.name + ' · '
       for (const property of TRANSFORM_CHANNELS) {
         const channel = track?.[property]

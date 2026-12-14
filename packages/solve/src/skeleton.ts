@@ -399,22 +399,29 @@ export const CONTACT_STRIDE = 11
 export const CONTACT_BLEND_IN = 9
 export const CONTACT_BLEND_OUT = 10
 
+const compiledTracks = new WeakMap<JointTrack, CompiledTrack>()
+
 export function compileClip(
   clip: Clip,
   skeleton: Pick<CompiledSkeleton, 'count' | 'controlIds' | 'effectors'>,
 ): CompiledClip {
   const jointCount = skeleton.count
+  // A command gives an edited track a new object, so an untouched track keeps its compiled copy.
   const compileTracks = (tracks: JointTrack[]) =>
     tracks.map((track): CompiledTrack => {
       if (track.joint < 0 || track.joint >= jointCount) {
         throw new Error(`Clip ${clip.name} has a track for missing joint ${track.joint}.`)
       }
-      return {
+      const known = compiledTracks.get(track)
+      if (known) return known
+      const compiled: CompiledTrack = {
         joint: track.joint,
         translations: compileChannel(track.translations, 3),
         rotations: compileChannel(track.rotations, 4),
         scales: compileChannel(track.scales, 3),
       }
+      compiledTracks.set(track, compiled)
+      return compiled
     })
   const layers = (clip.layers ?? [])
     .filter((layer) => !layer.muted)

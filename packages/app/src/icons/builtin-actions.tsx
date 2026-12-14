@@ -2,6 +2,7 @@
 // Glyphs from @central-icons-react/round-outlined-radius-3-stroke-1.5@1.2.39, the same set the
 // licensed build imports from central-icons/actions.jsx, so both builds draw the same toolbar.
 
+import { glyphs as centralGlyphs } from './central.tsx'
 const glyphs = {
   undo: (
     <>
@@ -477,6 +478,42 @@ const glyphs = {
       />
     </>
   ),
+  lock: (
+    <>
+      <path
+        d="M7.75 9.75H16.25M7.75 9.75C6.09315 9.75 4.75 11.0931 4.75 12.75V18.25C4.75 19.9069 6.09315 21.25 7.75 21.25H16.25C17.9069 21.25 19.25 19.9069 19.25 18.25V12.75C19.25 11.0931 17.9069 9.75 16.25 9.75M7.75 9.75V7.25C7.75 4.90279 9.65279 3 12 3C14.3472 3 16.25 4.90279 16.25 7.25V9.75"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M12 14V17"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </>
+  ),
+  unlock: (
+    <>
+      <path
+        d="M7.75 9.75H16.25C17.9069 9.75 19.25 11.0931 19.25 12.75V18.25C19.25 19.9069 17.9069 21.25 16.25 21.25H7.75C6.09315 21.25 4.75 19.9069 4.75 18.25V12.75C4.75 11.0931 6.09315 9.75 7.75 9.75ZM7.75 9.75V7C7.75 4.65279 9.65279 2.75 12 2.75C14.0926 2.75 15.832 4.26237 16.1847 6.25371"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M12 14V17"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </>
+  ),
 }
 
 /** Central's frame glyph, as the viewport bar draws Camera focus. */
@@ -509,6 +546,16 @@ const nearest = {
   onionSkin: glyphs.newClip,
   perspective: glyphs.cube,
   orthographic: frame,
+  show: glyphs.sphere,
+  hide: glyphs.removeContact,
+  additiveLayer: glyphs.addChain,
+  loop: glyphs.rotate,
+  playOnce: glyphs.redo,
+  curveView: glyphs.fitCurves,
+  keyView: centralGlyphs.keyframe,
+  zoomIn: centralGlyphs.expandAll,
+  zoomOut: centralGlyphs.collapseAll,
+  dismiss: glyphs.removeContact,
 }
 
 const all = { ...glyphs, ...nearest }

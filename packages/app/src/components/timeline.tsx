@@ -46,6 +46,7 @@ import {
 } from '../animation.ts'
 import { commitWorkArea, editor, useEditorState } from '../editor.ts'
 import { useViewTiming } from '../sequence.ts'
+import { ActionIcon } from '../icons/action.tsx'
 import { Icon } from '../icons/central.tsx'
 import { seekKeyframe } from '../playback.ts'
 import {
@@ -1124,18 +1125,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
               toggleLayers(layer.id)
             }}
           >
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 18 18"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-            >
-              <path d="M1 9q8-11 16 0-8 11-16 0z" />
-              <circle cx="9" cy="9" r="2" />
-              {layer.muted && <path d="m2 2 14 14" />}
-            </svg>
+            <ActionIcon name={layer.muted ? 'hide' : 'show'} size={14} />
           </button>
           <button
             className="shell-icon shell-toggle size-5"
@@ -1149,17 +1139,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
               editor.run(setLayerMode(take.id, layer.id, additive ? 'override' : 'additive'))
             }}
           >
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 18 18"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-            >
-              <path d="M9 4v10M4 9h10" />
-            </svg>
+            <ActionIcon name="additiveLayer" size={14} />
           </button>
           <div className="w-[58px] shrink-0">
             <NumberField
@@ -1495,23 +1475,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
           title={loop ? 'Looping on. Switch to play once.' : 'Playing once. Switch to loop.'}
           onClick={() => useUi.getState().setLoopPlayback(!loop)}
         >
-          <svg
-            aria-hidden="true"
-            width="15"
-            height="15"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            {loop ? (
-              <path d="M3 11V9a3 3 0 0 1 3-3h14m-3-3 3 3-3 3m4 4v2a3 3 0 0 1-3 3H4m3-3-3 3 3 3" />
-            ) : (
-              <path d="M3 15v-3a3 3 0 0 1 3-3h14m-4-4 4 4-4 4" />
-            )}
-          </svg>
+          <ActionIcon name={loop ? 'loop' : 'playOnce'} size={16} />
         </button>
       </div>
       <button
@@ -1531,37 +1495,7 @@ function TimelineContent({ doc, clip }: { doc: DilemmaDocument; clip: Clip | nul
           useUi.getState().setTimelineMode(showCurves ? 'keys' : 'curves')
         }}
       >
-        <svg
-          aria-hidden="true"
-          width="20"
-          height="20"
-          viewBox="0 0 20 20"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          {showCurves ? (
-            <>
-              <path d="M3 5.5h14M3 14.5h14" />
-              <path
-                d="m7 5.5 2.5-2.5 2.5 2.5L9.5 8Zm-2 9L7.5 12l2.5 2.5L7.5 17Z"
-                fill="currentColor"
-                stroke="none"
-              />
-            </>
-          ) : (
-            <>
-              <path d="M3.5 3v13.5H17M6.5 13.5c4.5 0 3.5-8 9-8" />
-              <path
-                d="m5 13.5 1.5-1.5L8 13.5 6.5 15ZM14 5.5 15.5 4 17 5.5 15.5 7Z"
-                fill="currentColor"
-                stroke="none"
-              />
-            </>
-          )}
-        </svg>
+        <ActionIcon name={showCurves ? 'keyView' : 'curveView'} size={18} />
       </button>
     </div>
   )
@@ -2426,19 +2360,7 @@ function ObjectSwitches({ id, name, hidden }: { id: string; name: string; hidden
         aria-pressed={!hidden}
         onClick={() => toggleObjectHidden(id)}
       >
-        <svg
-          width="14"
-          height="14"
-          viewBox="0 0 18 18"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          aria-hidden="true"
-        >
-          <path d="M1 9q8-11 16 0-8 11-16 0z" />
-          <circle cx="9" cy="9" r="2" />
-          {hidden && <path d="m2 2 14 14" />}
-        </svg>
+        <ActionIcon name={hidden ? 'hide' : 'show'} size={14} />
       </button>
       <button
         type="button"
@@ -2448,18 +2370,7 @@ function ObjectSwitches({ id, name, hidden }: { id: string; name: string; hidden
         aria-pressed={locked}
         onClick={() => useUi.getState().toggleObjectLock(id)}
       >
-        <svg
-          width="14"
-          height="14"
-          viewBox="0 0 18 18"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          aria-hidden="true"
-        >
-          <rect x="3.5" y="8" width="11" height="8" rx="1.5" />
-          <path d={locked ? 'M6 8V5.5a3 3 0 0 1 6 0V8' : 'M6 8V5.5a3 3 0 0 1 5.8-1.1'} />
-        </svg>
+        <ActionIcon name={locked ? 'lock' : 'unlock'} size={14} />
       </button>
     </div>
   )

@@ -9,6 +9,7 @@ import {
 } from '@dilemma/core'
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
 import { editor, useEditorState } from '../editor.ts'
+import { ActionIcon } from '../icons/action.tsx'
 import { Icon } from '../icons/central.tsx'
 import { openShot, seekSequence } from '../sequence.ts'
 import { clearStills, STILL_HEIGHT, STILL_WIDTH, useStills } from '../shot-stills.ts'
@@ -230,23 +231,7 @@ export function SequenceTimeline() {
               title={loop ? 'Looping on. Switch to play once.' : 'Playing once. Switch to loop.'}
               onClick={() => useUi.getState().setLoopPlayback(!loop)}
             >
-              <svg
-                aria-hidden="true"
-                width="15"
-                height="15"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                {loop ? (
-                  <path d="M3 11V9a3 3 0 0 1 3-3h14m-3-3 3 3-3 3m4 4v2a3 3 0 0 1-3 3H4m3-3-3 3 3 3" />
-                ) : (
-                  <path d="M3 15v-3a3 3 0 0 1 3-3h14m-4-4 4 4-4 4" />
-                )}
-              </svg>
+              <ActionIcon name={loop ? 'loop' : 'playOnce'} size={16} />
             </button>
           </div>
         </div>

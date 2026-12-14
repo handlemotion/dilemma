@@ -35,9 +35,6 @@ export async function cases(): Promise<Bench[]> {
   const [vecs, wvecs] = pair(input(N * 4))
   const [out, wout] = pair(new Float64Array(N))
 
-  const { skeleton, clip } = scene(70)
-  const pose = createPose(skeleton)
-
   // One pick on a heavy mesh (300 x 300 = 90k vertices, 70 bones): the pose changes each run.
   const sheet = skinnedSheet(300)
   const tsPicker = new MeshPicker(sheet.mesh, sheet.bones)
@@ -86,13 +83,19 @@ export async function cases(): Promise<Bench[]> {
         for (let i = 0; i < N; i++) wasm.rotationAxisInto(wvecs, i * 4, i % 3, wout, i)
       },
     },
-    {
+    ...[70, 150].map((count): Bench => {
       // A motion path refresh: hundreds of solves in a row.
-      name: 'solvePose 70 joints x400 (motion path)',
-      heavy: true,
-      ts: () => {
-        for (let i = 0; i < 400; i++) solvePose(skeleton, clip, FRAMES[i % FRAMES.length]!, pose)
-      },
-    },
+      const { skeleton, clip } = scene(count)
+      const pose = createPose(skeleton)
+      const run = (solve: typeof solvePose) => () => {
+        for (let i = 0; i < 400; i++) solve(skeleton, clip, FRAMES[i % FRAMES.length]!, pose)
+      }
+      return {
+        name: `solvePose ${count} joints x400 (motion path)`,
+        heavy: true,
+        ts: run(solvePose),
+        wasm: run(wasm.solvePose),
+      }
+    }),
   ]
 }

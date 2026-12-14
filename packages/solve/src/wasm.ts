@@ -1,4 +1,13 @@
-import { CURVE_STRIDE, LOCAL_STRIDE, WORLD_STRIDE } from './skeleton.ts'
+import type { PosePreview } from './pose.ts'
+import {
+  CURVE_STRIDE,
+  LOCAL_STRIDE,
+  WORLD_STRIDE,
+  type CompiledClip,
+  type CompiledSkeleton,
+  type Pose,
+} from './skeleton.ts'
+import { PoseBridge } from './wasm-pose.ts'
 
 /**
  * The Rust solve (`packages/solve/rust`) compiled to WebAssembly, and the flag that picks it.
@@ -40,6 +49,14 @@ export interface SolveExports {
     after: number,
     out: number,
   ): void
+  workspace_len_of(skeleton: number): number
+  solve_pose(
+    skeleton: number,
+    clip: number,
+    frame: number,
+    preview: number,
+    workspace: number,
+  ): void
 }
 
 type Typed = Float64Array | Float32Array | Int32Array | Uint16Array | Uint8Array
@@ -49,6 +66,8 @@ export class Arena {
   private readonly base: number
   private next: number
   private readonly size: number
+  /** Counts `reset`s, so anything cached by address knows its copies are gone. */
+  epoch = 0
 
   private readonly memory: Memory
 
@@ -83,6 +102,16 @@ export class Arena {
 
   reset(): void {
     this.next = this.base
+    this.epoch++
+  }
+
+  /** A point to `release` back to, for arrays that live for one call. */
+  mark(): number {
+    return this.next
+  }
+
+  release(mark: number): void {
+    this.next = mark
   }
 }
 
@@ -95,9 +124,12 @@ export class SolveWasm {
 
   readonly exports: SolveExports
 
+  private bridge: PoseBridge
+
   private constructor(exports: SolveExports) {
     this.exports = exports
     this.arena = new Arena(exports.memory, exports.heap_base())
+    this.bridge = new PoseBridge(this.arena, exports)
     if (
       exports.local_stride() !== LOCAL_STRIDE ||
       exports.world_stride() !== WORLD_STRIDE ||
@@ -110,6 +142,27 @@ export class SolveWasm {
   static async load(bytes: Bytes): Promise<SolveWasm> {
     const { instance } = await WebAssembly.instantiate(bytes)
     return new SolveWasm(instance.exports as SolveExports)
+  }
+
+  /**
+   * `solvePose` in one call: the skeleton and clip are copied into wasm memory the first time
+   * they are seen, and the result is copied back into `pose`.
+   */
+  solvePose = (
+    skeleton: CompiledSkeleton,
+    clip: CompiledClip | null,
+    frame: number,
+    pose: Pose,
+    preview?: PosePreview,
+  ): void => {
+    try {
+      this.bridge.solve(skeleton, clip, frame, pose, preview)
+    } catch (error) {
+      // Memory is a bump arena: when it fills, start over and copy what is still in use again.
+      if (!(error instanceof Error) || !error.message.includes('memory is full')) throw error
+      this.arena.reset()
+      this.bridge.solve(skeleton, clip, frame, pose, preview)
+    }
   }
 
   hypotInto = (

@@ -1,7 +1,9 @@
 import { bezierInto, hypotInto, rotationAxisInto } from '@dilemma/core'
 import {
   CURVE_STRIDE,
+  compilePosePreview,
   createPose,
+  type Pose,
   LOCAL_STRIDE,
   setSolverBackend,
   solverBackend,
@@ -10,13 +12,13 @@ import {
   WORLD_STRIDE,
   type SolveWasm,
 } from '@dilemma/solve'
-import { scene } from '@dilemma/solve/fixture'
+import { FRAMES, scene } from '@dilemma/solve/fixture'
 import { MeshPicker } from '@dilemma/view/picking'
 import { MeshBVH, StaticGeometryGenerator } from 'three-mesh-bvh'
 import { Ray, Vector3 } from 'three'
 import { beforeAll, describe, expect, it } from 'vitest'
 import type { MathGolden, PoseGolden } from './cases.ts'
-import { firstMismatch, loadSolveWasm, readGolden } from './parity.ts'
+import { firstMismatch, loadSolveWasm, readGolden, SOLVE_TOLERANCE } from './parity.ts'
 import { skinnedSheet } from './skin-mesh.ts'
 
 let wasm: SolveWasm
@@ -187,5 +189,74 @@ describe('picking skin', () => {
     }
     expect(hits).toBeGreaterThan(20)
     void MeshBVH
+  })
+})
+
+/** Every field of the pose a caller can read, flattened, in a fixed order. */
+function snapshot(pose: Pose): number[] {
+  return [
+    ...pose.local,
+    ...pose.world,
+    ...pose.authored,
+    ...pose.controlLocal,
+    ...pose.targets.flatMap((t) => [...t]),
+    ...pose.targetWeights,
+    ...pose.pinTransforms.flatMap((t) => [...t]),
+    ...pose.pinWeights,
+    ...pose.controlPositions,
+    ...pose.pinned,
+    pose.ik.tip,
+    Number(pose.ik.applied),
+    ...pose.ik.target,
+    ...pose.ik.fkRotations,
+    pose.look.weight,
+    ...pose.look.authored,
+    ...pose.look.target,
+    ...pose.look.forward,
+  ]
+}
+
+describe('solvePose through wasm', () => {
+  it.each([70, 150])('matches TypeScript on every frame of a %i joint rig', (count) => {
+    const { skeleton, clip } = scene(count)
+    const expected = createPose(skeleton)
+    const actual = createPose(skeleton)
+    for (const frame of [0, ...FRAMES, 200]) {
+      solvePose(skeleton, clip, frame, expected)
+      setSolverBackend('wasm', wasm)
+      solvePose(skeleton, clip, frame, actual)
+      setSolverBackend('ts')
+      expect(firstMismatch(snapshot(actual), snapshot(expected), SOLVE_TOLERANCE)).toBeNull()
+    }
+  })
+
+  it.each([70, 150])('matches the goldens of a %i joint rig', (count) => {
+    const golden = readGolden<PoseGolden>(`pose-combined-${count}`)
+    const { skeleton, clip } = scene(golden.count)
+    const pose = createPose(skeleton)
+    setSolverBackend('wasm', wasm)
+    golden.frames.forEach((frame, i) => {
+      solvePose(skeleton, clip, frame, pose)
+      expect(firstMismatch(pose.world, golden.world[i]!, SOLVE_TOLERANCE)).toBeNull()
+    })
+    setSolverBackend('ts')
+  })
+
+  it('matches without a clip and with a preview', () => {
+    const { skeleton, clip } = scene(70)
+    const expected = createPose(skeleton)
+    const actual = createPose(skeleton)
+    const edits = [{ joint: 5, key: { channel: 'rotations', value: [0.2, 0.1, 0, 0.97] } }] as const
+    const preview = compilePosePreview(skeleton, edits as never)
+    for (const [c, p] of [
+      [null, undefined],
+      [clip, preview],
+    ] as const) {
+      solvePose(skeleton, c, 12, expected, p)
+      setSolverBackend('wasm', wasm)
+      solvePose(skeleton, c, 12, actual, p)
+      setSolverBackend('ts')
+      expect(firstMismatch(snapshot(actual), snapshot(expected), SOLVE_TOLERANCE)).toBeNull()
+    }
   })
 })

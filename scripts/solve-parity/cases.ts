@@ -10,6 +10,7 @@ import { FRAMES, scene } from '@dilemma/solve/fixture'
 export const cases: Record<string, () => unknown> = {
   math,
   'pose-combined-70': () => poses(70),
+  'pose-combined-150': () => poses(150),
 }
 
 function generator(seed: number) {

@@ -6,6 +6,7 @@ import {
   type PoseKey,
 } from '@dilemma/core'
 import { sampleContact, blendRotation } from './contacts.ts'
+import { solveWasm } from './wasm.ts'
 import { anyWeight, solveBody } from './body.ts'
 import { applyLimb, canSolveLimb, multiplyQuaternion, rotate } from './limb.ts'
 import {
@@ -57,6 +58,8 @@ export function solvePose(
   pose: Pose,
   preview?: PosePreview,
 ): void {
+  const wasm = solveWasm()
+  if (wasm) return wasm.solvePose(skeleton, clip, frame, pose, preview)
   pose.local.set(skeleton.rest)
   if (clip) sampleClip(clip, frame, pose.local)
   if (preview) {

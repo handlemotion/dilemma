@@ -24,3 +24,8 @@ pub extern "C" fn world_stride() -> usize {
 pub extern "C" fn curve_stride() -> usize {
     CURVE_STRIDE
 }
+
+/// Floats per contact in a contact track, and where its blend-in and blend-out lengths sit.
+pub const CONTACT_STRIDE: usize = 11;
+pub const CONTACT_BLEND_IN: usize = 9;
+pub const CONTACT_BLEND_OUT: usize = 10;

@@ -12,7 +12,6 @@ import { IconArrowUndoUp } from '@central-icons-react/round-outlined-radius-3-st
 import { IconArrowsAllSides } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconArrowsAllSides'
 import { IconBathMan1 } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconBathMan1'
 import { IconBezierAdd } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconBezierAdd'
-import { IconBezierCurve } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconBezierCurve'
 import { IconBezierCurves } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconBezierCurves'
 import { IconBranchSimple } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconBranchSimple'
 import { IconBrokenChainLink1 } from '@central-icons-react/round-outlined-radius-3-stroke-1.5/IconBrokenChainLink1'
@@ -104,7 +103,7 @@ const glyphs = {
   additiveLayer: IconPlusSmall,
   loop: IconRepeat,
   playOnce: IconArrowRight,
-  curveView: IconBezierCurve,
+  curveView: IconBezierCurves,
   keyView: IconKeyframe,
   zoomIn: IconZoomIn,
   zoomOut: IconZoomOut,

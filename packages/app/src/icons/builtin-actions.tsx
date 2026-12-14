@@ -551,7 +551,7 @@ const nearest = {
   additiveLayer: glyphs.addChain,
   loop: glyphs.rotate,
   playOnce: glyphs.redo,
-  curveView: glyphs.fitCurves,
+  curveView: glyphs.motionPathView,
   keyView: centralGlyphs.keyframe,
   zoomIn: centralGlyphs.expandAll,
   zoomOut: centralGlyphs.collapseAll,

@@ -15,7 +15,10 @@ import { useUi } from './ui-store.ts'
 type ShotView = { atScene: boolean; openShotId: string | null }
 
 /** The shot the timeline is open in, or null while it shows the whole edit. */
-export function activeShot(doc: DilemmaDocument, ui: ShotView = useUi.getState()): Shot | null {
+export function activeShot(
+  doc: Pick<DilemmaDocument, 'shots'>,
+  ui: ShotView = useUi.getState(),
+): Shot | null {
   if (ui.atScene) return null
   return doc.shots.find(({ id }) => id === ui.openShotId) ?? doc.shots[0] ?? null
 }
@@ -31,18 +34,18 @@ export function currentTiming(): SceneTiming {
 }
 
 export function useActiveShot(): Shot | null {
-  const doc = useEditorState((s) => s.doc)
+  const shots = useEditorState((s) => s.doc.shots)
   const atScene = useUi((s) => s.atScene)
   const openShotId = useUi((s) => s.openShotId)
-  return activeShot(doc, { atScene, openShotId })
+  return activeShot({ shots }, { atScene, openShotId })
 }
 
 export function useViewTiming(): SceneTiming {
-  const doc = useEditorState((s) => s.doc)
+  const scene = useEditorState((s) => s.doc.sceneTiming)
   const shot = useActiveShot()
-  const { fps } = doc.sceneTiming
-  const start = shot?.start ?? doc.sceneTiming.start
-  const end = shot?.end ?? doc.sceneTiming.end
+  const { fps } = scene
+  const start = shot?.start ?? scene.start
+  const end = shot?.end ?? scene.end
   // Stable while the numbers hold, so effects keyed on it don't rerun on every edit.
   return useMemo(() => ({ fps, start, end }), [fps, start, end])
 }

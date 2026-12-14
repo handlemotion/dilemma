@@ -1,5 +1,4 @@
 import {
-  axisCurves,
   channelControl,
   propertyControl,
   rotationProperty,
@@ -24,6 +23,7 @@ import {
   type KeyProperty,
   type Transform,
 } from '@dilemma/core'
+import { sharedAxisCurves } from './axis-curves.ts'
 import type { TimelineRow } from './timeline-tracks.ts'
 
 /** One axis of one property, on one joint, in one layer. The graph draws one curve per channel. */
@@ -92,7 +92,7 @@ export function jointChannels(clip: Clip, joint: number, layerId: string | undef
   const properties: KeyProperty[] = [...TRANSFORM_CHANNELS]
   if (clip.limb?.tip === joint) properties.push('ikTarget')
   return properties.flatMap((property) => {
-    const curves = axisCurves(keyChannel(source, joint, property), property)
+    const curves = sharedAxisCurves(keyChannel(source, joint, property), property)
     return CURVE_AXES.filter((axis) => curves[axis].length).map((axis): CurveChannel => ({
       layerId,
       joint,
@@ -164,7 +164,13 @@ export function channelGroups(clip: Clip, channels: readonly CurveChannel[]) {
     const channel = layerExists(clip, layerId)
       ? keyChannel(clipForLayer(clip, layerId), joint, property)
       : undefined
-    groups.set(key, { layerId, joint, property, channel, curves: axisCurves(channel, property) })
+    groups.set(key, {
+      layerId,
+      joint,
+      property,
+      channel,
+      curves: sharedAxisCurves(channel, property),
+    })
   }
   return groups
 }

@@ -10,6 +10,7 @@ import {
   orientSelectedJoints,
   removeSelectedJoints,
   skeletonEditBlocked,
+  sameSkeletonSelection,
   skeletonSelection,
 } from '../skeleton-tools.ts'
 import { addEffectorContact, pinSelection, toggleEffectorPin } from '../animation.ts'
@@ -112,10 +113,10 @@ export function CreateTools() {
 
 /** Joint tools for a skeleton made in Dilemma: add, insert, mirror, orient and remove joints. */
 export function SkeletonTools() {
-  const state = useEditorState()
+  const selection = useEditorState(skeletonSelection, sameSkeletonSelection)
   const busy = useUi(busyReason)
-  const selection = skeletonSelection(state)
-  const blocked = busy ?? skeletonEditBlocked(state)
+  const editBlocked = useEditorState(skeletonEditBlocked)
+  const blocked = busy ?? editBlocked
   const several = (selection?.joints.length ?? 0) > 1
   const root = selection
     ? selection.character.skeleton.joints[selection.joints[0]!]!.parent < 0
@@ -162,7 +163,8 @@ export function SkeletonTools() {
 }
 
 export function HistoryTools({ run }: { run(action: MenuAction): void }) {
-  const { canUndo, canRedo } = useEditorState()
+  const canUndo = useEditorState((s) => s.canUndo)
+  const canRedo = useEditorState((s) => s.canRedo)
   const poseUndo = useUi((s) => s.poseUndo.length > 0)
   const poseRedo = useUi((s) => s.poseRedo.length > 0)
   const mac = bridge?.platform === 'darwin' || (!bridge && navigator.platform.startsWith('Mac'))
@@ -189,13 +191,13 @@ export function HistoryTools({ run }: { run(action: MenuAction): void }) {
 }
 
 export function ExportTools({ run }: { run(action: MenuAction): void }) {
-  const { playhead } = useEditorState()
+  const clipId = useEditorState((s) => s.playhead.clipId)
   const loading = useUi((s) => s.loading)
   const blocked = !bridge
     ? 'Export runs in the desktop app'
     : loading
       ? IMPORTING
-      : !playhead.clipId
+      : !clipId
         ? 'Open a clip to export'
         : undefined
   if (blocked)

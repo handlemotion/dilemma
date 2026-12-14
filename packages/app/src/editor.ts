@@ -1,5 +1,5 @@
 import { setSceneWorkArea, Editor, sceneClip, type EditorState, type JointRef } from '@dilemma/core'
-import { useSyncExternalStore } from 'react'
+import { useRef, useSyncExternalStore } from 'react'
 import { timelineRows } from './components/timeline-tracks.ts'
 import { useUi, type TimelineRowRef } from './ui-store.ts'
 
@@ -143,14 +143,36 @@ export function stepEditHistory(direction: 'undo' | 'redo'): boolean {
   return true
 }
 
+const subscribeEditor = (listener: () => void) => editor.subscribe(listener)
+
+/**
+ * The editor state, or a slice of it. With a selector the component renders only when the
+ * selected value changes by `equal` (identity by default), so one that reads the document
+ * leaves the playhead alone and one that reads the playhead leaves edits to other fields alone.
+ */
 export function useEditorState(): EditorState
-export function useEditorState<T>(select: (state: EditorState) => T): T
-export function useEditorState<T>(select?: (state: EditorState) => T): T | EditorState {
-  const state = useSyncExternalStore(
-    (listener) => editor.subscribe(listener),
-    () => editor.getState(),
+export function useEditorState<T>(
+  select: (state: EditorState) => T,
+  equal?: (a: T, b: T) => boolean,
+): T
+export function useEditorState<T>(
+  select?: (state: EditorState) => T,
+  equal: (a: T, b: T) => boolean = Object.is,
+): T | EditorState {
+  const cache = useRef<{ state: EditorState; select: unknown; result: T | EditorState } | null>(
+    null,
   )
-  return select ? select(state) : state
+  const snapshot = () => {
+    const state = editor.getState()
+    const last = cache.current
+    if (last && last.state === state && last.select === select) return last.result
+    const result = select ? select(state) : state
+    // Keep the old value when the new one is equal, so React sees no change.
+    const kept = last && select && equal(last.result as T, result as T) ? last.result : result
+    cache.current = { state, select, result: kept }
+    return kept
+  }
+  return useSyncExternalStore(subscribeEditor, snapshot)
 }
 
 export function commitWorkArea(area: EditorState['doc']['workArea'] | null) {

@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react'
+import { useRef } from 'react'
 import type { MenuAction } from '../../electron/ipc.ts'
 import { keySelection, resetSelection, resetTarget } from '../animation.ts'
 import { editor, useEditorState } from '../editor.ts'
@@ -32,11 +32,23 @@ function useBusy() {
   return useUi(busyReason)
 }
 
+/** Whether two dial targets read the same: a new take of the same keys renders nothing new. */
+function sameTarget<T extends { name: string; frame: number; source: string }>(
+  a: T | undefined,
+  b: T | undefined,
+): boolean {
+  if (!a || !b) return a === b
+  const x = a as Record<string, unknown>
+  const y = b as Record<string, unknown>
+  return ['name', 'frame', 'source', 'bias', 'overshoot', 'anticipate'].every((k) => x[k] === y[k])
+}
+
 const NEEDS_JOINT = 'Select a joint or control first'
 
 export function KeyTools({ run }: { run(action: MenuAction): void }) {
-  const state = useEditorState()
-  const { doc, selection } = state
+  const hasCharacters = useEditorState((s) => s.doc.characters.length > 0)
+  const hasJoints = useEditorState((s) => s.selection.joints.length > 0)
+  const hold = useEditorState((s) => holdBlocked(s))
   const busy = useBusy()
   return (
     <div role="group" aria-label="Keys">
@@ -44,21 +56,21 @@ export function KeyTools({ run }: { run(action: MenuAction): void }) {
         label="Add Animation Layer"
         demo="addLayer"
         icon="newClip"
-        blocked={doc.characters.length ? undefined : 'Import a character first'}
+        blocked={hasCharacters ? undefined : 'Import a character first'}
         onClick={() => run('newLayer')}
       />
       <ToolButton
         label="Set Key"
         shortcut="S"
         icon="setKey"
-        blocked={busy ?? (selection.joints.length ? undefined : NEEDS_JOINT)}
+        blocked={busy ?? (hasJoints ? undefined : NEEDS_JOINT)}
         onClick={keySelection}
       />
       <ToolButton
         label="Hold Pose"
         demo="holdPose"
         icon="holdPose"
-        blocked={holdBlocked(state)}
+        blocked={hold}
         onClick={() => holdPose()}
       />
     </div>
@@ -85,19 +97,19 @@ const toDial = (bias: number) => Math.round((bias - 0.5) * 2 * DIAL_REACH)
  * viewport.
  */
 export function TweenTools() {
-  const state = useEditorState()
   const busy = useBusy()
-  const mode = useUi((s) => s.timelineMode)
-  const curveTarget = useUi((s) => s.curveTarget)
-  const curveSelection = useUi((s) => s.curveSelection)
-  const range = useUi((s) => s.timelineRange)
-  const row = useUi((s) => s.activeTimelineRow)
-  const layer = useUi((s) => s.selectedLayer)
-  const animatedOnly = useUi((s) => s.animatedPropertiesOnly)
-  const target = useMemo(
-    () => (busy ? undefined : tweenTarget(state, useUi.getState())),
-    // The ui fields are listed so the target follows them; tweenTarget reads them from the store.
-    [state, busy, mode, curveTarget, curveSelection, range, row, layer, animatedOnly],
+  // The target reads these from the store, so they are subscribed to render and pick it again.
+  useUi((s) => s.timelineMode)
+  useUi((s) => s.curveTarget)
+  useUi((s) => s.curveSelection)
+  useUi((s) => s.timelineRange)
+  useUi((s) => s.activeTimelineRow)
+  useUi((s) => s.selectedLayer)
+  useUi((s) => s.animatedPropertiesOnly)
+  // The selector reads the ui fields above, so a change in them renders and picks the target again.
+  const target = useEditorState(
+    (s) => (busy ? undefined : tweenTarget(s, useUi.getState())),
+    sameTarget,
   )
   const drag = useUi((s) => s.tweenDrag)
   const setDrag = useUi((s) => s.setTweenDrag)
@@ -263,19 +275,18 @@ const accentPercent = (value: number) => Math.round(Math.abs(value) / 2)
  * middle on release. Arrow keys key a 10% accent, 25% with Shift.
  */
 export function AccentTools() {
-  const state = useEditorState()
   const busy = useBusy()
-  const mode = useUi((s) => s.timelineMode)
-  const curveTarget = useUi((s) => s.curveTarget)
-  const curveSelection = useUi((s) => s.curveSelection)
-  const range = useUi((s) => s.timelineRange)
-  const row = useUi((s) => s.activeTimelineRow)
-  const layer = useUi((s) => s.selectedLayer)
-  const animatedOnly = useUi((s) => s.animatedPropertiesOnly)
-  const target = useMemo(
-    () => (busy ? undefined : accentTarget(state, useUi.getState())),
-    // The ui fields are listed so the target follows them; accentTarget reads them from the store.
-    [state, busy, mode, curveTarget, curveSelection, range, row, layer, animatedOnly],
+  // The target reads these from the store, so they are subscribed to render and pick it again.
+  useUi((s) => s.timelineMode)
+  useUi((s) => s.curveTarget)
+  useUi((s) => s.curveSelection)
+  useUi((s) => s.timelineRange)
+  useUi((s) => s.activeTimelineRow)
+  useUi((s) => s.selectedLayer)
+  useUi((s) => s.animatedPropertiesOnly)
+  const target = useEditorState(
+    (s) => (busy ? undefined : accentTarget(s, useUi.getState())),
+    sameTarget,
   )
   const drag = useUi((s) => s.accentDrag)
   const setDrag = useUi((s) => s.setAccentDrag)
@@ -409,40 +420,29 @@ export function AccentTools() {
 }
 
 export function PoseTools() {
-  const state = useEditorState()
+  const copy = useEditorState((s) => copyBlocked(s))
+  const paste = useEditorState((s) => pasteBlocked(s))
+  const mirror = useEditorState((s) => mirrorBlocked(s))
+  const match = useEditorState((s) => matchBlocked(s))
   // Subscribed so the buttons follow the clipboard and busy state, which the checks read.
   useUi((s) => s.poseClipboard)
   useBusy()
   return (
     <div role="group" aria-label="Pose editing">
-      <ToolButton
-        label="Copy Pose"
-        icon="copyPose"
-        blocked={copyBlocked(state)}
-        onClick={() => copyPose()}
-      />
-      <ToolButton
-        label="Paste Pose"
-        icon="pastePose"
-        blocked={pasteBlocked(state)}
-        onClick={() => pastePose()}
-      />
+      <ToolButton label="Copy Pose" icon="copyPose" blocked={copy} onClick={() => copyPose()} />
+      <ToolButton label="Paste Pose" icon="pastePose" blocked={paste} onClick={() => pastePose()} />
       <ToolButton
         label="Mirror"
-        hint={
-          mirrorBlocked(state)
-            ? undefined
-            : 'Keys the mirror image of the selection on the other side'
-        }
+        hint={mirror ? undefined : 'Keys the mirror image of the selection on the other side'}
         icon="mirrorPose"
-        blocked={mirrorBlocked(state)}
+        blocked={mirror}
         onClick={() => mirrorPose()}
       />
       <ToolButton
         label="Match World Transform"
-        hint={matchBlocked(state) ? undefined : 'Moves the first selection onto the second'}
+        hint={match ? undefined : 'Moves the first selection onto the second'}
         icon="matchWorld"
-        blocked={matchBlocked(state)}
+        blocked={match}
         onClick={() => matchWorldTransform()}
       />
     </div>
@@ -450,10 +450,9 @@ export function PoseTools() {
 }
 
 export function ParentTools() {
-  const state = useEditorState()
   useBusy()
-  const parent = parentBlocked(state)
-  const release = unparentBlocked(state)
+  const parent = useEditorState((s) => parentBlocked(s))
+  const release = useEditorState((s) => unparentBlocked(s))
   return (
     <div role="group" aria-label="Parenting">
       <ToolButton
@@ -481,10 +480,9 @@ export function ParentTools() {
 }
 
 export function CollisionTools() {
-  const state = useEditorState()
   useBusy()
-  const ground = groundBlocked(state)
-  const wrap = wrapBlocked(state)
+  const ground = useEditorState((s) => groundBlocked(s))
+  const wrap = useEditorState((s) => wrapBlocked(s))
   return (
     <div role="group" aria-label="Collisions">
       <ToolButton
@@ -514,9 +512,9 @@ export function CollisionTools() {
 }
 
 export function ResetTools() {
-  const state = useEditorState()
+  const resettable = useEditorState((s) => Boolean(resetTarget(s)))
   const busy = useBusy()
-  const blocked = busy ?? (resetTarget(state) ? undefined : NEEDS_JOINT)
+  const blocked = busy ?? (resettable ? undefined : NEEDS_JOINT)
   return (
     <div role="group" aria-label="Reset">
       <ToolButton
@@ -531,10 +529,9 @@ export function ResetTools() {
 }
 
 export function MotionDisplayTools() {
-  const state = useEditorState()
+  const canShow = useEditorState((s) => motionPathSources(s).length > 0)
   const mode = useUi((s) => s.motionPaths)
   const rigSetup = useUi((s) => Boolean(s.rigSetup))
-  const canShow = motionPathSources(state).length > 0
   const toggle = (next: 'object' | 'camera') =>
     useUi.getState().setMotionPaths(mode === next ? 'off' : next)
   const blocked = (next: 'object' | 'camera') =>

@@ -30,9 +30,19 @@ export interface SolveExports {
   hypot_into(values: number, count: number, out: number): void
   rotation_axis_into(q: number, axis: number, out: number): void
   bezier_into(args: number, out: number): void
+  skin_positions(
+    positions: number,
+    skinIndex: number,
+    skinWeight: number,
+    count: number,
+    bones: number,
+    boneCount: number,
+    after: number,
+    out: number,
+  ): void
 }
 
-type Typed = Float64Array | Int32Array | Uint8Array
+type Typed = Float64Array | Float32Array | Int32Array | Uint16Array | Uint8Array
 
 /** A bump allocator over the module's memory. `reset` frees everything at once. */
 export class Arena {
@@ -57,6 +67,10 @@ export class Arena {
 
   f64(length: number): Float64Array {
     return new Float64Array(this.memory.buffer, this.take(length * 8), length)
+  }
+
+  f32(length: number): Float32Array {
+    return new Float32Array(this.memory.buffer, this.take(length * 4), length)
   }
 
   /** A copy of `source` in wasm memory, of the same type. */
@@ -116,6 +130,30 @@ export class SolveWasm {
     at: number,
   ): void => {
     this.exports.rotation_axis_into(q.byteOffset + o * 8, axis, out.byteOffset + at * 8)
+  }
+
+  /**
+   * Linear blend skinning of `count` positions into `out` (f32 xyz). `bones` is one column-major
+   * 4x4 per bone, `after` one 4x4 applied to the blended point. All arrays come from `arena`.
+   */
+  skinPositions = (
+    positions: Float32Array,
+    skinIndex: Uint16Array,
+    skinWeight: Float32Array,
+    bones: Float64Array,
+    after: Float64Array,
+    out: Float32Array,
+  ): void => {
+    this.exports.skin_positions(
+      positions.byteOffset,
+      skinIndex.byteOffset,
+      skinWeight.byteOffset,
+      positions.length / 3,
+      bones.byteOffset,
+      bones.length / 16,
+      after.byteOffset,
+      out.byteOffset,
+    )
   }
 
   bezierInto = (args: Float64Array, o: number, out: Float64Array, at: number): void => {

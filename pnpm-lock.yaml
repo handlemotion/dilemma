@@ -28,15 +28,27 @@ importers:
       '@dilemma/solve':
         specifier: workspace:*
         version: link:packages/solve
+      '@dilemma/view':
+        specifier: workspace:*
+        version: link:packages/view
       '@types/node':
         specifier: ^24.19.0
         version: 24.19.4
+      '@types/three':
+        specifier: ~0.187.0
+        version: 0.187.0
       oxfmt:
         specifier: ^0.81.0
         version: 0.81.0
       oxlint:
         specifier: ^1.96.0
         version: 1.96.0
+      three:
+        specifier: ~0.187.0
+        version: 0.187.0
+      three-mesh-bvh:
+        specifier: ^0.10.0
+        version: 0.10.0(three@0.187.0)
       typescript:
         specifier: ~7.0.2
         version: 7.0.2

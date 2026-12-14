@@ -7,6 +7,7 @@
 
 mod layout;
 mod math;
+mod skin;
 
 /// First byte JS may use. Rust's stack and data sit below it.
 #[no_mangle]

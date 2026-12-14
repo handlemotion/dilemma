@@ -22,6 +22,12 @@ importers:
       '@changesets/get-github-info':
         specifier: 1.0.1
         version: 1.0.1
+      '@dilemma/core':
+        specifier: workspace:*
+        version: link:packages/core
+      '@dilemma/solve':
+        specifier: workspace:*
+        version: link:packages/solve
       '@types/node':
         specifier: ^24.19.0
         version: 24.19.4

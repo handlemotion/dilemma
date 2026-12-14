@@ -1,0 +1,3 @@
+# A fixed 64 MiB memory that never grows, so the Float64Array views JS takes stay valid.
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "link-arg=--initial-memory=67108864", "-C", "link-arg=--max-memory=67108864"]

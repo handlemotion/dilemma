@@ -94,6 +94,7 @@ struct Ctx {
     found: bool,
     best: f64,
     best_depth: f64,
+    reach: f64,
 }
 
 /// Apply `collisions` to the pose; `colliders` holds a block per collision. `fk` is the pose's
@@ -126,6 +127,7 @@ pub fn collide(
         found: false,
         best: 0.0,
         best_depth: 0.0,
+        reach: 0.0,
     };
     let mut changed = false;
     for c in 0..descriptors.len() {
@@ -397,6 +399,14 @@ impl Ctx {
         }
         let near = collision.clearances[h * 2];
         let far = collision.clearances[h * 2 + 1];
+        // Too far from the surface to touch it at any angle: every sample stays within the
+        // segment's length of the joint, and the distance changes no faster than the point moves.
+        self.point = self.joint;
+        self.distance_at();
+        if self.hit[0] > length + collision.thickness + near.max(far) + 1e-9 {
+            return false;
+        }
+        self.reach = length;
         for s in 0..4 {
             let t = SAMPLES[s];
             for i in 0..3 {
@@ -549,6 +559,16 @@ impl Ctx {
                 self.best = direction * if contact { low } else { high };
                 self.found = true;
                 return;
+            }
+            if contact {
+                // A sample moves at most the segment's length per radian, so the surface can't
+                // be reached for this many more steps.
+                let skip = (-depth / (self.reach * STEP) - 1e-6).floor().min(64.0);
+                let mut i = 0.0;
+                while i < skip {
+                    angle += STEP;
+                    i += 1.0;
+                }
             }
             if depth < self.best_depth {
                 self.best_depth = depth;

@@ -20,6 +20,7 @@ import {
   type Vec3,
 } from '@dilemma/core'
 import {
+  compileCollisions,
   LOCAL_STRIDE,
   solvePose,
   WORLD_STRIDE,
@@ -30,7 +31,7 @@ import type { MotionPathData, MotionPathKey, MotionPathPart, MotionPathTarget } 
 import type { ChannelEdit } from './components/curve-channels.ts'
 import { changedFrames } from './clip-dirty.ts'
 import { cachedClip, cachedPose, cachedSkeleton } from './compiled-cache.ts'
-import { parentPoses } from './parent-poses.ts'
+import { colliderPoses, parentPoses } from './parent-poses.ts'
 import { activeShot, viewTiming } from './sequence.ts'
 import { beginRange, solveRangeAsync } from './solve-client.ts'
 import { resolveWorkArea, useUi } from './ui-store.ts'
@@ -58,14 +59,16 @@ function frameCache(
   skeleton: CompiledSkeleton,
   clip: Clip,
   compiled: CompiledClip,
+  volatile: boolean,
 ): FrameCache {
   let cache = frameCaches.get(id)
   if (!cache || cache.skeleton !== skeleton) {
     cache = { skeleton, clip, frames: new Map() }
     if (frameCaches.size >= 16) frameCaches.clear()
     frameCaches.set(id, cache)
-  } else if (compiled.parents) {
-    // What a parent does depends on where the other object is, which the clip does not say.
+  } else if (compiled.parents || volatile) {
+    // What a parent or a collision does depends on where the other object is, which the clip
+    // does not say.
     cache.frames.clear()
   } else {
     const span = changedFrames(cache.clip, clip)
@@ -263,7 +266,14 @@ export async function sampleMotionPaths(
       ...keyFramesAll,
     ])
     // Frames not solved yet, for every joint, so a later selection needs no solve.
-    const cache = frameCache(character.id + '\n' + clip.id, skeleton, clip, compiled)
+    const collisions = compileCollisions(clip, character, skeleton)
+    const cache = frameCache(
+      character.id + '\n' + clip.id,
+      skeleton,
+      clip,
+      compiled,
+      collisions.length > 0,
+    )
     const missing = [...new Set(frames)].filter((frame) => !cache.frames.has(frame))
     if (missing.length) {
       const out = await solveRangeAsync('motion-paths', generation, {
@@ -273,8 +283,10 @@ export async function sampleMotionPaths(
           frames: Float64Array.from(missing),
           joints: Int32Array.from({ length: skeleton.count }, (_, i) => i),
           matrices: true,
+          collisions,
         },
         parentPose,
+        objects: collisions.length ? colliderPoses(state) : undefined,
       })
       if (!out) return null
       const width = skeleton.count * WORLD_STRIDE

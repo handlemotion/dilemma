@@ -281,7 +281,7 @@ const turn = new Float64Array(4)
 const rotation = new Float64Array(4)
 const target = new Float64Array(3)
 /** Numbers that cross calls: the weight, angles and the search's answers. */
-const values = new Float64Array(8)
+const values = new Float64Array(9)
 const WEIGHT = 0
 const ANGLE = 1
 const DEPTH = 2
@@ -289,6 +289,7 @@ const FOUND = 3
 const BEST = 4
 const BEST_DEPTH = 5
 const LEVEL = 6
+const REACH = 7
 
 /** A segment that runs past a chain's tip is this long, against the joint's own bone. */
 const TIP_LENGTH = 0.8
@@ -527,6 +528,12 @@ function turnHinge(
   if (!(length > 1e-9)) return false
   const near = collision.clearances[h * 2]!
   const far = collision.clearances[h * 2 + 1]!
+  // Too far from the surface to touch it at any angle: every sample stays within the segment's
+  // length of the joint, and the distance to the surface changes no faster than the point moves.
+  for (let i = 0; i < 3; i++) point[i] = joint[i]!
+  distanceAt()
+  if (hit[0]! > length + collision.thickness + Math.max(near, far) + 1e-9) return false
+  values[REACH] = length
   for (let s = 0; s < SAMPLES.length; s++) {
     const t = SAMPLES[s]!
     for (let i = 0; i < 3; i++) segment[s * 3 + i] = bone[i]! * t
@@ -645,6 +652,12 @@ function search(direction: number, limit: number, contact: boolean): void {
       values[BEST] = direction * (contact ? low : high)
       values[FOUND] = 1
       return
+    }
+    if (contact) {
+      // A sample moves at most the segment's length per radian, so the surface can't be reached
+      // for this many more steps.
+      const skip = Math.min(64, Math.floor(-depth / (values[REACH]! * STEP) - 1e-6))
+      for (let i = 0; i < skip; i++) angle += STEP
     }
     if (depth < values[BEST_DEPTH]!) {
       values[BEST_DEPTH] = depth

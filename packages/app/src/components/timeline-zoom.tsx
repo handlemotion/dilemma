@@ -1,5 +1,6 @@
 import type { SceneTiming } from '@dilemma/core'
 import { useRef, type ReactNode } from 'react'
+import { ActionIcon } from '../icons/action.tsx'
 import { useUi } from '../ui-store.ts'
 import {
   panTimelineView,
@@ -72,9 +73,7 @@ export function TimelineZoom({
           disabled={!zoomedIn}
           onClick={() => zoom(0.5)}
         >
-          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="currentColor">
-            <path d="M3 10.5 7 6.5l4 4Z" />
-          </svg>
+          <ActionIcon name="zoomOut" size={14} />
         </button>
         <input
           type="range"
@@ -98,9 +97,7 @@ export function TimelineZoom({
           disabled={level >= 0.999}
           onClick={() => zoom(2)}
         >
-          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="currentColor">
-            <path d="M0.5 11.5 5 5.5l2.5 3L9.5 3l4 8.5Z" />
-          </svg>
+          <ActionIcon name="zoomIn" size={14} />
         </button>
       </div>
       <div

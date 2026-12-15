@@ -3,7 +3,7 @@ import { memo } from 'react'
 // Glyphs from @central-icons-react/round-outlined-radius-3-stroke-1.5@1.2.39.
 // Checkmark, pause, play, and skip use @central-icons-react/round-filled-radius-1-stroke-1.5@1.2.39.
 
-const glyphs = {
+export const glyphs = {
   checkmarkFilled: (
     <path
       fillRule="evenodd"

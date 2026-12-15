@@ -1,5 +1,57 @@
 # @dilemma/app
 
+## 2026.2.0
+
+Skeletons and views, Wrapping and collisions
+
+### New
+
+- **View cube and a rigged skeleton you can edit joint by joint** <!-- headline: Skeletons and views -->
+
+  Click a side of the view cube to look from the front, side or top, and switch between perspective and orthographic from the viewport bar. Add Humanoid Skeleton gives you a rigged skeleton, and the joint tools in the top toolbar add, insert, remove, mirror and orient its joints. ([#93](https://github.com/handlemotion/dilemma/pull/93))
+
+- **Fingers wrap around objects and feet stay on the ground** <!-- headline: Wrapping and collisions -->
+
+  Pick the fingers and use Wrap Around Object to close them around a ball or a box, or pick the feet and use Collide with Ground. Set the weight to 0 to let them pass through. Arms and fingers fit on HumanIK characters, too. ([#91](https://github.com/handlemotion/dilemma/pull/91))
+
+### Improved and fixed
+
+- **Motion paths and key edits refresh faster** <!-- headline: performance improvements -->
+
+  Motion paths, the curve timeline and posing no longer rebuild the rig and clip on every refresh, so heavy scenes stay smoother while you edit. ([#97](https://github.com/handlemotion/dilemma/pull/97))
+
+- **Every tool icon now comes from the same icon set**
+
+  The camera, joint, collision, onion skin and projection buttons use matching icons from the set the rest of the toolbar uses. ([#95](https://github.com/handlemotion/dilemma/pull/95))
+
+- **Motion paths follow collisions, and collisions solve faster**
+
+  Motion paths now bend around the ground and objects the same way the viewport does. Posing with collisions on takes about a third of the time it did. ([#108](https://github.com/handlemotion/dilemma/pull/108))
+
+- **Posing and motion paths solve about twice as fast** <!-- headline: Faster posing -->
+
+  When a hand or foot target is out of reach, the body now settles in fewer steps. Poses can differ from before by less than a thousandth of a millimeter. ([#106](https://github.com/handlemotion/dilemma/pull/106))
+
+- **Motion paths update faster after you edit**
+
+  Paths start refreshing the moment you change a key, only the frames you changed are solved again, and picking other joints shows their paths right away. ([#104](https://github.com/handlemotion/dilemma/pull/104))
+
+- **Playback and edits take less work**
+
+  The toolbars, menus and timeline rows no longer redraw on every playhead step, and an edit redraws only what it changed, so playback and editing feel lighter on big scenes. ([#105](https://github.com/handlemotion/dilemma/pull/105))
+
+- **Camera lock and collision wrap show their state with the icon**
+
+  The camera lock shows an open or closed lock, and a collision shows a wrap or push icon, without a highlight behind them. ([#94](https://github.com/handlemotion/dilemma/pull/94))
+
+- **Edits finish sooner on big rigs**
+
+  Changing a key on a rig with many joints does less work before the viewport redraws, so motion paths show up a little faster. ([#107](https://github.com/handlemotion/dilemma/pull/107))
+
+- **Motion paths and onion skins no longer freeze the viewport**
+
+  Editing with motion paths or onion skins on keeps the app responsive, because the paths and ghosts are now worked out in the background and appear a moment later. The faster solver is also on for everything else. ([#103](https://github.com/handlemotion/dilemma/pull/103))
+
 ## 2026.1.1
 
 Updates inside the app

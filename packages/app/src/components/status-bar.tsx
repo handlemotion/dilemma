@@ -1,3 +1,4 @@
+import { ActionIcon } from '../icons/action.tsx'
 import { useUi } from '../ui-store.ts'
 
 /** Unkeyed edits and the last error, shown in the timeline footer. */
@@ -24,18 +25,7 @@ export function TimelineStatus() {
             title="Dismiss error"
             onClick={() => useUi.getState().setError(null)}
           >
-            <svg
-              aria-hidden="true"
-              width="12"
-              height="12"
-              viewBox="0 0 12 12"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-            >
-              <path d="m3 3 6 6M9 3 3 9" />
-            </svg>
+            <ActionIcon name="dismiss" size={14} />
           </button>
         </div>
       )}
